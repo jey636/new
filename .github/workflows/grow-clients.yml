@@ -74,15 +74,18 @@ jobs:
           echo "vname=$VNAME" >> "$GITHUB_OUTPUT"
           echo "notes=$NOTES" >> "$GITHUB_OUTPUT"
       - name: Publish rolling Android Release (android-latest)
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_NAME: ${{ steps.release_meta.outputs.vname }}
+          VERSION_CODE: ${{ steps.release_meta.outputs.vcode }}
+          RELEASE_NOTES: ${{ steps.release_meta.outputs.notes }}
         run: |
           set -euo pipefail
           REPO="${{ github.repository }}"
           TAG="android-latest"
-          TITLE="向内生长 Android v${{ steps.release_meta.outputs.vname }} (Build ${{ steps.release_meta.outputs.vcode }})"
-          BODY="最新构建：v${{ steps.release_meta.outputs.vname }} (versionCode ${{ steps.release_meta.outputs.vcode }}) — ${{ steps.release_meta.outputs.notes }}"
+          TITLE="向内生长 Android v$VERSION_NAME (Build $VERSION_CODE)"
+          BODY="最新构建：v$VERSION_NAME (versionCode $VERSION_CODE) — $RELEASE_NOTES"
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" dist-android/grow-android.apk dist-android/version.json --clobber --repo "$REPO"
             gh release edit "$TAG" --title "$TITLE" --notes "$BODY" --repo "$REPO"

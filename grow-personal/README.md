@@ -1,8 +1,8 @@
 # 向内生长
 
-纯离线个人专注、习惯与提醒客户端（无网络请求）：
+任务、习惯和专注记录保存在本机。安卓版可联网检查和下载更新。
 - **Windows**：运行 [Grow.cmd](windows/Grow.cmd)（数据在 `%LOCALAPPDATA%\GrowPersonal`）
-- **Android 8+**：从 [GitHub Actions](https://github.com/jey636/git/actions/workflows/grow-clients.yml) 下载 `Grow-Android-debug` APK
+- **Android 8+**：从 [GitHub Actions](https://github.com/jey636/new/actions/workflows/grow-clients.yml) 下载 `Grow-Android-debug` APK
 - **Web 提醒模块**：[deadline-reminders.js](deadline-reminders.js)
 
 ## 本地校验

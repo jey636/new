@@ -1,0 +1,744 @@
+package cn.grow.personal;
+
+import android.app.AlertDialog;
+import android.graphics.*;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+
+/**
+ * Tab 4 (我的 — Luminous Aurora Frosted Grouped Cards + Colored Squircle Icons + 1-Tap Direct Inline Controls).
+ */
+public class TabProfile {
+
+    static void renderProfileTab(Main m) {
+        Store.GlobalStats g = Store.computeGlobalStats(m, 2);
+
+        TextView h1 = m.text(m.page, "我的", 24, m.INK, true);
+        h1.setPadding(0, m.dp(2), 0, m.dp(12));
+
+        // Hero Profile Card
+        LinearLayout hero = new LinearLayout(m);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 24));
+        hero.setPadding(m.dp(18), m.dp(16), m.dp(18), m.dp(16));
+        m.page.addView(hero, m.vParams(0, 14));
+
+        LinearLayout hTop = new LinearLayout(m);
+        hTop.setOrientation(LinearLayout.HORIZONTAL);
+        hTop.setGravity(Gravity.CENTER_VERTICAL);
+        hero.addView(hTop);
+
+        CraftViews.SquircleIconView avatar = new CraftViews.SquircleIconView(m, m.ACCENT, "sparkle");
+        LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(m.dp(50), m.dp(50));
+        aLp.setMargins(0, 0, m.dp(14), 0);
+        hTop.addView(avatar, aLp);
+
+        LinearLayout hInfo = new LinearLayout(m);
+        hInfo.setOrientation(LinearLayout.VERTICAL);
+        hTop.addView(hInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        m.text(hInfo, "向内生长", 17.5f, m.INK, true);
+
+        LinearLayout badges = new LinearLayout(m);
+        badges.setOrientation(LinearLayout.HORIZONTAL);
+        hInfo.addView(badges, m.vParams(5, 0));
+        addMiniPill(m, badges, "共专注 " + g.totalFocusDays + " 天", m.ACCENT_SOFT, m.ACCENT);
+        addMiniPill(m, badges, "连续 " + g.streakDays + " 天", m.RECESSED, m.SUB);
+        ArrayList<Store.BadgeInfo> medalList = Store.evaluateBadges(g);
+        int unlockedCnt = 0;
+        for (Store.BadgeInfo bi : medalList) if (bi.unlocked) unlockedCnt++;
+        TextView medalPill = m.text(badges, "✦ 勋章 " + unlockedCnt + "/" + medalList.size() + " ›", 11, m.AMBER_INK, true);
+        medalPill.setBackground(m.round(m.AMBER_BG, 0, 10));
+        medalPill.setPadding(m.dp(8), m.dp(3), m.dp(8), m.dp(3));
+        medalPill.setOnClickListener(v -> showBadgesSheet(m, medalList));
+        CraftViews.attachPressScale(medalPill);
+
+        String motto = Store.getUserMotto(m);
+        TextView tvMotto = m.text(hero, motto + "  ✎", 12.5f, m.MUTED, false);
+        tvMotto.setPadding(0, m.dp(12), 0, 0);
+        tvMotto.setOnClickListener(v -> showMottoDialog(m));
+
+        // Dedicated Interactive Cookie & Credential Quick Card (Screenshot 1 top card!)
+        LinearLayout cookieCard = new LinearLayout(m);
+        cookieCard.setOrientation(LinearLayout.HORIZONTAL);
+        cookieCard.setGravity(Gravity.CENTER_VERTICAL);
+        cookieCard.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 22));
+        cookieCard.setPadding(m.dp(16), m.dp(13), m.dp(14), m.dp(13));
+        cookieCard.setOnClickListener(v -> Updater.showCredentialSheet(m));
+        CraftViews.attachPressScale(cookieCard);
+        m.page.addView(cookieCard, m.vParams(0, 12));
+
+        CraftViews.SquircleIconView ckIcon = new CraftViews.SquircleIconView(m, 0xFFF5A623, "key");
+        LinearLayout.LayoutParams ckIcLp = new LinearLayout.LayoutParams(m.dp(38), m.dp(38));
+        ckIcLp.setMargins(0, 0, m.dp(13), 0);
+        cookieCard.addView(ckIcon, ckIcLp);
+
+        LinearLayout ckMid = new LinearLayout(m);
+        ckMid.setOrientation(LinearLayout.VERTICAL);
+        cookieCard.addView(ckMid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        m.text(ckMid, "更新 Cookie 与访问凭证", 15, m.INK, true);
+        m.text(ckMid, Updater.cookieSummary(m), 11.5f, m.MUTED, false).setPadding(0, m.dp(2), 0, 0);
+
+        TextView btnOneTapPaste = m.text(cookieCard, "粘贴更新", 11.5f, m.ACCENT, true);
+        btnOneTapPaste.setBackground(m.round(m.ACCENT_SOFT, 0, 11));
+        btnOneTapPaste.setPadding(m.dp(11), m.dp(6), m.dp(11), m.dp(6));
+        btnOneTapPaste.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if (Updater.pasteCredentialFromClipboard(m)) m.home();
+        });
+        CraftViews.attachPressScale(btnOneTapPaste);
+
+        // 3-Column Quick Strip (未来倒计时 | 专注历史 | 备份恢复)
+        LinearLayout quickCard = new LinearLayout(m);
+        quickCard.setOrientation(LinearLayout.HORIZONTAL);
+        quickCard.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 22));
+        quickCard.setPadding(m.dp(8), m.dp(12), m.dp(8), m.dp(12));
+        m.page.addView(quickCard, m.vParams(0, 18));
+
+        TabTodo.addQuickTile(m, quickCard, 0xFF34C759, "clock", "未来倒计时", v -> TabTodo.showCountdownsDialog(m));
+        TabTodo.addQuickTile(m, quickCard, 0xFF3E7BFA, "chart", "专注历史记录", v -> { m.tab = 3; m.home(); });
+        TabTodo.addQuickTile(m, quickCard, 0xFF5856D6, "backup", "备份 | 恢复", v -> m.showBackupMenu());
+
+        // ---- GROUP 1: 外观 (Screenshot 1 Glass Group + 1-Tap Direct Inline Selectors) ----
+        groupTitle(m, "外观");
+        LinearLayout grpAppear = glassGroup(m);
+
+        // 1.1 主题与外观调色台 (跟随系统 + 4 基底材质 + 7 强调色盘 + 交互式调色工作台)
+        boolean followSys = Store.isFollowSystemTheme(m);
+        String themeSub = (followSys ? "跟随系统 · " : "") + m.th.name
+            + (Store.getCustomAccent(m) != 0 ? " · 自定义强调色" : "");
+        LinearLayout themeHead = addInlineHeader(m, grpAppear, 0xFF3B74EB, "palette", "主题与调色", themeSub);
+        TextView btnStudio = m.text(themeHead, "调色台 ›", 11.5f, m.ACCENT, true);
+        btnStudio.setBackground(m.round(m.ACCENT_SOFT, 0, 11));
+        btnStudio.setPadding(m.dp(10), m.dp(5), m.dp(10), m.dp(5));
+        btnStudio.setOnClickListener(v -> showThemeStudioSheet(m));
+        CraftViews.attachPressScale(btnStudio);
+
+        HorizontalScrollView swScroll = new HorizontalScrollView(m);
+        swScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout swRow = new LinearLayout(m);
+        swRow.setOrientation(LinearLayout.HORIZONTAL);
+        swRow.setPadding(m.dp(50), 0, m.dp(4), m.dp(8));
+        swScroll.addView(swRow);
+        grpAppear.addView(swScroll);
+
+        // "随系统" pill first (exact Screenshot 1 "跟随系统" capability!)
+        TextView sysPill = m.text(swRow, "随系统", 11.5f, followSys ? m.ON_ACCENT : m.SUB, followSys);
+        sysPill.setGravity(Gravity.CENTER);
+        sysPill.setBackground(m.round(followSys ? m.ACCENT : m.RECESSED, 0, 11));
+        sysPill.setPadding(m.dp(10), m.dp(6), m.dp(10), m.dp(6));
+        sysPill.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            Store.setFollowSystemTheme(m, true);
+            m.applyTheme(Store.getThemeKey(m), false);
+            m.home();
+        });
+        CraftViews.attachPressScale(sysPill);
+        LinearLayout.LayoutParams sysLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sysLp.setMargins(0, 0, m.dp(6), 0);
+        sysPill.setLayoutParams(sysLp);
+
+        for (Themes item : Themes.ALL) {
+            boolean on = !followSys && item.key.equals(m.th.key);
+            TextView pill = m.text(swRow, item.name.substring(0, 2), 11.5f, on ? item.onAccent : m.SUB, on);
+            pill.setGravity(Gravity.CENTER);
+            pill.setBackground(m.round(on ? item.accent : item.swatch, on ? item.accent : m.HAIRLINE, 11));
+            pill.setPadding(m.dp(10), m.dp(6), m.dp(10), m.dp(6));
+            pill.setOnClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                m.applyTheme(item.key, true);
+                m.home();
+            });
+            CraftViews.attachPressScale(pill);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.setMargins(0, 0, m.dp(6), 0);
+            pill.setLayoutParams(slp);
+        }
+
+        // Inline 7-Dot Custom Accent Color Strip right below theme chips
+        HorizontalScrollView accScroll = new HorizontalScrollView(m);
+        accScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout accRow = new LinearLayout(m);
+        accRow.setOrientation(LinearLayout.HORIZONTAL);
+        accRow.setGravity(Gravity.CENTER_VERTICAL);
+        accRow.setPadding(m.dp(50), 0, m.dp(4), m.dp(13));
+        accScroll.addView(accRow);
+        grpAppear.addView(accScroll);
+
+        int curCustomAcc = Store.getCustomAccent(m);
+        for (int i = 0; i < Themes.ACCENT_COLORS.length; i++) {
+            final int col = Themes.ACCENT_COLORS[i];
+            boolean sel = curCustomAcc == col;
+            TextView dot = m.text(accRow, i == 0 ? "默认" : (sel ? "✓" : ""), 10.5f,
+                i == 0 ? (sel ? m.ON_ACCENT : m.SUB) : Color.WHITE, true);
+            dot.setGravity(Gravity.CENTER);
+            int fill = i == 0 ? (sel ? m.th.accent : m.RECESSED) : col;
+            dot.setBackground(m.round(fill, sel && i > 0 ? m.INK : 0, 12));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(i == 0 ? m.dp(40) : m.dp(24), m.dp(24));
+            dlp.setMargins(0, 0, m.dp(7), 0);
+            dot.setLayoutParams(dlp);
+            dot.setOnClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                Store.setCustomAccent(m, col);
+                m.applyTheme(Store.getThemeKey(m), false);
+                m.home();
+            });
+            CraftViews.attachPressScale(dot);
+        }
+        addIndentedDivider(m, grpAppear);
+
+        // 1.2 背景 (Inline 2-Pill Direct Switch: 流光 | 极简纸本)
+        LinearLayout bgRow = addInlineHeader(m, grpAppear, 0xFFA259EB, "sparkle", "背景", "aurora".equals(m.bgStyle) ? "通透流光氛围" : "素雅极简纸本");
+        addCompactSegmented(m, bgRow, new String[]{"流光", "纸本"}, "aurora".equals(m.bgStyle) ? 0 : 1, idx -> {
+            m.bgStyle = idx == 0 ? "aurora" : "paper";
+            Store.setBgStyle(m, m.bgStyle);
+            m.home();
+        });
+        addIndentedDivider(m, grpAppear);
+
+        // 1.3 字体大小 (Inline 3-Pill Direct Selector: 90% | 100% | 112%)
+        int fIdx = m.fontScale < 0.95f ? 0 : (m.fontScale > 1.05f ? 2 : 1);
+        LinearLayout fontRow = addInlineHeader(m, grpAppear, 0xFF3B82F6, "font", "字体大小", fontScaleLabel(m.fontScale));
+        addCompactSegmented(m, fontRow, new String[]{"小", "标准", "大"}, fIdx, idx -> {
+            float[] vals = {0.9f, 1.0f, 1.12f};
+            m.fontScale = vals[idx];
+            Store.setFontScale(m, m.fontScale);
+            m.home();
+        });
+        addIndentedDivider(m, grpAppear);
+
+        // 1.4 桌面小组件 (Exact Screenshot 1 row + 1-Tap Pin to Home Screen!) & 1.5 液态玻璃 & 1.6 预测性返回
+        boolean wgAdded = GrowWidget.isAdded(m);
+        addSettingRow(m, grpAppear, 0xFFF0983B, "widget", "桌面小组件",
+            wgAdded ? "已添加到主屏幕 · 实时同步专注与首要待办" : "还没添加 · 点此一键固定到手机桌面",
+            true, v -> GrowWidget.requestPinOrShowGuide(m));
+        addToggleRow(m, grpAppear, 0xFF63B8FF, "glass", "液态玻璃", "折射感毛玻璃卡片与悬浮底栏", m.liquidGlass, true, on -> {
+            m.liquidGlass = on;
+            Store.setLiquidGlass(m, on);
+            m.home();
+        });
+        addToggleRow(m, grpAppear, 0xFF4BB8A9, "back", "预测性返回手势", "边缘侧滑返回时柔和过渡", m.predictiveBack, false, on -> {
+            m.predictiveBack = on;
+            Store.setPredictiveBack(m, on);
+        });
+
+        // ---- GROUP 2: 专注与提醒 (All 1-Tap Direct Inline Pills!) ----
+        groupTitle(m, "专注与提醒");
+        LinearLayout grpFocus = glassGroup(m);
+
+        // 2.1 默认专注时长 (Direct 1-Tap 5-Pill Strip)
+        int defMins = Store.getDefaultFocusMins(m);
+        addInlineHeader(m, grpFocus, 0xFF43B86A, "clock", "默认专注时长", "新建待办与快速专注的默认时长");
+        int[] minVals = {15, 25, 35, 45, 60};
+        String[] minLabels = {"15分", "25分", "35分", "45分", "60分"};
+        int minSel = 1;
+        for (int i = 0; i < minVals.length; i++) if (minVals[i] == defMins) { minSel = i; break; }
+        addInlinePillStrip(m, grpFocus, minLabels, minSel, idx -> {
+            Store.setDefaultFocusMins(m, minVals[idx]);
+            m.home();
+        });
+        addIndentedDivider(m, grpFocus);
+
+        // 2.2 默认白噪音 (Direct 1-Tap 6-Sound Strip + Inline Preview/Stop Pill!)
+        final String curSound = Store.getAmbientSound(m);
+        LinearLayout sndHead = addInlineHeader(m, grpFocus, 0xFFED9A3B, "sound", "默认离线白噪音", AmbientAudio.labelOf(curSound));
+        TextView previewBtn = m.text(sndHead, m.soundPreviewing ? "■ 停止" : "▶ 试听", 11.5f, m.soundPreviewing ? m.ON_ACCENT : m.ACCENT, true);
+        previewBtn.setBackground(m.round(m.soundPreviewing ? m.ACCENT : m.ACCENT_SOFT, 0, 12));
+        previewBtn.setPadding(m.dp(11), m.dp(5), m.dp(11), m.dp(5));
+        previewBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if (m.soundPreviewing) {
+                AmbientAudio.stop();
+                m.soundPreviewing = false;
+            } else {
+                AmbientAudio.start(curSound);
+                m.soundPreviewing = true;
+            }
+            m.home();
+        });
+        CraftViews.attachPressScale(previewBtn);
+
+        String[] sndLabels = new String[AmbientAudio.SOUNDS.length];
+        int sndSel = 0;
+        for (int i = 0; i < AmbientAudio.SOUNDS.length; i++) {
+            sndLabels[i] = AmbientAudio.SOUNDS[i][1];
+            if (AmbientAudio.SOUNDS[i][0].equals(curSound)) sndSel = i;
+        }
+        addInlinePillStrip(m, grpFocus, sndLabels, sndSel, idx -> {
+            String key = AmbientAudio.SOUNDS[idx][0];
+            Store.setAmbientSound(m, key);
+            if (m.soundPreviewing) AmbientAudio.start(key);
+            m.home();
+        });
+        addIndentedDivider(m, grpFocus);
+
+        // 2.3 启动首屏 (Direct 1-Tap 4-Pill Strip)
+        int stTab = Math.max(0, Math.min(3, Store.getStartupTab(m)));
+        addInlineHeader(m, grpFocus, 0xFF5C6CE6, "home", "启动首屏", "下次打开应用时默认进入");
+        addInlinePillStrip(m, grpFocus, new String[]{"待办", "待办集", "统计", "手记"}, stTab, idx -> {
+            Store.setStartupTab(m, idx);
+            m.home();
+        });
+        addIndentedDivider(m, grpFocus);
+
+        // 2.4 系统通知与精确闹钟
+        boolean remOk = m.notifyOn() && Alarms.exact(m);
+        addSettingRow(m, grpFocus, 0xFFEF8F2E, "bell", "系统通知与精确闹钟", remOk ? "已就绪 · 准点送达" : "未完整开启 · 点此一键配置", false, v -> TabTodo.showPermissionSheet(m));
+
+        // ---- GROUP 3: 应用与数据 ----
+        groupTitle(m, "应用与数据");
+        LinearLayout grpApp = glassGroup(m);
+
+        String verStr = Updater.currentVersionName(m);
+        addSettingRow(m, grpApp, 0xFF2F80ED, "update", "检查更新", "当前 v" + verStr + " · 点此检测并应用内直接安装", true, v -> Updater.showUpdateSheet(m));
+        addSettingRow(m, grpApp, 0xFF5856D6, "backup", "导出与恢复备份", "兼容 Windows 桌面端 JSON 备份", true, v -> m.showBackupMenu());
+        addSettingRow(m, grpApp, 0xFF6E7B8B, "info", "关于向内生长", "当前 v" + verStr + " · 纯本地数据 · 手动按需更新", false, v -> showAboutSheet(m));
+    }
+
+    static LinearLayout addInlineHeader(Main m, LinearLayout group, int iconColor, String glyph, String title, String sub) {
+        LinearLayout row = new LinearLayout(m);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, m.dp(12), 0, m.dp(8));
+        group.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        CraftViews.SquircleIconView ic = new CraftViews.SquircleIconView(m, iconColor, glyph);
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(m.dp(36), m.dp(36));
+        icLp.setMargins(0, 0, m.dp(14), 0);
+        row.addView(ic, icLp);
+
+        LinearLayout mid = new LinearLayout(m);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        row.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        m.text(mid, title, 15.5f, m.INK, false);
+        m.text(mid, sub, 11.5f, m.MUTED, false).setPadding(0, m.dp(2), 0, 0);
+        return row;
+    }
+
+    static void addCompactSegmented(Main m, LinearLayout parentRow, String[] options, int selected, CraftViews.OnIndexPick cb) {
+        LinearLayout seg = new LinearLayout(m);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setBackground(m.round(m.RECESSED, 0, 12));
+        seg.setPadding(m.dp(3), m.dp(3), m.dp(3), m.dp(3));
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.setMargins(m.dp(8), 0, 0, 0);
+        parentRow.addView(seg, sLp);
+
+        for (int i = 0; i < options.length; i++) {
+            final int idx = i;
+            boolean on = i == selected;
+            TextView tv = m.text(seg, options[i], 11.5f, on ? m.ON_ACCENT : m.SUB, on);
+            tv.setGravity(Gravity.CENTER);
+            if (on) tv.setBackground(m.round(m.ACCENT, 0, 9));
+            tv.setPadding(m.dp(10), m.dp(5), m.dp(10), m.dp(5));
+            tv.setOnClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if (idx != selected && cb != null) cb.onPick(idx);
+            });
+            CraftViews.attachPressScale(tv);
+        }
+    }
+
+    static void addInlinePillStrip(Main m, LinearLayout group, String[] labels, int selected, CraftViews.OnIndexPick cb) {
+        HorizontalScrollView hsv = new HorizontalScrollView(m);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(m);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(m.dp(50), 0, m.dp(4), m.dp(12));
+        hsv.addView(row);
+        group.addView(hsv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            boolean on = i == selected;
+            TextView pill = m.text(row, labels[i], 11.5f, on ? m.ON_ACCENT : m.SUB, on);
+            pill.setGravity(Gravity.CENTER);
+            pill.setBackground(m.round(on ? m.ACCENT : m.RECESSED, 0, 11));
+            pill.setPadding(m.dp(11), m.dp(6), m.dp(11), m.dp(6));
+            pill.setOnClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if (cb != null) cb.onPick(idx);
+            });
+            CraftViews.attachPressScale(pill);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 0, m.dp(6), 0);
+            pill.setLayoutParams(lp);
+        }
+    }
+
+    static void addMiniPill(Main m, LinearLayout parent, String txt, int bg, int fg) {
+        TextView tv = m.text(parent, txt, 11, fg, true);
+        tv.setBackground(m.round(bg, 0, 10));
+        tv.setPadding(m.dp(8), m.dp(3), m.dp(8), m.dp(3));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, m.dp(6), 0);
+        tv.setLayoutParams(lp);
+    }
+
+    static void groupTitle(Main m, String title) {
+        TextView tv = m.text(m.page, title, 12.5f, m.MUTED, false);
+        tv.setPadding(m.dp(12), m.dp(2), 0, m.dp(8));
+    }
+
+    static LinearLayout glassGroup(Main m) {
+        LinearLayout card = new LinearLayout(m);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 24));
+        card.setPadding(m.dp(16), m.dp(4), m.dp(16), m.dp(4));
+        m.page.addView(card, m.vParams(0, 18));
+        return card;
+    }
+
+    static void addSettingRow(Main m, LinearLayout group, int iconColor, String glyph, String title, String sub, boolean divider, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(m);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, m.dp(13), 0, m.dp(13));
+        row.setOnClickListener(click);
+        CraftViews.attachPressScale(row);
+        group.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        CraftViews.SquircleIconView ic = new CraftViews.SquircleIconView(m, iconColor, glyph);
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(m.dp(36), m.dp(36));
+        icLp.setMargins(0, 0, m.dp(14), 0);
+        row.addView(ic, icLp);
+
+        LinearLayout mid = new LinearLayout(m);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        row.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        m.text(mid, title, 15.5f, m.INK, false);
+        m.text(mid, sub, 12, m.MUTED, false).setPadding(0, m.dp(2), 0, 0);
+
+        m.text(row, "›", 19, m.MUTED, false).setPadding(m.dp(8), 0, m.dp(2), 0);
+
+        if (divider) addIndentedDivider(m, group);
+    }
+
+    interface BoolCb { void onChange(boolean v); }
+
+    static void addToggleRow(Main m, LinearLayout group, int iconColor, String glyph, String title, String sub, boolean initial, boolean divider, BoolCb cb) {
+        LinearLayout row = new LinearLayout(m);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, m.dp(13), 0, m.dp(13));
+        group.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        CraftViews.SquircleIconView ic = new CraftViews.SquircleIconView(m, iconColor, glyph);
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(m.dp(36), m.dp(36));
+        icLp.setMargins(0, 0, m.dp(14), 0);
+        row.addView(ic, icLp);
+
+        LinearLayout mid = new LinearLayout(m);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        row.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        m.text(mid, title, 15.5f, m.INK, false);
+        m.text(mid, sub, 12, m.MUTED, false).setPadding(0, m.dp(2), 0, 0);
+
+        final boolean[] state = {initial};
+        CraftViews.GlassSwitchView sw = new CraftViews.GlassSwitchView(m, initial, 0xFF4CD964, m.HAIRLINE);
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(m.dp(48), m.dp(28));
+        swLp.setMargins(m.dp(8), 0, 0, 0);
+        row.addView(sw, swLp);
+        View.OnClickListener toggle = v -> {
+            state[0] = !state[0];
+            sw.setChecked(state[0]);
+            cb.onChange(state[0]);
+        };
+        row.setOnClickListener(toggle);
+        sw.setOnClickListener(toggle);
+
+        if (divider) addIndentedDivider(m, group);
+    }
+
+    static void addIndentedDivider(Main m, LinearLayout group) {
+        View d = new View(m);
+        d.setBackgroundColor(CraftViews.withAlpha(m.HAIRLINE, 140));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m.dp(1));
+        lp.setMargins(m.dp(50), 0, 0, 0);
+        group.addView(d, lp);
+    }
+
+    static String fontScaleLabel(float f) {
+        if (f < 0.95f) return "紧凑 · 90%";
+        if (f > 1.05f) return "舒展 · 112%";
+        return "标准 · 100%";
+    }
+
+    static void showThemePicker(Main m) {
+        showThemeStudioSheet(m);
+    }
+
+    /** Full Interactive Appearance & Theme Studio Sheet (Live Preview + System Mode + Base Palette + Accent Ink + Glass Opacity Slider) */
+    static void showThemeStudioSheet(Main m) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        ScrollView sv = new ScrollView(m);
+        LinearLayout box = new LinearLayout(m);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(18));
+        sv.addView(box);
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        m.text(box, "外观主题工作台", 18, m.INK, true);
+        m.text(box, "实时调整深浅模式、纸本/流光材质、强调色与毛玻璃浓度", 12, m.MUTED, false)
+            .setPadding(0, m.dp(4), 0, m.dp(12));
+
+        // Live Preview Card inside Studio
+        final LinearLayout previewCard = new LinearLayout(m);
+        previewCard.setOrientation(LinearLayout.HORIZONTAL);
+        previewCard.setGravity(Gravity.CENTER_VERTICAL);
+        previewCard.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
+        previewCard.setPadding(m.dp(16), m.dp(14), m.dp(16), m.dp(14));
+        box.addView(previewCard, m.vParams(0, 14));
+
+        LinearLayout pLeft = new LinearLayout(m);
+        pLeft.setOrientation(LinearLayout.VERTICAL);
+        previewCard.addView(pLeft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        m.text(pLeft, "当前视觉预览 · " + m.th.name, 14.5f, m.INK, true);
+        final TextView pSub = m.text(pLeft, "毛玻璃浓度 " + Store.getGlassOpacityPct(m) + "% · 液态流光渲染", 11.5f, m.MUTED, false);
+        pSub.setPadding(0, m.dp(3), 0, 0);
+
+        TextView pBadge = m.text(previewCard, "开始专注", 12, m.ON_ACCENT, true);
+        pBadge.setBackground(m.round(m.ACCENT, 0, 12));
+        pBadge.setPadding(m.dp(12), m.dp(7), m.dp(12), m.dp(7));
+
+        Runnable reopenStudio = () -> {
+            if (holder[0] != null) holder[0].dismiss();
+            m.home();
+            showThemeStudioSheet(m);
+        };
+
+        // 1. 深浅跟随模式
+        m.text(box, "深浅色模式", 13, m.SUB, true).setPadding(0, 0, 0, m.dp(6));
+        LinearLayout modeRow = new LinearLayout(m);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(modeRow, m.vParams(0, 12));
+        boolean followSys = Store.isFollowSystemTheme(m);
+        String[] modeLabels = {"跟随系统", "手动浅色", "深色静夜"};
+        int curMode = followSys ? 0 : (m.th.dark ? 2 : 1);
+        for (int i = 0; i < 3; i++) {
+            final int mi = i;
+            boolean on = curMode == mi;
+            Button mb = m.styledButton(modeRow, modeLabels[i], on ? m.ACCENT : m.RECESSED, on ? m.ON_ACCENT : m.SUB, 0, 12, 10, 8, v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if (mi == 0) {
+                    Store.setFollowSystemTheme(m, true);
+                    m.applyTheme(Store.getThemeKey(m), false);
+                } else if (mi == 1) {
+                    String k = "night".equals(Store.getThemeKey(m)) ? "aurora" : Store.getThemeKey(m);
+                    m.applyTheme(k, true);
+                } else {
+                    m.applyTheme("night", true);
+                }
+                reopenStudio.run();
+            });
+            mb.setTextSize(12);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < 2) mlp.setMargins(0, 0, m.dp(7), 0);
+            mb.setLayoutParams(mlp);
+            CraftViews.attachPressScale(mb);
+        }
+
+        // 2. 四套基底材质
+        m.text(box, "基底色彩材质", 13, m.SUB, true).setPadding(0, 0, 0, m.dp(6));
+        LinearLayout baseRow = new LinearLayout(m);
+        baseRow.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(baseRow, m.vParams(0, 12));
+        for (int i = 0; i < Themes.ALL.length; i++) {
+            final Themes item = Themes.ALL[i];
+            boolean on = !followSys && item.key.equals(m.th.key);
+            Button tb = m.styledButton(baseRow, item.name, on ? item.accent : item.swatch, on ? item.onAccent : m.INK,
+                on ? 0 : m.HAIRLINE, 12, 6, 9, v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    m.applyTheme(item.key, true);
+                    reopenStudio.run();
+                });
+            tb.setTextSize(11.5f);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < Themes.ALL.length - 1) tlp.setMargins(0, 0, m.dp(6), 0);
+            tb.setLayoutParams(tlp);
+            CraftViews.attachPressScale(tb);
+        }
+
+        // 3. 全局强调色盘
+        m.text(box, "全局强调色", 13, m.SUB, true).setPadding(0, 0, 0, m.dp(6));
+        HorizontalScrollView acHsv = new HorizontalScrollView(m);
+        acHsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout acRow = new LinearLayout(m);
+        acRow.setOrientation(LinearLayout.HORIZONTAL);
+        acHsv.addView(acRow);
+        box.addView(acHsv, m.vParams(0, 14));
+        int curAcc = Store.getCustomAccent(m);
+        for (int i = 0; i < Themes.ACCENT_COLORS.length; i++) {
+            final int col = Themes.ACCENT_COLORS[i];
+            boolean sel = curAcc == col;
+            int bgCol = i == 0 ? (sel ? m.th.accent : m.RECESSED) : col;
+            int fgCol = (i == 0 && !sel) ? m.SUB : Color.WHITE;
+            Button ab = m.styledButton(acRow, (sel ? "✓ " : "") + Themes.ACCENT_NAMES[i], bgCol, fgCol, 0, 12, 11, 7, v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                Store.setCustomAccent(m, col);
+                m.applyTheme(Store.getThemeKey(m), false);
+                reopenStudio.run();
+            });
+            ab.setTextSize(11.5f);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            alp.setMargins(0, 0, m.dp(6), 0);
+            ab.setLayoutParams(alp);
+            CraftViews.attachPressScale(ab);
+        }
+
+        // 4. 毛玻璃通透度实时滑块
+        LinearLayout glHead = new LinearLayout(m);
+        glHead.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(glHead, m.vParams(0, 4));
+        TextView glTitle = m.text(glHead, "卡片毛玻璃浓度", 13, m.SUB, true);
+        glTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView glVal = m.text(glHead, Store.getGlassOpacityPct(m) + "%", 12.5f, m.ACCENT, true);
+        glVal.setFontFeatureSettings("tnum");
+
+        SeekBar sbGlass = new SeekBar(m);
+        sbGlass.setMax(33); // 65..98
+        sbGlass.setProgress(Store.getGlassOpacityPct(m) - 65);
+        sbGlass.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                int pct = 65 + progress;
+                glVal.setText(pct + "%");
+                pSub.setText("毛玻璃浓度 " + pct + "% · 液态流光渲染");
+                if (fromUser) {
+                    Store.setGlassOpacityPct(m, pct);
+                    previewCard.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) { m.home(); }
+        });
+        box.addView(sbGlass, m.vParams(0, 14));
+
+        LinearLayout foot = new LinearLayout(m);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(foot);
+
+        Button resetBtn = m.styledButton(foot, "恢复默认外观", m.RECESSED, m.SUB, 0, 14, 12, 10, v -> {
+            Store.setFollowSystemTheme(m, false);
+            Store.setCustomAccent(m, 0);
+            Store.setGlassOpacityPct(m, 91);
+            m.bgStyle = "aurora";
+            Store.setBgStyle(m, "aurora");
+            m.liquidGlass = true;
+            Store.setLiquidGlass(m, true);
+            m.applyTheme("aurora", true);
+            if (holder[0] != null) holder[0].dismiss();
+            m.home();
+            m.note("已恢复流光默认外观");
+        });
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        rLp.setMargins(0, 0, m.dp(10), 0);
+        resetBtn.setLayoutParams(rLp);
+
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
+        holder[0] = d;
+        Button okBtn = m.styledButton(foot, "完成", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 10, v -> d.dismiss());
+        okBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
+        CraftViews.attachPressScale(okBtn);
+
+        m.trackDialog(d);
+        d.show();
+    }
+
+    static void showMottoDialog(Main m) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        LinearLayout box = new LinearLayout(m);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(18));
+
+        m.text(box, "编辑个人寄语", 17, m.INK, true).setPadding(0, 0, 0, m.dp(10));
+        EditText et = new EditText(m);
+        et.setSingleLine(true);
+        et.setText(Store.getUserMotto(m));
+        et.setSelection(et.getText().length());
+        et.setTextColor(m.INK);
+        et.setBackground(m.round(m.RECESSED, m.HAIRLINE, 12));
+        et.setPadding(m.dp(14), m.dp(11), m.dp(14), m.dp(11));
+        box.addView(et, m.vParams(0, 14));
+
+        LinearLayout acts = new LinearLayout(m);
+        acts.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(acts);
+
+        final AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);
+        Button cancel = m.styledButton(acts, "取消", m.RECESSED, m.SUB, 0, 14, 14, 10, v -> d.dismiss());
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        cLp.setMargins(0, 0, m.dp(10), 0);
+        cancel.setLayoutParams(cLp);
+
+        Button save = m.styledButton(acts, "保存寄语", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 10, v -> {
+            String txt = et.getText().toString().trim();
+            if (!txt.isEmpty()) Store.setUserMotto(m, txt);
+            d.dismiss();
+            m.home();
+        });
+        save.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
+        CraftViews.attachPressScale(save);
+
+        m.trackDialog(d);
+        d.show();
+    }
+
+    static void showAboutSheet(Main m) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        LinearLayout box = new LinearLayout(m);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(m.dp(20), m.dp(12), m.dp(20), m.dp(18));
+
+        String ver = Updater.currentVersionName(m);
+        m.text(box, "关于向内生长 v" + ver, 17.5f, m.INK, true);
+        m.text(box, "本地优先的个人专注、习惯与准点提醒工具。\n\n• 专注、任务与手记 100% 存储在手机本地，无需注册登录\n• 支持跨设备导出/导入 JSON 备份（与 Windows 桌面端完全互通）\n• 离线实时合成 6 种白噪音，飞行模式也能安心专注\n• 联网权限仅在手动点击「检查更新」时访问 GitHub Releases", 13.5f, m.SUB, false)
+            .setPadding(0, m.dp(10), 0, m.dp(16));
+
+        final AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);
+        Button ok = m.styledButton(box, "知道了", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 11, v -> d.dismiss());
+        ok.setLayoutParams(m.vParams(0, 0));
+        CraftViews.attachPressScale(ok);
+        m.trackDialog(d);
+        d.show();
+    }
+
+    static void showBadgesSheet(Main m, ArrayList<Store.BadgeInfo> medals) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        ScrollView sv = new ScrollView(m);
+        LinearLayout box = new LinearLayout(m);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(18));
+        sv.addView(box);
+
+        m.text(box, "专注里程碑勋章", 18, m.INK, true);
+        m.text(box, "每一次安静投入，都会在时间里留下回响", 12, m.MUTED, false).setPadding(0, m.dp(4), 0, m.dp(12));
+
+        for (Store.BadgeInfo b : medals) {
+            LinearLayout row = new LinearLayout(m);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(m.round(b.unlocked ? m.ACCENT_SOFT : m.RECESSED, 0, 15));
+            row.setPadding(m.dp(14), m.dp(12), m.dp(14), m.dp(12));
+            box.addView(row, m.vParams(0, 8));
+
+            TextView icon = m.text(row, b.unlocked ? "✦" : "○", 18, b.unlocked ? m.ACCENT : m.MUTED, true);
+            icon.setPadding(0, 0, m.dp(12), 0);
+
+            LinearLayout mid = new LinearLayout(m);
+            mid.setOrientation(LinearLayout.VERTICAL);
+            row.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            m.text(mid, b.name + (b.unlocked ? "  ✓ 已解锁" : ""), 14.5f, b.unlocked ? m.ACCENT : m.INK, true);
+            m.text(mid, b.desc, 11.5f, m.MUTED, false).setPadding(0, m.dp(2), 0, 0);
+
+            TextView prog = m.text(row, b.progressText, 11.5f, b.unlocked ? m.ACCENT : m.SUB, true);
+            prog.setFontFeatureSettings("tnum");
+        }
+
+        final AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
+        Button close = m.styledButton(box, "收起", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 11, v -> d.dismiss());
+        close.setLayoutParams(m.vParams(6, 0));
+        CraftViews.attachPressScale(close);
+        m.trackDialog(d);
+        d.show();
+    }
+}

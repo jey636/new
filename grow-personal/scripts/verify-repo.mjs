@@ -1,0 +1,193 @@
+#!/usr/bin/env node
+/**
+ * Executable repository invariant linter for Grow Personal.
+ * Replaces unstructured prose rules from README.md, HANDOFF.md, and QA-REPORT.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '..', '..');
+const androidMain = path.join(repoRoot, 'grow-personal', 'android', 'src', 'main');
+const javaDir = path.join(androidMain, 'java', 'cn', 'grow', 'personal');
+const growCmdPath = path.join(repoRoot, 'grow-personal', 'windows', 'Grow.cmd');
+const buildGradlePath = path.join(repoRoot, 'grow-personal', 'android', 'build.gradle');
+const manifestPath = path.join(androidMain, 'AndroidManifest.xml');
+
+const failures = [];
+function check(cond, msg) {
+  if (!cond) failures.push(msg);
+}
+
+function stripJavaCommentsAndStrings(s) {
+  let out = '', inStr = false, inChr = false, inLine = false, inBlk = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i], n = s[i + 1];
+    if (inLine) { if (c === '\n') { inLine = false; out += '\n'; } continue; }
+    if (inBlk) { if (c === '*' && n === '/') { inBlk = false; i++; } continue; }
+    if (inStr) { if (c === '\\') { i++; continue; } if (c === '"') { inStr = false; out += '""'; } continue; }
+    if (inChr) { if (c === '\\') { i++; continue; } if (c === "'") { inChr = false; out += "''"; } continue; }
+    if (c === '/' && n === '/') { inLine = true; i++; continue; }
+    if (c === '/' && n === '*') { inBlk = true; i++; continue; }
+    if (c === '"') { inStr = true; continue; }
+    if (c === "'") { inChr = true; continue; }
+    out += c;
+  }
+  return out;
+}
+
+// 1. No committed signing secrets / keystores
+function walkFiles(dir, acc = []) {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (ent.name === '.git' || ent.name === 'node_modules' || ent.name === 'build' || ent.name === '.gradle') continue;
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) walkFiles(full, acc);
+    else acc.push(full);
+  }
+  return acc;
+}
+for (const f of walkFiles(repoRoot)) {
+  const rel = path.relative(repoRoot, f).replace(/\\/g, '/');
+  check(!/\.(jks|keystore|p12|pfx|pem|key)$/i.test(rel), `Secret/keystore file must not be committed: ${rel}`);
+}
+
+// 2. Android build.gradle & Manifest invariants (offline-only, icons, configChanges, SDK)
+const gradle = fs.readFileSync(buildGradlePath, 'utf8');
+check(/compileSdk\s+3[5-9]/.test(gradle), 'build.gradle must target compileSdk >= 35');
+check(/targetSdk\s+3[5-9]/.test(gradle), 'build.gradle must target targetSdk >= 35');
+check(/minSdk\s+2[6-9]/.test(gradle), 'build.gradle must keep minSdk >= 26');
+
+const manifest = fs.readFileSync(manifestPath, 'utf8');
+check(!/android\.permission\.ACCESS_NETWORK_STATE/.test(manifest), 'AndroidManifest should not request unnecessary ACCESS_NETWORK_STATE');
+check(/android\.permission\.REQUEST_INSTALL_PACKAGES/.test(manifest), 'AndroidManifest must declare REQUEST_INSTALL_PACKAGES for in-app self-update');
+check(/<provider[^>]*android:name="\.ApkProvider"[^>]*android:exported="false"[^>]*android:grantUriPermissions="true"/.test(manifest), 'AndroidManifest must declare non-exported .ApkProvider with grantUriPermissions=true');
+check(/android:icon="@mipmap\/ic_launcher"/.test(manifest), 'AndroidManifest must declare custom @mipmap/ic_launcher');
+check(/android:configChanges="[^"]*orientation[^"]*screenSize[^"]*"/.test(manifest), 'Main activity must handle orientation|screenSize configChanges');
+check(/android:launchMode="singleTop"/.test(manifest), 'Main activity must declare launchMode="singleTop"');
+
+const javaFiles = fs.readdirSync(javaDir).filter(f => f.endsWith('.java')).sort();
+check(javaFiles.length >= 4, 'Expected Android Java source files in cn/grow/personal');
+for (const m of manifest.matchAll(/android:name="\.([A-Za-z0-9_]+)"/g)) {
+  check(javaFiles.includes(`${m[1]}.java`), `AndroidManifest references missing class .${m[1]}`);
+}
+
+// 3. Android Java static safety & reminder contract checks
+const rawSources = {};
+const cleanSources = {};
+for (const f of javaFiles) {
+  const raw = fs.readFileSync(path.join(javaDir, f), 'utf8');
+  const clean = stripJavaCommentsAndStrings(raw);
+  rawSources[f] = raw;
+  cleanSources[f] = clean;
+
+  let b = 0, p = 0, sq = 0;
+  for (const ch of clean) {
+    if (ch === '{') b++; else if (ch === '}') b--;
+    else if (ch === '(') p++; else if (ch === ')') p--;
+    else if (ch === '[') sq++; else if (ch === ']') sq--;
+    if (b < 0 || p < 0 || sq < 0) break;
+  }
+  check(b === 0 && p === 0 && sq === 0, `${f}: unbalanced delimiters (b=${b}, p=${p}, sq=${sq})`);
+  check(raw.includes('package cn.grow.personal;'), `${f}: missing package cn.grow.personal;`);
+  check(raw.includes(`class ${f.replace('.java', '')}`), `${f}: missing matching class declaration`);
+  check(!/(?<!android\.content\.)ClipboardManager\b/.test(clean), `${f}: unqualified ClipboardManager is ambiguous with android.text.*`);
+  check(!/getSystemService\([^)]+\)\./.test(clean), `${f}: unchecked getSystemService(...). dereference (must null-check)`);
+  if (f !== 'Updater.java') {
+    check(!/\b(HttpURLConnection|URLConnection|OkHttpClient|Socket\()/.test(clean), `${f}: network API is only permitted in Updater.java`);
+  }
+  if (f !== 'CraftViews.java') {
+    check(!/new\s+AlertDialog\.Builder\s*\(/.test(clean), `${f}: must use CraftViews.createGlassSheet/createGlassMenu instead of boxy stock AlertDialog.Builder`);
+  }
+
+  // API 35+ system bar coloring guard
+  if (/setStatusBarColor|setNavigationBarColor/.test(clean)) {
+    check(/Build\.VERSION\.SDK_INT\s*<\s*35/.test(clean), `${f}: setStatusBarColor/setNavigationBarColor must be guarded with SDK_INT < 35`);
+  }
+
+  // Resource references resolve to existing res/ files
+  for (const m of clean.matchAll(/R\.(drawable|mipmap|layout|xml)\.([a-z0-9_]+)/g)) {
+    const dir = m[1] === 'mipmap' ? 'mipmap-anydpi-v26' : m[1];
+    const target = path.join(androidMain, 'res', dir, `${m[2]}.xml`);
+    check(fs.existsSync(target), `${f}: missing Android resource for ${m[0]}`);
+  }
+}
+
+// Specific contract checks for Alarms.java & Main.java (converted from QA-REPORT A#1-A#5)
+const alarmsClean = cleanSources['Alarms.java'] || '';
+check(/FLAG_NO_CREATE/.test(alarmsClean), 'Alarms.java must check existing alarms via FLAG_NO_CREATE');
+check(/FLAG_ACTIVITY_SINGLE_TOP/.test(alarmsClean) && /FLAG_ACTIVITY_CLEAR_TOP/.test(alarmsClean), 'Alarms.java notification launch intent must set SINGLE_TOP | CLEAR_TOP');
+check(/LATE_LIMIT/.test(alarmsClean), 'Alarms.java must enforce 24h LATE_LIMIT for deferred alarms');
+check(/R\.drawable\.ic_notify_sprout/.test(alarmsClean), 'Alarms.java must use custom R.drawable.ic_notify_sprout icon');
+
+const mainClean = cleanSources['Main.java'] || '';
+check(/installUncaughtCrashHandler/.test(mainClean) && /showCrashScreen/.test(mainClean), 'Main.java must preserve uncaught crash handler & crash screen');
+check(/trackDialog/.test(mainClean) && /onDestroy/.test(mainClean), 'Main.java must track dialogs and dismiss on destroy');
+
+// Android performance & timer accuracy contracts
+const focusClean = cleanSources['FocusActivity.java'] || '';
+check(/SystemClock\.elapsedRealtime\(\)/.test(focusClean), 'FocusActivity.java must use SystemClock.elapsedRealtime() to prevent countdown drift across sleep/background');
+const craftClean = cleanSources['CraftViews.java'] || '';
+check(/lastW\s*!=\s*|!=\s*lastW/.test(craftClean), 'CraftViews.java must cache Canvas shaders by bounds (lastW/lastH) to avoid per-frame allocations');
+check(/onDetachedFromWindow/.test(craftClean), 'CraftViews.java must cancel ValueAnimators in onDetachedFromWindow to prevent leaks');
+const updaterClean = cleanSources['Updater.java'] || '';
+check(/setInstanceFollowRedirects\(\s*false\s*\)/.test(updaterClean), 'Updater.java must disable auto-redirects so Authorization headers never leak to S3/CDN');
+check(/isAllowedHost/.test(updaterClean) && /isGithubAuthHost/.test(updaterClean), 'Updater.java must restrict network requests to GitHub HTTPS hosts');
+const apkProvClean = cleanSources['ApkProvider.java'] || '';
+check(/MODE_READ_ONLY/.test(apkProvClean) && /APK_NAME/.test(apkProvClean), 'ApkProvider.java must restrict file access to read-only APK_NAME');
+const widgetClean = cleanSources['GrowWidget.java'] || '';
+check(/FLAG_IMMUTABLE/.test(widgetClean), 'GrowWidget.java PendingIntents must declare FLAG_IMMUTABLE for Android 12+ / targetSdk 35');
+check(fs.existsSync(path.join(androidMain, 'res', 'xml', 'grow_widget_info.xml')), 'Missing res/xml/grow_widget_info.xml');
+check(fs.existsSync(path.join(androidMain, 'res', 'layout', 'grow_widget.xml')), 'Missing res/layout/grow_widget.xml');
+const tabTodoClean = cleanSources['TabTodo.java'] || '';
+const cardFnStart = tabTodoClean.indexOf('void addScenicTaskCard');
+const cardFnEnd = tabTodoClean.indexOf('void showTaskDetailModal');
+const cardFnBody = (cardFnStart >= 0 && cardFnEnd > cardFnStart) ? tabTodoClean.slice(cardFnStart, cardFnEnd) : '';
+check(cardFnBody.length > 0 && !/Store\.computeTaskStats\(\s*m\s*,/.test(cardFnBody), 'TabTodo.addScenicTaskCard must use preloaded sessions instead of re-reading SharedPreferences per card');
+
+// Cross-class symbol check for Tab*.java -> Main.java and Tab* -> Tab*
+for (const tabFile of javaFiles.filter(f => f.startsWith('Tab'))) {
+  const cs = cleanSources[tabFile];
+  const inherited = new Set(['getResources', 'startActivity', 'isFinishing', 'isDestroyed', 'getSharedPreferences', 'getSystemService', 'getPackageName']);
+  for (const m of cs.matchAll(/\bm\.([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/g)) {
+    if (!inherited.has(m[1])) {
+      check(new RegExp(`\\b${m[1]}\\s*\\(`).test(mainClean), `${tabFile}: calls m.${m[1]}() not defined in Main.java`);
+    }
+  }
+  for (const m of cs.matchAll(/\b(Tab[A-Za-z]+)\.([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/g)) {
+    const targetSrc = cleanSources[`${m[1]}.java`] || '';
+    check(new RegExp(`\\b${m[2]}\\s*\\(`).test(targetSrc), `${tabFile}: calls ${m[1]}.${m[2]}() not defined in ${m[1]}.java`);
+  }
+}
+
+// 4. Windows Grow.cmd format, offline, safety & UX invariants (converted from QA-REPORT W#1-W#4)
+const cmdBuf = fs.readFileSync(growCmdPath);
+const cmdText = cmdBuf.toString('utf8');
+const marker = '#--GROW-PS--';
+const idx = cmdText.lastIndexOf(marker);
+check(idx > 0, 'Grow.cmd missing #--GROW-PS-- polyglot marker');
+if (idx > 0) {
+  const header = cmdText.slice(0, idx + marker.length);
+  let body = cmdText.slice(idx + marker.length);
+  if (body.startsWith('\r\n')) body = body.slice(2);
+  else if (body.startsWith('\n')) body = body.slice(1);
+  const headerLines = header.split('\n');
+  const badCrlf = headerLines.slice(0, -1).some(l => !l.endsWith('\r'));
+  check(!badCrlf, 'Grow.cmd batch header (lines up to #--GROW-PS--) must use CRLF line endings');
+  check(!body.includes('\r'), 'Grow.cmd PowerShell body after #--GROW-PS-- must use LF line endings');
+  check(!/\b(Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|DownloadString|DownloadFile)\b/i.test(body), 'Offline-only invariant violated in Grow.cmd');
+  check(/\$f\.TopMost=\$true/.test(body), 'Grow.cmd ShowReminder must keep TopMost=$true');
+  check(/\$ok\.Enabled=\$false/.test(body), 'Grow.cmd ShowReminder must keep 2-second button disable guard');
+  check(/\.corrupt-/.test(body) && /\.bak/.test(body), 'Grow.cmd must preserve .bak recovery and .corrupt-* preservation');
+  check(/grow-personal-backup-v1/.test(body), 'Grow.cmd must preserve grow-personal-backup-v1 schema');
+  check(!/\$PID\s*=/i.test(body), 'Grow.cmd must never assign to read-only PowerShell automatic variable $PID');
+  check(!/hasDeadline\s*-eq\s*\$false/i.test(body), 'Grow.cmd must check ($it.hasDeadline -is [bool]) instead of -eq $false');
+  check(!/!\[bool\]\$it\.hasDeadline/i.test(body), 'Grow.cmd must check ($it.hasDeadline -is [bool]) instead of ![bool] coercion');
+}
+
+if (failures.length > 0) {
+  console.error(`VERIFY_REPO_FAIL (${failures.length} issue(s)):`);
+  for (const f of failures) console.error('  - ' + f);
+  process.exit(1);
+}
+console.log(`VERIFY_REPO_PASS java=${javaFiles.length} checks=all_ok`);

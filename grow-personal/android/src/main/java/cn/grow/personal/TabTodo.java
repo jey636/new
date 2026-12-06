@@ -1,0 +1,1217 @@
+package cn.grow.personal;
+
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.view.*;
+import android.widget.*;
+import org.json.*;
+import java.util.*;
+
+/**
+ * Tab 0 (待办 Scenic Cards + Rich Task/Habit Detail Modal + Quick Menu + Future Countdowns)
+ * & Tab 1 (待办集 Color-Coded Sets + Micro-Action Pool).
+ */
+public class TabTodo {
+
+    static void renderTodoTab(Main m) {
+        ArrayList<JSONObject> records = m.loadAllTasks();
+        ArrayList<JSONObject> active = new ArrayList<>();
+        ArrayList<JSONObject> doneList = new ArrayList<>();
+        int cntAll = 0, cntHabit = 0, cntRem = 0;
+        for (JSONObject t : records) {
+            if (m.filterSetId != null && !m.filterSetId.isEmpty() && !m.filterSetId.equals(t.optString("setId"))) continue;
+            if (t.optBoolean("done")) {
+                doneList.add(t);
+            } else {
+                boolean isH = t.optBoolean("isHabit", false);
+                JSONArray ls = t.optJSONArray("leads");
+                boolean isR = ls != null && ls.length() > 0 && t.optBoolean("hasDeadline", true);
+                cntAll++;
+                if (isH) cntHabit++;
+                if (isR) cntRem++;
+                if (m.todoFilter == 1 && !isH) continue;
+                if (m.todoFilter == 2 && !isR) continue;
+                active.add(t);
+            }
+        }
+
+        // Top App Bar (Video 00:00 style: 待办 + 必开权限 + stats + countdown + + + ⋮)
+        LinearLayout top = new LinearLayout(m);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        m.page.addView(top, m.vParams(2, 12));
+
+        LinearLayout titleBox = new LinearLayout(m);
+        titleBox.setOrientation(LinearLayout.VERTICAL);
+        top.addView(titleBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        String heading = "待办";
+        if (m.filterSetId != null && !m.filterSetId.isEmpty()) {
+            for (JSONObject s : Store.loadSets(m)) {
+                if (m.filterSetId.equals(s.optString("id"))) { heading = s.optString("name", "待办"); break; }
+            }
+        }
+        TextView h1 = m.text(titleBox, heading, 24, m.INK, true);
+        if (m.filterSetId != null && !m.filterSetId.isEmpty()) {
+            TextView clr = m.text(titleBox, "‹ 返回全部待办", 11.5f, m.ACCENT, true);
+            clr.setOnClickListener(v -> { m.filterSetId = ""; m.home(); });
+        } else {
+            m.text(titleBox, Store.shortDateLabel(), 11.5f, m.MUTED, false);
+        }
+
+        boolean notify = m.notifyOn(), exact = Alarms.exact(m);
+        if (!notify || !exact) {
+            Button permPill = m.styledButton(top, "必开权限", m.URGENT_BG, m.URGENT, 0, 14, 10, 5, v -> showPermissionSheet(m));
+            permPill.setTextSize(11.5f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 0, m.dp(6), 0);
+            permPill.setLayoutParams(lp);
+        }
+
+        addTopIconBtn(m, top, "◷", "未来倒计时", v -> showCountdownsDialog(m));
+        addTopIconBtn(m, top, "＋", "新建待办", v -> m.editTask(null));
+        addTopIconBtn(m, top, "⋮", "快捷菜单", v -> showQuickMenu(m));
+
+        // Compact Recessed Today Focus Summary Strip + 1-Tap Quick Focus CTA
+        if (m.filterSetId == null || m.filterSetId.isEmpty()) {
+            Store.GlobalStats gs = Store.computeGlobalStats(m, 0);
+            LinearLayout todayStrip = new LinearLayout(m);
+            todayStrip.setOrientation(LinearLayout.HORIZONTAL);
+            todayStrip.setGravity(Gravity.CENTER_VERTICAL);
+            todayStrip.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
+            todayStrip.setPadding(m.dp(15), m.dp(11), m.dp(11), m.dp(11));
+            m.page.addView(todayStrip, m.vParams(0, 12));
+
+            LinearLayout tInfo = new LinearLayout(m);
+            tInfo.setOrientation(LinearLayout.VERTICAL);
+            tInfo.setOnClickListener(v -> { m.tab = 2; m.home(); });
+            todayStrip.addView(tInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            String heroStr = gs.todayMins > 0
+                ? ("今日已专注 " + Store.formatDurationCn(gs.todayMins))
+                : "开启今日第一段专注";
+            TextView tvHero = m.text(tInfo, heroStr, 14.5f, m.INK, true);
+            tvHero.setFontFeatureSettings("tnum");
+            TextView tvMeta = m.text(tInfo,
+                "今日 " + gs.todayCount + " 次 · 连续 " + gs.streakDays + " 天 · 点此看统计 ›",
+                11.5f, m.MUTED, false);
+            tvMeta.setFontFeatureSettings("tnum");
+            tvMeta.setPadding(0, m.dp(2), 0, 0);
+
+            Button qFocus = m.styledButton(todayStrip, "⚡ 自由专注", m.ACCENT, m.ON_ACCENT, 0, 15, 13, 8, v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                m.launchQuickFocus();
+            });
+            qFocus.setTextSize(12);
+            CraftViews.attachPressScale(qFocus);
+        }
+
+        // Direct 1-Tap Filter & Quick Action Strip (全部 | 习惯 | 带提醒 | ＋ 新建)
+        LinearLayout filterRow = new LinearLayout(m);
+        filterRow.setOrientation(LinearLayout.HORIZONTAL);
+        filterRow.setGravity(Gravity.CENTER_VERTICAL);
+        m.page.addView(filterRow, m.vParams(0, 12));
+        String[] fltNames = {
+            cntAll > 0 ? ("全部 " + cntAll) : "全部",
+            cntHabit > 0 ? ("习惯 " + cntHabit) : "习惯",
+            cntRem > 0 ? ("提醒 " + cntRem) : "提醒"
+        };
+        for (int i = 0; i < 3; i++) {
+            final int fi = i;
+            boolean on = m.todoFilter == fi;
+            Button fb = m.styledButton(filterRow, fltNames[i],
+                on ? m.ACCENT : (m.liquidGlass ? m.th.glassCard : m.ELEVATED),
+                on ? m.ON_ACCENT : m.SUB,
+                on ? 0 : (m.liquidGlass ? m.th.glassStroke : m.HAIRLINE),
+                16, 13, 6, v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    m.todoFilter = fi;
+                    m.home();
+                });
+            fb.setTextSize(12);
+            CraftViews.attachPressScale(fb);
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            flp.setMargins(0, 0, m.dp(7), 0);
+            fb.setLayoutParams(flp);
+        }
+        View fSp = new View(m);
+        filterRow.addView(fSp, new LinearLayout.LayoutParams(0, 1, 1f));
+        Button quickNew = m.styledButton(filterRow, "＋ 新建", m.ACCENT_SOFT, m.ACCENT, 0, 16, 13, 6, v -> m.editTask(null));
+        quickNew.setTextSize(12);
+        CraftViews.attachPressScale(quickNew);
+
+        // Upcoming Future Countdown Mini Banner (if user created any)
+        ArrayList<JSONObject> cds = Store.loadCountdowns(m);
+        if (!cds.isEmpty() && (m.filterSetId == null || m.filterSetId.isEmpty())) {
+            JSONObject nextCd = cds.get(0);
+            long diffDays = (nextCd.optLong("targetMs", 0L) - System.currentTimeMillis() + 86399999L) / 86400000L;
+            LinearLayout cdStrip = new LinearLayout(m);
+            cdStrip.setOrientation(LinearLayout.HORIZONTAL);
+            cdStrip.setGravity(Gravity.CENTER_VERTICAL);
+            cdStrip.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 14));
+            cdStrip.setPadding(m.dp(14), m.dp(10), m.dp(14), m.dp(10));
+            cdStrip.setOnClickListener(v -> showCountdownsDialog(m));
+            m.page.addView(cdStrip, m.vParams(0, 10));
+
+            TextView cdTitle = m.text(cdStrip, "✦ " + nextCd.optString("title"), 13, m.INK, true);
+            cdTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            String dayStr = diffDays > 0 ? ("还有 " + diffDays + " 天") : (diffDays == 0 ? "就是今天" : ("已过 " + (-diffDays) + " 天"));
+            TextView cdDays = m.text(cdStrip, dayStr, 12.5f, m.ACCENT, true);
+            cdDays.setFontFeatureSettings("tnum");
+        }
+
+        // Complete-to-Journal Gentle Banner (when a task was just marked done)
+        if (m.justCompleted != null) {
+            final JSONObject jc = m.justCompleted;
+            LinearLayout banner = new LinearLayout(m);
+            banner.setOrientation(LinearLayout.VERTICAL);
+            banner.setBackground(m.round(m.ACCENT_SOFT, m.ACCENT, 14));
+            banner.setPadding(m.dp(14), m.dp(11), m.dp(14), m.dp(11));
+            m.page.addView(banner, m.vParams(0, 12));
+            m.text(banner, "✓ 已落袋「" + jc.optString("title") + "」", 13, m.ACCENT, true);
+            LinearLayout row = new LinearLayout(m);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            banner.addView(row, m.vParams(8, 0));
+            Button wb = m.styledButton(row, "顺手记心得", m.ACCENT, m.ON_ACCENT, 0, 10, 12, 6, v -> {
+                m.justCompleted = null;
+                m.showExpDialogForTask(jc);
+            });
+            wb.setTextSize(12);
+            LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp1.setMargins(0, 0, m.dp(8), 0);
+            wb.setLayoutParams(lp1);
+            Button ub = m.styledButton(row, "撤销", m.ELEVATED, m.SUB, m.HAIRLINE, 10, 12, 6, v -> {
+                m.justCompleted = null;
+                m.toggleTaskDone(jc);
+            });
+            ub.setTextSize(12);
+            LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp2.setMargins(0, 0, m.dp(8), 0);
+            ub.setLayoutParams(lp2);
+            Button db = m.styledButton(row, "收起", Color.TRANSPARENT, m.MUTED, 0, 10, 8, 6, v -> { m.justCompleted = null; m.home(); });
+            db.setTextSize(12);
+        }
+
+        // Active Scenic Todo & Habit Cards (Video 00:00)
+        if (active.isEmpty()) {
+            LinearLayout empty = new LinearLayout(m);
+            empty.setOrientation(LinearLayout.VERTICAL);
+            empty.setGravity(Gravity.CENTER_HORIZONTAL);
+            empty.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
+            empty.setPadding(m.dp(20), m.dp(28), m.dp(20), m.dp(24));
+            m.page.addView(empty, m.vParams(6, 12));
+            m.text(empty, "此刻手头很清净", 16, m.INK, true).setGravity(Gravity.CENTER);
+            TextView es = m.text(empty, "点右上角 ＋ 创建一条带风景画卷的专注待办或习惯，或去「待办集」领取微行动。", 12.5f, m.MUTED, false);
+            es.setGravity(Gravity.CENTER);
+            es.setPadding(0, m.dp(6), 0, m.dp(14));
+            m.styledButton(empty, "＋ 新建一条待办", m.ACCENT, m.ON_ACCENT, 0, 14, 18, 9, v -> m.editTask(null));
+        } else {
+            ArrayList<JSONObject> allSessions = Store.loadSessions(m);
+            for (int i = 0; i < active.size(); i++) {
+                addScenicTaskCard(m, active.get(i), i, allSessions);
+            }
+        }
+
+        // Settled Done Section
+        if (!doneList.isEmpty()) {
+            LinearLayout doneHead = new LinearLayout(m);
+            doneHead.setOrientation(LinearLayout.HORIZONTAL);
+            doneHead.setGravity(Gravity.CENTER_VERTICAL);
+            m.page.addView(doneHead, m.vParams(14, 8));
+            m.text(doneHead, "今日已落袋 · " + doneList.size(), 12.5f, m.MUTED, true);
+
+            for (JSONObject t : doneList) {
+                LinearLayout row = new LinearLayout(m);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 14));
+                row.setPadding(m.dp(14), m.dp(11), m.dp(12), m.dp(11));
+                m.page.addView(row, m.vParams(0, 8));
+
+                TextView chk = m.text(row, "✓", 12, m.ON_ACCENT, true);
+                chk.setGravity(Gravity.CENTER);
+                chk.setBackground(m.round(m.ACCENT, 0, 6));
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(m.dp(20), m.dp(20));
+                cLp.setMargins(0, 0, m.dp(10), 0);
+                chk.setLayoutParams(cLp);
+                chk.setOnClickListener(v -> m.toggleTaskDone(t));
+
+                TextView tt = m.text(row, t.optString("title"), 14, m.MUTED, false);
+                tt.setPaintFlags(tt.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+                tt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                Button noteBtn = m.styledButton(row, "写心得", m.ACCENT_SOFT, m.ACCENT, 0, 10, 10, 5, v -> m.showExpDialogForTask(t));
+                noteBtn.setTextSize(11.5f);
+            }
+        }
+    }
+
+    static void addTopIconBtn(Main m, LinearLayout parent, String symbol, String desc, View.OnClickListener click) {
+        TextView btn = new TextView(m);
+        btn.setText(symbol);
+        btn.setTextSize(18);
+        btn.setTextColor(m.INK);
+        btn.setGravity(Gravity.CENTER);
+        btn.setContentDescription(desc);
+        btn.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
+        btn.setOnClickListener(click);
+        CraftViews.attachPressScale(btn);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(m.dp(36), m.dp(36));
+        lp.setMargins(m.dp(6), 0, 0, 0);
+        parent.addView(btn, lp);
+    }
+
+    /** Atmospheric Scenic Card matching Video 00:00 (left title + meta, right "开始" pill) */
+    static void addScenicTaskCard(Main m, JSONObject t, int idx, List<JSONObject> preloadedSessions) {
+        int sceneIdx = t.has("scene") ? t.optInt("scene", idx) : idx;
+        Themes.Scene sc = Themes.sceneAt(sceneIdx);
+        int focusMins = Math.max(1, t.optInt("focusMins", 25));
+        boolean isHabit = t.optBoolean("isHabit", false);
+        int habitGoal = t.optInt("habitGoalMins", 60);
+        Store.TaskStats st = Store.computeTaskStats(preloadedSessions, t.optString("id"));
+        JSONArray leads = t.optJSONArray("leads");
+        boolean hasReminder = leads != null && leads.length() > 0 && t.optBoolean("hasDeadline", true);
+
+        LinearLayout card = new LinearLayout(m);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(new CraftViews.ScenicCardDrawable(sc, m.dp(18)));
+        card.setElevation(m.dp(3));
+        card.setPadding(m.dp(14), m.dp(14), m.dp(15), m.dp(13));
+        card.setMinimumHeight(m.dp(88));
+        card.setOnClickListener(v -> showTaskDetailModal(m, t, sceneIdx));
+        card.setOnLongClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            showCardQuickActions(m, t, sceneIdx);
+            return true;
+        });
+        CraftViews.attachPressScale(card);
+        m.page.addView(card, m.vParams(0, 11));
+
+        LinearLayout mainRow = new LinearLayout(m);
+        mainRow.setOrientation(LinearLayout.HORIZONTAL);
+        mainRow.setGravity(Gravity.CENTER_VERTICAL);
+        card.addView(mainRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 1-Tap Tactile Rounded-Square Check Box on far left (32dp touch target, 18dp crisp square)
+        FrameLayout chkHit = new FrameLayout(m);
+        chkHit.setPadding(m.dp(2), m.dp(6), m.dp(10), m.dp(6));
+        chkHit.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            m.toggleTaskDone(t);
+        });
+        View chkBox = new View(m);
+        GradientDrawable cbBg = new GradientDrawable();
+        cbBg.setCornerRadius(m.dp(5));
+        cbBg.setColor(0x26FFFFFF);
+        cbBg.setStroke(m.dp(1.5f), 0xCCFFFFFF);
+        chkBox.setBackground(cbBg);
+        chkHit.addView(chkBox, new FrameLayout.LayoutParams(m.dp(18), m.dp(18), Gravity.CENTER));
+        mainRow.addView(chkHit);
+
+        LinearLayout left = new LinearLayout(m);
+        left.setOrientation(LinearLayout.VERTICAL);
+        mainRow.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView title = m.text(left, t.optString("title"), 16.5f, Color.WHITE, true);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setShadowLayer(4f, 0f, 1.5f, 0x45000000);
+
+        StringBuilder sub = new StringBuilder();
+        sub.append(focusMins).append(" 分钟");
+        if (isHabit) {
+            sub.append(" · 习惯  今日 ").append(st.todayMins).append("/").append(Math.max(focusMins, habitGoal)).append(" 分钟");
+        } else if (hasReminder) {
+            sub.append(" · 提醒 ").append(Main.clockOnly(t.optLong("end")));
+        } else {
+            sub.append(" · #").append(t.optString("topic", "专注"));
+        }
+        JSONArray subsArr = t.optJSONArray("subtasks");
+        if (subsArr != null && subsArr.length() > 0) {
+            int sd = 0;
+            for (int si = 0; si < subsArr.length(); si++) {
+                JSONObject so = subsArr.optJSONObject(si);
+                if (so != null && so.optBoolean("d", false)) sd++;
+            }
+            sub.append(" · 步骤 ").append(sd).append("/").append(subsArr.length());
+        }
+        TextView tvSub = m.text(left, sub.toString(), 12, 0xEBFFFFFF, false);
+        tvSub.setFontFeatureSettings("tnum");
+        tvSub.setPadding(0, m.dp(7), 0, 0);
+        tvSub.setShadowLayer(3f, 0f, 1f, 0x45000000);
+
+        LinearLayout right = new LinearLayout(m);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rLp.setMargins(m.dp(10), 0, 0, 0);
+        mainRow.addView(right, rLp);
+
+        TextView startBtn = new TextView(m);
+        startBtn.setText("开始");
+        startBtn.setTextSize(15);
+        startBtn.setTextColor(Color.WHITE);
+        startBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        GradientDrawable sbBg = new GradientDrawable();
+        sbBg.setColor(0x33FFFFFF);
+        sbBg.setCornerRadius(m.dp(16));
+        sbBg.setStroke(m.dp(1), 0x60FFFFFF);
+        startBtn.setBackground(sbBg);
+        startBtn.setPadding(m.dp(16), m.dp(8), m.dp(16), m.dp(8));
+        startBtn.setOnClickListener(v -> m.launchFocus(t, sceneIdx));
+        CraftViews.attachPressScale(startBtn);
+        right.addView(startBtn);
+
+        if (st.todayCount > 0) {
+            TextView todayTag = m.text(right, "今日已专注 " + st.todayCount + " 次", 10.5f, 0xE6FFFFFF, false);
+            todayTag.setPadding(0, m.dp(5), m.dp(2), 0);
+        }
+
+        // Whisper-thin luminous bottom progress bar for habits or active focused tasks
+        if (isHabit || st.todayMins > 0) {
+            int goal = isHabit ? Math.max(focusMins, habitGoal) : focusMins;
+            float pct = Math.min(1f, (float) st.todayMins / Math.max(1, goal));
+            LinearLayout track = new LinearLayout(m);
+            track.setOrientation(LinearLayout.HORIZONTAL);
+            track.setBackground(m.round(0x30FFFFFF, 0, 2));
+            LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m.dp(3));
+            trLp.setMargins(m.dp(2), m.dp(10), m.dp(2), 0);
+            card.addView(track, trLp);
+            if (pct > 0f) {
+                View fill = new View(m);
+                fill.setBackground(m.round(0xEEFFFFFF, 0, 2));
+                track.addView(fill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, pct));
+                if (pct < 1f) {
+                    track.addView(new View(m), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - pct));
+                }
+            }
+        }
+    }
+
+    /** Screenshot 2 Rich Task/Habit Detail Modal (scenic header + weekly heatmap + cumulative stats + habit ring) */
+    static void showTaskDetailModal(Main m, JSONObject t, int sceneIdx) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        Store.TaskStats st = Store.computeTaskStats(m, t.optString("id"));
+        Themes.Scene sc = Themes.sceneAt(sceneIdx);
+        int focusMins = Math.max(1, t.optInt("focusMins", 25));
+        boolean isHabit = t.optBoolean("isHabit", false);
+        int habitGoal = Math.max(focusMins, t.optInt("habitGoalMins", 60));
+
+        ScrollView sv = new ScrollView(m);
+        LinearLayout root = new LinearLayout(m);
+        root.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(root);
+
+        // Scenic Header Banner with Screenshot 2 Seamless Bottom Mist Fade into Frosted Glass Body
+        FrameLayout headWrap = new FrameLayout(m);
+        headWrap.setBackground(new CraftViews.ScenicCardDrawable(sc, 0));
+        root.addView(headWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        int sheetFill = m.liquidGlass ? (m.th.dark ? 0xF21E2834 : 0xF5FFFFFF) : m.ELEVATED;
+        View mistFade = new View(m);
+        mistFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{sheetFill & 0x00FFFFFF, CraftViews.withAlpha(sheetFill, 145), sheetFill}));
+        headWrap.addView(mistFade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m.dp(34), Gravity.BOTTOM));
+
+        LinearLayout head = new LinearLayout(m);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setPadding(m.dp(18), m.dp(20), m.dp(18), m.dp(28));
+        headWrap.addView(head, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout hRow = new LinearLayout(m);
+        hRow.setOrientation(LinearLayout.HORIZONTAL);
+        hRow.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(hRow);
+
+        TextView hTitle = m.text(hRow, t.optString("title"), 20, Color.WHITE, true);
+        hTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        hTitle.setShadowLayer(4f, 0f, 1.5f, 0x55000000);
+
+        final AlertDialog[] holder = new AlertDialog[1];
+
+        TextView btnScene = miniScenicChip(m, "换画卷", v -> {
+            int nextScene = (sceneIdx + 1) % Themes.SCENES.length;
+            try {
+                JSONObject copy = new JSONObject(t.toString()).put("scene", nextScene);
+                Alarms.db(m).edit().putString(t.getString("id"), copy.toString()).commit();
+                if (holder[0] != null) holder[0].dismiss();
+                m.home();
+                showTaskDetailModal(m, copy, nextScene);
+            } catch (Exception ignored) {}
+        });
+        hRow.addView(btnScene);
+
+        TextView btnDone = miniScenicChip(m, "落袋", v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            m.toggleTaskDone(t);
+        });
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dLp.setMargins(m.dp(6), 0, 0, 0);
+        hRow.addView(btnDone, dLp);
+
+        m.text(head, focusMins + " 分钟 · #" + t.optString("topic", "专注") + (isHabit ? " · 习惯模式" : ""), 12, 0xF0FFFFFF, false)
+            .setPadding(0, m.dp(6), 0, 0);
+
+        // Content container (clean airy spacing directly over frosted sheet)
+        LinearLayout body = new LinearLayout(m);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(m.dp(15), m.dp(2), m.dp(15), m.dp(16));
+        root.addView(body);
+
+        // Airy 3-Pill Row matching Screenshot 2: 编辑 | 排序/移动 | 删除
+        LinearLayout r1 = new LinearLayout(m);
+        r1.setOrientation(LinearLayout.HORIZONTAL);
+        body.addView(r1, m.vParams(0, 10));
+
+        Button bEdit = m.styledButton(r1, "编辑", m.RECESSED, m.ACCENT, 0, 18, 10, 10, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            m.editTask(t);
+        });
+        bEdit.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        CraftViews.attachPressScale(bEdit);
+
+        Button bSort = m.styledButton(r1, "排序 | 顺延", m.RECESSED, m.INK, 0, 18, 10, 10, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            AlertDialog sm = CraftViews.createGlassMenu(m, m.th, m.liquidGlass, "调整位置或顺延",
+                new String[]{"↑  上移一条", "↓  下移一条", "⏱  顺延 +30 分钟", "🌙  顺延至今晚 (+3小时)"}, -1, w -> {
+                    if (w == 0) m.moveTaskOrder(t, -1);
+                    else if (w == 1) m.moveTaskOrder(t, 1);
+                    else if (w == 2) m.snoozeTask(t, 30, false);
+                    else if (w == 3) m.snoozeTask(t, 180, true);
+                });
+            m.trackDialog(sm);
+            sm.show();
+        });
+        LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f);
+        uLp.setMargins(m.dp(8), 0, m.dp(8), 0);
+        bSort.setLayoutParams(uLp);
+        CraftViews.attachPressScale(bSort);
+
+        Button bDel = m.styledButton(r1, "删除", m.URGENT_BG, m.URGENT, 0, 18, 10, 10, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            m.confirmDelete(t);
+        });
+        bDel.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        CraftViews.attachPressScale(bDel);
+
+        // 2 Feature Tiles: 专注历史记录 | 数据统计 (Screenshot 2 row 2)
+        LinearLayout r2 = new LinearLayout(m);
+        r2.setOrientation(LinearLayout.HORIZONTAL);
+        body.addView(r2, m.vParams(0, 10));
+
+        Button bHist = m.styledButton(r2, "☰  专注历史记录", m.RECESSED, m.INK, 0, 16, 12, 12, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            m.tab = 3;
+            m.home();
+        });
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        hLp.setMargins(0, 0, m.dp(8), 0);
+        bHist.setLayoutParams(hLp);
+        CraftViews.attachPressScale(bHist);
+
+        Button bStat = m.styledButton(r2, "◔  数据统计", m.RECESSED, m.INK, 0, 16, 12, 12, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            m.tab = 2;
+            m.home();
+        });
+        bStat.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        CraftViews.attachPressScale(bStat);
+
+        // Interactive Subtasks Checklist Card (if task has subtasks)
+        final JSONArray subs = t.optJSONArray("subtasks");
+        if (subs != null && subs.length() > 0) {
+            LinearLayout subCard = new LinearLayout(m);
+            subCard.setOrientation(LinearLayout.VERTICAL);
+            subCard.setBackground(m.round(m.RECESSED, 0, 16));
+            subCard.setPadding(m.dp(14), m.dp(12), m.dp(14), m.dp(10));
+            body.addView(subCard, m.vParams(0, 10));
+
+            final TextView subHead = m.text(subCard, "子步骤清单", 13.5f, m.ACCENT, true);
+            subHead.setPadding(0, 0, 0, m.dp(6));
+
+            Runnable refreshSubHead = () -> {
+                int doneCnt = 0;
+                for (int k = 0; k < subs.length(); k++) {
+                    JSONObject item = subs.optJSONObject(k);
+                    if (item != null && item.optBoolean("d", false)) doneCnt++;
+                }
+                subHead.setText("子步骤清单 · " + doneCnt + "/" + subs.length());
+            };
+            refreshSubHead.run();
+
+            for (int i = 0; i < subs.length(); i++) {
+                final int sIdx = i;
+                final JSONObject item = subs.optJSONObject(i);
+                if (item == null) continue;
+
+                LinearLayout sRow = new LinearLayout(m);
+                sRow.setOrientation(LinearLayout.HORIZONTAL);
+                sRow.setGravity(Gravity.CENTER_VERTICAL);
+                sRow.setPadding(0, m.dp(6), 0, m.dp(6));
+                subCard.addView(sRow);
+
+                final TextView boxView = m.text(sRow, "", 11, m.ON_ACCENT, true);
+                boxView.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(m.dp(18), m.dp(18));
+                bLp.setMargins(0, 0, m.dp(10), 0);
+                boxView.setLayoutParams(bLp);
+
+                final TextView stLbl = m.text(sRow, item.optString("t"), 13.5f, m.INK, false);
+                stLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                Runnable syncRow = () -> {
+                    boolean dOn = item.optBoolean("d", false);
+                    boxView.setText(dOn ? "✓" : "");
+                    boxView.setBackground(m.round(dOn ? m.ACCENT : m.ELEVATED, dOn ? 0 : m.HAIRLINE, 5));
+                    stLbl.setTextColor(dOn ? m.MUTED : m.INK);
+                    if (dOn) stLbl.setPaintFlags(stLbl.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+                    else stLbl.setPaintFlags(stLbl.getPaintFlags() & ~Paint.STRIKE_THRU_TEXT_FLAG);
+                };
+                syncRow.run();
+
+                sRow.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    try {
+                        item.put("d", !item.optBoolean("d", false));
+                        subs.put(sIdx, item);
+                        t.put("subtasks", subs);
+                        Alarms.db(m).edit().putString(t.getString("id"), t.toString()).commit();
+                        syncRow.run();
+                        refreshSubHead.run();
+                        m.home();
+                    } catch (Exception ignored) {}
+                });
+            }
+        }
+
+        // 周热力图 Card (Interactive: tap any day dot to inspect exact focus minutes!)
+        LinearLayout heatCard = new LinearLayout(m);
+        heatCard.setOrientation(LinearLayout.VERTICAL);
+        heatCard.setBackground(m.round(m.RECESSED, 0, 16));
+        heatCard.setPadding(m.dp(14), m.dp(12), m.dp(14), m.dp(12));
+        body.addView(heatCard, m.vParams(0, 10));
+
+        LinearLayout heatHead = new LinearLayout(m);
+        heatHead.setOrientation(LinearLayout.HORIZONTAL);
+        heatHead.setGravity(Gravity.CENTER_VERTICAL);
+        heatCard.addView(heatHead);
+        TextView heatTitle = m.text(heatHead, "周热力图", 13.5f, m.ACCENT, true);
+        heatTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView heatHint = m.text(heatHead, "轻点圆点查看当日时长", 11, m.MUTED, false);
+
+        CraftViews.WeekHeatmapView hm = new CraftViews.WeekHeatmapView(m, st.weekMins, m.ACCENT, m.ELEVATED, m.MUTED);
+        hm.setOnPick(msg -> {
+            heatHint.setText(msg);
+            heatHint.setTextColor(m.ACCENT);
+        });
+        LinearLayout.LayoutParams hmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m.dp(48));
+        hmLp.setMargins(0, m.dp(8), 0, 0);
+        heatCard.addView(hm, hmLp);
+
+        // Quick manual focus check-in button (offline reading / manual habit logging)
+        Button bManualLog = m.styledButton(body, "＋ 补录一次离线专注 / 习惯打卡", m.ACCENT_SOFT, m.ACCENT, 0, 14, 12, 10, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            showQuickLogFocusDialog(m, t);
+        });
+        bManualLog.setLayoutParams(m.vParams(0, 10));
+
+        // Cumulative Stats + Reminder + Habit Cycle Card (Screenshot 2 bottom card)
+        LinearLayout infoCard = new LinearLayout(m);
+        infoCard.setOrientation(LinearLayout.VERTICAL);
+        infoCard.setBackground(m.round(m.RECESSED, 0, 18));
+        infoCard.setPadding(m.dp(16), m.dp(14), m.dp(16), m.dp(14));
+        body.addView(infoCard, m.vParams(0, 6));
+
+        m.text(infoCard, "累计专注", 13, m.ACCENT, true);
+        LinearLayout cumRow = new LinearLayout(m);
+        cumRow.setOrientation(LinearLayout.HORIZONTAL);
+        infoCard.addView(cumRow, m.vParams(8, 12));
+
+        addBigMetric(m, cumRow, st.totalCount + " 次", "专注次数");
+        addBigMetric(m, cumRow, Store.formatDurationCn(st.totalMins), "累计时长");
+
+        m.text(infoCard, "定时提醒", 13, m.ACCENT, true);
+        JSONArray leads = t.optJSONArray("leads");
+        boolean hasRem = leads != null && leads.length() > 0 && t.optBoolean("hasDeadline", true);
+        if (hasRem) {
+            ArrayList<String> nodes = new ArrayList<>();
+            long endMs = t.optLong("end");
+            for (int i = 0; i < leads.length(); i++) nodes.add(Main.clockOnly(endMs - leads.optInt(i) * 60000L));
+            m.text(infoCard, "提醒节点：" + TextUtils.join(" → ", nodes) + " → " + Main.shortTime(endMs) + " 截止", 12.5f, m.SUB, false)
+                .setPadding(0, m.dp(4), 0, m.dp(12));
+        } else {
+            m.text(infoCard, "未设置定时提醒（点上方「编辑」可开启准点系统提醒）", 12.5f, m.MUTED, false)
+                .setPadding(0, m.dp(4), 0, m.dp(12));
+        }
+
+        // Habit / Today Progress Ring
+        m.text(infoCard, isHabit ? "习惯周期 今天" : "今日专注进度", 13, m.ACCENT, true);
+        LinearLayout ringRow = new LinearLayout(m);
+        ringRow.setOrientation(LinearLayout.HORIZONTAL);
+        ringRow.setGravity(Gravity.CENTER_VERTICAL);
+        infoCard.addView(ringRow, m.vParams(10, 12));
+
+        int goal = isHabit ? habitGoal : focusMins;
+        float pct = Math.min(1f, (float) st.todayMins / Math.max(1, goal));
+        addSmallMetric(m, ringRow, "已完成", st.todayMins + " 分钟");
+
+        LinearLayout centerRingBox = new LinearLayout(m);
+        centerRingBox.setOrientation(LinearLayout.VERTICAL);
+        centerRingBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        ringRow.addView(centerRingBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        m.text(centerRingBox, isHabit ? "习惯完成度" : "今日完成度", 11.5f, m.MUTED, false).setPadding(0, 0, 0, m.dp(4));
+        CraftViews.HabitRingView hr = new CraftViews.HabitRingView(m, pct, Math.round(pct * 100) + "%", m.ACCENT, m.ELEVATED, m.INK);
+        centerRingBox.addView(hr, new LinearLayout.LayoutParams(m.dp(62), m.dp(62)));
+
+        addSmallMetric(m, ringRow, "总目标", goal + " 分钟");
+
+        // Streak & creation date rows (Screenshot 2 bottom)
+        addKeyValRow(m, infoCard, "总共坚持天数", st.totalDays + " 天");
+        addKeyValRow(m, infoCard, "连续坚持天数", st.streakDays + " 天");
+        addKeyValRow(m, infoCard, "创建日期", Store.dateCnOf(t.optLong("createdAt", System.currentTimeMillis())));
+
+        // Screenshot 2 Milestone Achievement Banner Card
+        LinearLayout badgeBanner = new LinearLayout(m);
+        badgeBanner.setOrientation(LinearLayout.VERTICAL);
+        boolean earnedMedal = st.totalMins >= 60;
+        badgeBanner.setBackground(m.round(earnedMedal ? m.ACCENT_SOFT : m.RECESSED, 0, 16));
+        badgeBanner.setPadding(m.dp(14), m.dp(11), m.dp(14), m.dp(11));
+        body.addView(badgeBanner, m.vParams(4, 2));
+        m.text(badgeBanner, Store.taskBadgeBannerText(st.totalMins), 12.5f, earnedMedal ? m.ACCENT : m.SUB, earnedMedal);
+
+        // Direct in-sheet bottom action bar (no stock AlertDialog footer)
+        LinearLayout sheetFoot = new LinearLayout(m);
+        sheetFoot.setOrientation(LinearLayout.HORIZONTAL);
+        sheetFoot.setGravity(Gravity.CENTER_VERTICAL);
+        body.addView(sheetFoot, m.vParams(12, 2));
+
+        Button closeBtn = m.styledButton(sheetFoot, "收起", m.RECESSED, m.SUB, 0, 16, 18, 11, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+        });
+        LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clLp.setMargins(0, 0, m.dp(10), 0);
+        closeBtn.setLayoutParams(clLp);
+        CraftViews.attachPressScale(closeBtn);
+
+        Button goFocusBtn = m.styledButton(sheetFoot, "▶  开始专注", m.ACCENT, m.ON_ACCENT, 0, 16, 18, 11, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            m.launchFocus(t, sceneIdx);
+        });
+        goFocusBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        CraftViews.attachPressScale(goFocusBtn);
+
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, false, false);
+        holder[0] = d;
+        m.trackDialog(d);
+        d.show();
+    }
+
+    /** Long-Press Quick Action Sheet on Scenic Todo Cards (26dp Frosted Glass Bottom Sheet) */
+    static void showCardQuickActions(Main m, JSONObject t, int sceneIdx) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        String[] opts = {
+            "▶  立即开始专注",
+            "＋  补录一次离线专注",
+            "⏱  快速顺延 +15 分钟",
+            "⏱  快速顺延 +30 分钟",
+            "↑  上移一条",
+            "↓  下移一条",
+            "🎨  切换风景画卷",
+            "✓  标记落袋完成",
+            "✎  编辑任务",
+            "🗑  删除任务"
+        };
+        AlertDialog d = CraftViews.createGlassMenu(m, m.th, m.liquidGlass, t.optString("title"), opts, -1, w -> {
+            if (w == 0) m.launchFocus(t, sceneIdx);
+            else if (w == 1) showQuickLogFocusDialog(m, t);
+            else if (w == 2) m.snoozeTask(t, 15, false);
+            else if (w == 3) m.snoozeTask(t, 30, false);
+            else if (w == 4) m.moveTaskOrder(t, -1);
+            else if (w == 5) m.moveTaskOrder(t, 1);
+            else if (w == 6) {
+                try {
+                    int nextScene = (sceneIdx + 1) % Themes.SCENES.length;
+                    JSONObject copy = new JSONObject(t.toString()).put("scene", nextScene);
+                    Alarms.db(m).edit().putString(t.getString("id"), copy.toString()).commit();
+                    m.home();
+                } catch (Exception ignored) {}
+            } else if (w == 7) m.toggleTaskDone(t);
+            else if (w == 8) m.editTask(t);
+            else if (w == 9) m.confirmDelete(t);
+        });
+        m.trackDialog(d);
+        d.show();
+    }
+
+    /** Manual quick check-in for offline focus/habit minutes (26dp Frosted Glass Menu) */
+    static void showQuickLogFocusDialog(Main m, JSONObject t) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        String[] labels = {"10 分钟", "15 分钟", "25 分钟（经典番茄）", "35 分钟", "45 分钟", "60 分钟"};
+        int[] mins = {10, 15, 25, 35, 45, 60};
+        AlertDialog d = CraftViews.createGlassMenu(m, m.th, m.liquidGlass, "补录专注时长 · " + t.optString("title"), labels, -1, which -> {
+            int mv = mins[which];
+            long endMs = System.currentTimeMillis();
+            long startMs = endMs - mv * 60000L;
+            Store.recordFocusSession(m, t.optString("id"), t.optString("title"), t.optString("topic", "专注"), startMs, endMs, mv * 60, "");
+            GrowWidget.refreshAll(m);
+            m.note("已补录 " + mv + " 分钟，热力图与统计已更新");
+            m.home();
+        });
+        m.trackDialog(d);
+        d.show();
+    }
+
+    static TextView miniScenicChip(Main m, String txt, View.OnClickListener click) {
+        TextView tv = new TextView(m);
+        tv.setText(txt);
+        tv.setTextSize(11.5f);
+        tv.setTextColor(Color.WHITE);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0x33FFFFFF);
+        bg.setCornerRadius(m.dp(12));
+        tv.setBackground(bg);
+        tv.setPadding(m.dp(10), m.dp(5), m.dp(10), m.dp(5));
+        tv.setOnClickListener(click);
+        return tv;
+    }
+
+    static void addBigMetric(Main m, LinearLayout row, String val, String label) {
+        LinearLayout col = new LinearLayout(m);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView tv = m.text(col, val, 19, m.ACCENT, true);
+        tv.setFontFeatureSettings("tnum");
+        m.text(col, label, 11.5f, m.MUTED, false);
+    }
+
+    static void addSmallMetric(Main m, LinearLayout row, String label, String val) {
+        LinearLayout col = new LinearLayout(m);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        m.text(col, label, 11.5f, m.MUTED, false);
+        TextView tv = m.text(col, val, 17, m.ACCENT, true);
+        tv.setFontFeatureSettings("tnum");
+        tv.setPadding(0, m.dp(4), 0, 0);
+    }
+
+    static void addKeyValRow(Main m, LinearLayout parent, String k, String v) {
+        LinearLayout row = new LinearLayout(m);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, m.dp(5), 0, m.dp(5));
+        parent.addView(row);
+        TextView tk = m.text(row, k, 13, m.SUB, false);
+        tk.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView tv = m.text(row, v, 13, m.INK, true);
+        tv.setFontFeatureSettings("tnum");
+    }
+
+    // ---- Tab 1: 待办集 & 灵感待领池 (Video 00:06-00:08) ----
+    static void renderSetsTab(Main m) {
+        LinearLayout top = new LinearLayout(m);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        m.page.addView(top, m.vParams(2, 12));
+
+        TextView h1 = m.text(top, "待办集", 24, m.INK, true);
+        h1.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button addBtn = m.styledButton(top, m.setsSubTab == 0 ? "＋ 新建待办集" : "＋ 新增微行动",
+            m.ACCENT_SOFT, m.ACCENT, 0, 14, 12, 7,
+            v -> { if (m.setsSubTab == 0) showAddSetDialog(m); else m.showAddPoolDialog(); });
+        addBtn.setTextSize(12);
+
+        // Segmented pill switch: 我的待办集 | 灵感待领池
+        LinearLayout seg = new LinearLayout(m);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 14));
+        seg.setPadding(m.dp(4), m.dp(4), m.dp(4), m.dp(4));
+        m.page.addView(seg, m.vParams(0, 14));
+
+        String[] segNames = {"我的待办集", "灵感待领池"};
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            boolean on = m.setsSubTab == idx;
+            Button sb = m.styledButton(seg, segNames[i], on ? m.ACCENT : Color.TRANSPARENT, on ? m.ON_ACCENT : m.SUB, 0, 11, 10, 8, v -> {
+                m.setsSubTab = idx;
+                m.home();
+            });
+            sb.setTextSize(13);
+            sb.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+
+        if (m.setsSubTab == 0) {
+            ArrayList<JSONObject> sets = Store.loadSets(m);
+            ArrayList<JSONObject> allTasks = m.loadAllTasks();
+            if (sets.isEmpty()) {
+                LinearLayout empty = new LinearLayout(m);
+                empty.setOrientation(LinearLayout.VERTICAL);
+                empty.setGravity(Gravity.CENTER_HORIZONTAL);
+                empty.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
+                empty.setPadding(m.dp(20), m.dp(32), m.dp(20), m.dp(26));
+                m.page.addView(empty, m.vParams(4, 12));
+                m.text(empty, "当前没有待办集", 15.5f, m.INK, true).setGravity(Gravity.CENTER);
+                TextView es = m.text(empty, "用待办集把相关任务归类（例如：考试备考、读书计划、健康习惯），点右上角 ＋ 创建一个。", 12.5f, m.MUTED, false);
+                es.setGravity(Gravity.CENTER);
+                es.setPadding(0, m.dp(6), 0, m.dp(14));
+                m.styledButton(empty, "＋ 添加待办集", m.ACCENT, m.ON_ACCENT, 0, 14, 18, 9, v -> showAddSetDialog(m));
+            } else {
+                for (JSONObject s : sets) {
+                    String sid = s.optString("id");
+                    int color = s.optInt("color", Themes.SET_COLORS[1]);
+                    int cnt = 0;
+                    for (JSONObject t : allTasks) if (sid.equals(t.optString("setId")) && !t.optBoolean("done")) cnt++;
+
+                    LinearLayout card = new LinearLayout(m);
+                    card.setOrientation(LinearLayout.HORIZONTAL);
+                    card.setGravity(Gravity.CENTER_VERTICAL);
+                    card.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 16));
+                    card.setPadding(m.dp(14), m.dp(14), m.dp(14), m.dp(14));
+                    card.setOnClickListener(v -> { m.filterSetId = sid; m.tab = 0; m.home(); });
+                    CraftViews.attachPressScale(card);
+                    m.page.addView(card, m.vParams(0, 10));
+
+                    View colorBar = new View(m);
+                    colorBar.setBackground(m.round(color, 0, 4));
+                    LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(m.dp(6), m.dp(34));
+                    cbLp.setMargins(0, 0, m.dp(12), 0);
+                    card.addView(colorBar, cbLp);
+
+                    LinearLayout mid = new LinearLayout(m);
+                    mid.setOrientation(LinearLayout.VERTICAL);
+                    card.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    m.text(mid, s.optString("name"), 15.5f, m.INK, true);
+                    m.text(mid, cnt + " 条进行中待办 · 轻点进入筛选", 12, m.MUTED, false).setPadding(0, m.dp(2), 0, 0);
+
+                    final String setName = s.optString("name");
+                    TextView del = m.text(card, "删除", 12, m.URGENT, false);
+                    del.setPadding(m.dp(10), m.dp(6), m.dp(4), m.dp(6));
+                    del.setOnClickListener(v -> {
+                        AlertDialog cd = CraftViews.createGlassMenu(m, m.th, m.liquidGlass,
+                            "删除待办集「" + setName + "」？",
+                            new String[]{"确认删除待办集（保留其中待办）", "取消"}, -1, w -> {
+                                if (w == 0) {
+                                    Store.deleteSet(m, sid);
+                                    if (sid.equals(m.filterSetId)) m.filterSetId = "";
+                                    m.note("已删除待办集");
+                                    m.home();
+                                }
+                            });
+                        m.trackDialog(cd);
+                        cd.show();
+                    });
+                }
+            }
+        } else {
+            // Classic Curated Micro-Action Claiming Pool
+            ArrayList<JSONObject> pool = Store.loadPool(m);
+            for (JSONObject p : pool) {
+                LinearLayout card = new LinearLayout(m);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 16));
+                card.setPadding(m.dp(16), m.dp(14), m.dp(16), m.dp(14));
+                m.page.addView(card, m.vParams(0, 10));
+
+                m.text(card, "#" + p.optString("topic") + " · 约 " + p.optInt("mins", 20) + " 分钟", 11.5f, m.ACCENT, true);
+                m.text(card, p.optString("title"), 15.5f, m.INK, true).setPadding(0, m.dp(3), 0, m.dp(3));
+                String hint = p.optString("hint");
+                if (!hint.isEmpty()) m.text(card, hint, 12.5f, m.MUTED, false);
+
+                LinearLayout btns = new LinearLayout(m);
+                btns.setOrientation(LinearLayout.HORIZONTAL);
+                card.addView(btns, m.vParams(10, 0));
+                Button cDay = m.styledButton(btns, "领入今日待办", m.ACCENT_SOFT, m.ACCENT, 0, 10, 12, 6, v -> m.claimPoolItem(p, "day"));
+                cDay.setTextSize(12);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.setMargins(0, 0, m.dp(8), 0);
+                cDay.setLayoutParams(lp);
+                Button cEve = m.styledButton(btns, "放到今晚留白", m.RECESSED, m.EVENING, 0, 10, 12, 6, v -> m.claimPoolItem(p, "evening"));
+                cEve.setTextSize(12);
+            }
+        }
+    }
+
+    /** Video 00:08 Color-Coded "添加待办集" Dialog with 10 Pastel Swatches */
+    static void showAddSetDialog(Main m) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        LinearLayout box = new LinearLayout(m);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(16));
+        m.text(box, "新建待办集", 17, m.INK, true).setPadding(0, 0, 0, m.dp(10));
+
+        EditText et = new EditText(m);
+        et.setSingleLine(true);
+        et.setHint("请输入待办集名称（如：读书、考研、日常习惯）");
+        et.setTextColor(m.INK);
+        et.setHintTextColor(m.MUTED);
+        et.setBackground(m.round(m.RECESSED, m.HAIRLINE, 12));
+        et.setPadding(m.dp(12), m.dp(11), m.dp(12), m.dp(11));
+        box.addView(et, m.vParams(0, 14));
+
+        final int[] picked = {Themes.SET_COLORS[1]};
+        final View[] dots = new View[Themes.SET_COLORS.length];
+        Runnable syncDots = () -> {
+            for (int i = 0; i < Themes.SET_COLORS.length; i++) {
+                boolean on = Themes.SET_COLORS[i] == picked[0];
+                dots[i].setBackground(m.round(Themes.SET_COLORS[i], on ? m.INK : 0, 16));
+            }
+        };
+
+        for (int r = 0; r < 2; r++) {
+            LinearLayout row = new LinearLayout(m);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER);
+            box.addView(row, m.vParams(0, 10));
+            for (int c = 0; c < 5; c++) {
+                final int idx = r * 5 + c;
+                View dot = new View(m);
+                dot.setOnClickListener(v -> { picked[0] = Themes.SET_COLORS[idx]; syncDots.run(); });
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(m.dp(32), m.dp(32));
+                dlp.setMargins(m.dp(8), 0, m.dp(8), 0);
+                row.addView(dot, dlp);
+                dots[idx] = dot;
+            }
+        }
+        syncDots.run();
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        LinearLayout foot = new LinearLayout(m);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(foot, m.vParams(8, 2));
+        Button cBtn = m.styledButton(foot, "取消", m.RECESSED, m.SUB, 0, 14, 16, 10, v -> { if (holder[0] != null) holder[0].dismiss(); });
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cLp.setMargins(0, 0, m.dp(10), 0);
+        cBtn.setLayoutParams(cLp);
+        Button okBtn = m.styledButton(foot, "确定创建", m.ACCENT, m.ON_ACCENT, 0, 14, 16, 10, v -> {
+            String name = et.getText().toString().trim();
+            if (name.isEmpty()) { m.note("请输入待办集名称"); return; }
+            try {
+                JSONObject item = new JSONObject()
+                    .put("id", "set_" + UUID.randomUUID().toString().substring(0, 8))
+                    .put("name", name)
+                    .put("color", picked[0])
+                    .put("createdAt", System.currentTimeMillis());
+                Store.saveSet(m, item);
+                if (holder[0] != null) holder[0].dismiss();
+                m.note("已创建待办集「" + name + "」");
+                m.home();
+            } catch (Exception ignored) {}
+        });
+        okBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);
+        holder[0] = d;
+        m.trackDialog(d);
+        d.show();
+    }
+
+    /** Video 00:11 Floating Frosted Quick Menu (快捷菜单) */
+    static void showQuickMenu(Main m) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        LinearLayout box = new LinearLayout(m);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(m.dp(18), m.dp(10), m.dp(18), m.dp(18));
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        m.text(box, "快捷菜单", 16.5f, m.INK, true).setPadding(m.dp(4), m.dp(2), 0, m.dp(10));
+
+        LinearLayout topGrid = new LinearLayout(m);
+        topGrid.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(topGrid, m.vParams(2, 12));
+
+        addQuickTile(m, topGrid, 0xFF34C759, "clock", "未来倒计时", v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            showCountdownsDialog(m);
+        });
+        addQuickTile(m, topGrid, 0xFF3E7BFA, "chart", "专注记录", v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            m.tab = 3;
+            m.home();
+        });
+        addQuickTile(m, topGrid, 0xFFAF52DE, "palette", "外观调色", v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            TabProfile.showThemePicker(m);
+        });
+        addQuickTile(m, topGrid, 0xFFF5A623, "key", "更新Cookie", v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            Updater.showCredentialSheet(m);
+        });
+
+        Button bNote = m.styledButton(box, "✎  快速记一条经历手记", m.RECESSED, m.INK, 0, 14, 14, 12, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            m.showExpDialog(null);
+        });
+        bNote.setLayoutParams(m.vParams(0, 8));
+
+        Button bBk = m.styledButton(box, "⇅  跨端备份 / 恢复数据", m.RECESSED, m.INK, 0, 14, 14, 12, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            m.showBackupMenu();
+        });
+        bBk.setLayoutParams(m.vParams(0, 4));
+
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);
+        holder[0] = d;
+        m.trackDialog(d);
+        d.show();
+    }
+
+    static void addQuickTile(Main m, LinearLayout row, int color, String glyph, String label, View.OnClickListener click) {
+        LinearLayout col = new LinearLayout(m);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setPadding(m.dp(4), m.dp(6), m.dp(4), m.dp(6));
+        col.setOnClickListener(click);
+        CraftViews.attachPressScale(col);
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        CraftViews.SquircleIconView ic = new CraftViews.SquircleIconView(m, color, glyph);
+        col.addView(ic, new LinearLayout.LayoutParams(m.dp(40), m.dp(40)));
+        TextView tv = m.text(col, label, 12, m.INK, false);
+        tv.setPadding(0, m.dp(6), 0, 0);
+    }
+
+    /** Video 00:13-00:18 Future Countdowns Modal (未来倒计时) */
+    static void showCountdownsDialog(Main m) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        ScrollView sv = new ScrollView(m);
+        LinearLayout box = new LinearLayout(m);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(m.dp(18), m.dp(10), m.dp(18), m.dp(16));
+        sv.addView(box);
+        m.text(box, "未来倒计时", 17, m.INK, true).setPadding(m.dp(2), 0, 0, m.dp(10));
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        ArrayList<JSONObject> list = Store.loadCountdowns(m);
+        if (list.isEmpty()) {
+            m.text(box, "这里适合放置长期的目标、考试或重要日子，朝着目标一步步前进。", 13, m.MUTED, false)
+                .setPadding(m.dp(4), m.dp(10), m.dp(4), m.dp(14));
+        } else {
+            long now = System.currentTimeMillis();
+            for (int i = 0; i < list.size(); i++) {
+                JSONObject item = list.get(i);
+                long diffDays = (item.optLong("targetMs", now) - now + 86399999L) / 86400000L;
+                LinearLayout card = new LinearLayout(m);
+                card.setOrientation(LinearLayout.HORIZONTAL);
+                card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setBackground(new CraftViews.ScenicCardDrawable(Themes.sceneAt(i + 2), m.dp(14)));
+                card.setPadding(m.dp(16), m.dp(14), m.dp(16), m.dp(14));
+                box.addView(card, m.vParams(0, 10));
+
+                LinearLayout left = new LinearLayout(m);
+                left.setOrientation(LinearLayout.VERTICAL);
+                card.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                m.text(left, item.optString("title"), 16, Color.WHITE, true);
+                String note = item.optString("note");
+                m.text(left, item.optString("targetDate") + (note.isEmpty() ? "" : (" · " + note)), 11.5f, 0xE6FFFFFF, false)
+                    .setPadding(0, m.dp(4), 0, 0);
+
+                LinearLayout right = new LinearLayout(m);
+                right.setOrientation(LinearLayout.VERTICAL);
+                right.setGravity(Gravity.END);
+                card.addView(right);
+                TextView days = m.text(right, diffDays >= 0 ? (diffDays + " 天") : ("已过 " + (-diffDays) + " 天"), 18, Color.WHITE, true);
+                days.setFontFeatureSettings("tnum");
+                TextView del = m.text(right, "删除", 11, 0xCCFFFFFF, false);
+                del.setPadding(0, m.dp(4), 0, 0);
+                del.setOnClickListener(v -> {
+                    Store.deleteCountdown(m, item.optString("id"));
+                    if (holder[0] != null) holder[0].dismiss();
+                    m.home();
+                    showCountdownsDialog(m);
+                });
+            }
+        }
+
+        Button addCdBtn = m.styledButton(box, "＋ 添加未来倒计时", m.ACCENT, m.ON_ACCENT, 0, 14, 16, 11, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            showAddCountdownDialog(m);
+        });
+        addCdBtn.setLayoutParams(m.vParams(6, 2));
+
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
+        holder[0] = d;
+        m.trackDialog(d);
+        d.show();
+    }
+
+    static void showAddCountdownDialog(Main m) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        LinearLayout form = new LinearLayout(m);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(16));
+        m.text(form, "添加未来倒计时", 16.5f, m.INK, true).setPadding(0, 0, 0, m.dp(10));
+
+        EditText etName = new EditText(m);
+        etName.setSingleLine(true);
+        etName.setHint("名称，如「重要考试」「项目上线」");
+        etName.setTextColor(m.INK); etName.setHintTextColor(m.MUTED);
+        etName.setBackground(m.round(m.RECESSED, m.HAIRLINE, 12));
+        etName.setPadding(m.dp(12), m.dp(11), m.dp(12), m.dp(11));
+        form.addView(etName, m.vParams(0, 10));
+
+        EditText etNote = new EditText(m);
+        etNote.setSingleLine(true);
+        etNote.setHint("备注，如「稳步推进每一天」（可选）");
+        etNote.setTextColor(m.INK); etNote.setHintTextColor(m.MUTED);
+        etNote.setBackground(m.round(m.RECESSED, m.HAIRLINE, 12));
+        etNote.setPadding(m.dp(12), m.dp(11), m.dp(12), m.dp(11));
+        form.addView(etNote, m.vParams(0, 12));
+
+        final Calendar target = Calendar.getInstance();
+        target.add(Calendar.DAY_OF_MONTH, 30);
+        target.set(Calendar.HOUR_OF_DAY, 23); target.set(Calendar.MINUTE, 59); target.set(Calendar.SECOND, 0);
+
+        Button dateBtn = m.styledButton(form, "目标日期：" + Store.dateOf(target.getTimeInMillis()) + "  ›", m.ACCENT_SOFT, m.ACCENT, 0, 12, 12, 10, null);
+        dateBtn.setOnClickListener(v -> new DatePickerDialog(m, (p, y, mo, dy) -> {
+            target.set(y, mo, dy);
+            dateBtn.setText("目标日期：" + Store.dateOf(target.getTimeInMillis()) + "  ›");
+        }, target.get(Calendar.YEAR), target.get(Calendar.MONTH), target.get(Calendar.DAY_OF_MONTH)).show());
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        Button saveBtn = m.styledButton(form, "确认添加", m.ACCENT, m.ON_ACCENT, 0, 14, 16, 11, v -> {
+            String name = etName.getText().toString().trim();
+            if (name.isEmpty()) { m.note("请输入倒计时名称"); return; }
+            try {
+                JSONObject item = new JSONObject()
+                    .put("id", "cd_" + UUID.randomUUID().toString().substring(0, 8))
+                    .put("title", name)
+                    .put("note", etNote.getText().toString().trim())
+                    .put("targetDate", Store.dateOf(target.getTimeInMillis()))
+                    .put("targetMs", target.getTimeInMillis())
+                    .put("createdAt", System.currentTimeMillis());
+                Store.saveCountdown(m, item);
+                if (holder[0] != null) holder[0].dismiss();
+                m.note("已添加未来倒计时");
+                m.home();
+            } catch (Exception ignored) {}
+        });
+        saveBtn.setLayoutParams(m.vParams(14, 2));
+
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, form, true, true);
+        holder[0] = d;
+        m.trackDialog(d);
+        d.show();
+    }
+
+    static void showPermissionSheet(Main m) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        LinearLayout box = new LinearLayout(m);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(16));
+        m.text(box, "准点提醒必开权限", 16.5f, m.INK, true).setPadding(0, 0, 0, m.dp(12));
+        boolean notify = m.notifyOn(), exact = Alarms.exact(m);
+        m.text(box, notify ? "✓ 系统通知权限已开启" : "● 系统通知权限未开启（提醒将无法显示）", 13.5f, notify ? m.ACCENT : m.URGENT, true)
+            .setPadding(0, 0, 0, m.dp(8));
+        if (!notify) m.styledButton(box, "立即开启通知", m.URGENT, m.ON_ACCENT, 0, 12, 14, 10, v -> m.askNotify()).setLayoutParams(m.vParams(0, 12));
+        m.text(box, exact ? "✓ 精确闹钟权限已允许" : "● 精确闹钟权限未允许（省电时可能延迟）", 13.5f, exact ? m.ACCENT : m.AMBER_INK, true)
+            .setPadding(0, 0, 0, m.dp(8));
+        if (!exact) m.styledButton(box, "允许精确闹钟", m.AMBER_INK, m.ON_ACCENT, 0, 12, 14, 10, v -> m.openExactSettings()).setLayoutParams(m.vParams(0, 8));
+
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);
+        m.trackDialog(d);
+        d.show();
+    }
+}

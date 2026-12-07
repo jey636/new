@@ -1,0 +1,138 @@
+# 向内生长 · Grow Personal
+
+[![Build Grow Clients](https://github.com/jey636/new/actions/workflows/grow-clients.yml/badge.svg)](https://github.com/jey636/new/actions/workflows/grow-clients.yml)
+[![Android Latest Release](https://img.shields.io/badge/Android_APK-android--latest-3A7AFE?logo=android&logoColor=white)](https://github.com/jey636/new/releases/tag/android-latest)
+[![Platform](https://img.shields.io/badge/Platform-Android_8%2B_%7C_Windows_10%2F11_%7C_Web-2D6A4F)](#跨端矩阵与目录结构)
+
+> **本地优先 · 安静向内 · 液态流光与东方纸本美学**  
+> 一款零第三方依赖、零账号追踪的个人专注计时、习惯养成、准点提醒与经历手记跨端工具（支持 **Android 原生客户端** 与 **Windows 单文件桌面端** 数据互通）。
+
+---
+
+## 📥 快速下载与安装
+
+| 平台 | 直达下载 / 运行方式 | 说明 |
+| :--- | :--- | :--- |
+| **Android 手机端**（Android 8.0 – 16，`targetSdk 35`） | **[👉 点击此处直接下载最新 `grow-android.apk`](https://github.com/jey636/new/releases/download/android-latest/grow-android.apk)**<br>或访问 [Releases 发布页 (`android-latest`)](https://github.com/jey636/new/releases/tag/android-latest) | 免解压 `.zip`，下载后直接安装；后续可在 App **「我的 → 检查更新」** 内免 Token 一键检测并覆盖升级 |
+| **Windows 桌面端**（Windows 10 / 11） | 下载并双击运行 [`grow-personal/windows/Grow.cmd`](grow-personal/windows/Grow.cmd) | 纯系统原生单文件脚本（WinForms + GDI+ 双缓冲抗锯齿），零安装、零运行时依赖，数据存于 `%LOCALAPPDATA%\GrowPersonal` |
+| **Web 提醒内核** | [`grow-personal/deadline-reminders.js`](grow-personal/deadline-reminders.js) | 多提前量截止时间调度与顺延算法参考实现 |
+
+---
+
+## ✨ 核心功能一览
+
+### 1. 风景画卷待办与习惯追踪
+- **6 套手绘级水彩风景卡片**：`晴空蓝`、`薄雾晨`、`青岚风`、`晚霞紫`、`暮雪山`、`松海青`，Bounds 缓存零帧率抖动（适配 120Hz 高刷屏）。
+- **今日专注总览条**：首页直观展示今日专注时长、次数与连续天数，右侧支持 **「⚡ 自由专注」** 免建任务秒进心流。
+- **高效直达交互**：卡片左侧 18dp 圆角方框一触落袋、习惯微光进度底条、多行**可勾选子步骤清单**、顶部实时计数筛选条（`全部 / 习惯 / 提醒`）、色彩编码**待办集**、**灵感微行动待领池**与**未来倒计时**。
+
+### 2. 全屏沉浸专注与 8 种离线合成白噪音
+- **单调时钟防漂移计时**：基于 `SystemClock.elapsedRealtime()`，锁屏或切后台绝不丢秒；支持**倒计时 ↔ 心流正计时**无缝切换、计时中 `±5 分钟` 实时调时、专注后 `5 分钟休息` 模式，到点自动响起 **1.8 秒柔和双音颂钵泛音**。
+- **零体积 PCM 实时合成白噪音**：内置 `AudioTrack` 程序化音频合成引擎（**0 KB 音频资源，飞行模式可用**），支持独立背景音量滑块与「我的」页行内一键试听：
+  - `雨声 · 清润` ｜ `篝火噼啪` ｜ `夏日海滩` ｜ `小河流水` ｜ `夏夜虫鸣` ｜ `时钟滴答` ｜ `静心木鱼` ｜ `清风风铃`
+
+### 3. 准点系统提醒与 4×2 桌面小组件
+- **多节点准点提醒**：每项待办支持最多 8 个自定义提前提醒节点（新建时提供 `+30分 / +1小时 / +2小时 / 今晚20:00 / 明早9:00` 一键预设），基于 `AlarmManager.setExactAndAllowWhileIdle` 穿透省电休眠，开机或升级后自动校验恢复。
+- **通知栏三键直达**：提醒送达时无需解锁进应用，下拉通知栏即可直接点击 **`开始专注`**、**`落袋完成`** 或 **`顺延30分`**。
+- **原生桌面小组件（`GrowWidget`）**：在「我的 → 外观 → 桌面小组件」可一键固定到手机主屏幕，实时同步今日专注与首要待办，支持桌面一键开启专注或新建待办。
+
+### 4. 可视化数据统计、月历手记与里程碑勋章
+- **触控交互图表**：详情页 7 日周热力图、24 小时时段分布柱状图、近 12 日三次贝塞尔平滑趋势曲线、日/周/月专注分布环形图（轻点任意柱体或节点即可查看精确分钟数）。
+- **月历时间轴与一键快写**：手记页顶部内置「随手记一句此刻心得…」秒记条，支持按月历圆点回溯每日专注记录、主题与关键词检索、本地相册附图预览及 **5 枚专注里程碑勋章**（`初露锋芒` → `静水流深`）。
+
+### 5. 液态毛玻璃美学、交互调色工作台与自更新
+- **全局 26dp 无边框毛玻璃浮层**：全应用摒弃生硬的原生方框弹窗，统一采用半透明磨砂圆角浮层与弹簧按压微交互。
+- **外观主题工作台**：支持 **跟随系统深浅色** 实时联动、4 套基底材质（`流光白昼 / 宣纸松烟 / 暖阳亚麻 / 静夜炭松`）、**7 色全局强调色盘**，以及 **65%～98% 卡片毛玻璃浓度实时滑块**。
+- **Cookie / 凭证快捷更新与应用内自更新**：支持从系统剪贴板一键识别并更新会话 Cookie 或访问 Token；接入 GitHub Releases 滚动渠道，应用内实时显示下载进度并拉起系统安装器完成覆盖更新。
+
+---
+
+## 🧭 跨端架构与数据流
+
+```mermaid
+flowchart LR
+    subgraph Android["Android 原生端 (Pure SDK Java · 0 第三方库)"]
+        UI["5-Tab 液态流光界面 + 4x2 桌面小组件"]
+        Focus["FocusActivity 单调时钟 + PCM 白噪音合成"]
+        Alarm["Alarms 精确闹钟 + 通知栏三键直达"]
+        StoreA["本地存储 (SharedPreferences + 本地照片库)"]
+        Updater["Updater 应用内免 Token 直连自更新"]
+        UI --> Focus
+        UI --> Alarm
+        Focus --> StoreA
+        Alarm --> StoreA
+    end
+
+    subgraph Windows["Windows 桌面端 (Grow.cmd)"]
+        WinUI["WinForms + GDI+ 双缓冲桌面界面"]
+        StoreW["%LOCALAPPDATA%\\GrowPersonal (.bak 防损恢复)"]
+        WinUI --> StoreW
+    end
+
+    Backup["grow-personal-backup-v1.json\n跨端无损增量导入 / 导出"]
+    Release["GitHub Actions 自动构建\nandroid-latest (APK + version.json)"]
+
+    StoreA <--> Backup
+    StoreW <--> Backup
+    Release --> Updater
+```
+
+---
+
+## 📂 跨端矩阵与目录结构
+
+```text
+.
+├── .github/workflows/
+│   └── grow-clients.yml                 # CI 门禁校验 + Android APK 编译签名缓存 + 自动发布 Release
+└── grow-personal/
+    ├── android/                         # Android 原生客户端 (minSdk 26, targetSdk 35)
+    │   └── src/main/
+    │       ├── AndroidManifest.xml
+    │       ├── res/                     # 自适应图标、通知矢量图与 4x2 桌面小组件布局
+    │       └── java/cn/grow/personal/
+    │           ├── Main.java            # 5-Tab 流光主框架、崩溃自愈保护、待办/手记编辑流
+    │           ├── TabTodo.java         # 待办画卷卡片、子步骤勾选、详情浮层、待办集与倒计时
+    │           ├── FocusActivity.java   # 全屏呼吸圆环计时器、正倒计时、休息模式
+    │           ├── AmbientAudio.java    # 8 种离线实时 PCM 白噪音与完成颂钵音合成器
+    │           ├── TabAnalytics.java    # 统计仪表盘图表、月历专注时间轴与一键快写手记
+    │           ├── TabProfile.java      # 全内联直选设置、外观主题调色工作台、勋章馆
+    │           ├── CraftViews.java      # 自定义 Canvas 渲染库与 26dp 无边框毛玻璃弹窗容器
+    │           ├── Themes.java          # 4 套东方纸本/流光主题、6 幅风景色盘与 7 色强调色
+    │           ├── Alarms.java          # 精确闹钟调度、开机恢复与通知栏快捷动作处理
+    │           ├── GrowWidget.java      # Android 桌面小组件提供器与一键固定主屏支持
+    │           ├── Updater.java         # 应用内直连自更新器与 Cookie/访问凭证管理面板
+    │           ├── ApkProvider.java     # 零依赖只读安装包 ContentProvider
+    │           └── Store.java           # 本地存储、连续天数/统计聚合、跨端 JSON 备份引擎
+    ├── windows/
+    │   └── Grow.cmd                     # Windows 零安装单文件原生桌面端
+    ├── deadline-reminders.js            # 截止时间多节点提醒核心逻辑模块
+    └── scripts/                         # 自动化静态不变量门禁与单元测试套件
+        ├── verify-repo.mjs
+        ├── test-deadline-reminders.mjs
+        └── test-windows-unit.ps1
+```
+
+---
+
+## 🛡️ 本地自动化质量校验
+
+仓库将架构约束、API 兼容性（Android 12+ `FLAG_IMMUTABLE`、Android 15+ 状态栏守卫、跨类方法引用、Canvas 零分配缓存、弹窗风格一致性与网络安全边界）全部编码为可执行门禁：
+
+```bash
+# 1. 全仓静态不变量与 Android / Windows 安全门禁校验
+node grow-personal/scripts/verify-repo.mjs
+
+# 2. 提醒调度与顺延边界单元测试
+node grow-personal/scripts/test-deadline-reminders.mjs
+
+# 3. Windows PowerShell AST 语法、编码与数据防损恢复测试
+powershell -NoProfile -ExecutionPolicy Bypass -File grow-personal/scripts/test-windows-unit.ps1
+```
+
+---
+
+## 🔒 隐私与数据安全承诺
+
+- **数据 100% 归属本地**：所有待办、专注记录、经历手记与本地照片均保存在设备本地存储，无任何后台遥测或第三方 SDK。
+- **按需透明联网**：Android 端网络权限由静态门禁严格锁定仅限 `Updater.java` 使用，且**仅在用户手动点击「检查更新」或「测试连通」时**访问 GitHub HTTPS 域名。

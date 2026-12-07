@@ -130,6 +130,7 @@ check(/SystemClock\.elapsedRealtime\(\)/.test(focusClean), 'FocusActivity.java m
 const craftClean = cleanSources['CraftViews.java'] || '';
 check(/lastW\s*!=\s*|!=\s*lastW/.test(craftClean), 'CraftViews.java must cache Canvas shaders by bounds (lastW/lastH) to avoid per-frame allocations');
 check(/onDetachedFromWindow/.test(craftClean), 'CraftViews.java must cancel ValueAnimators in onDetachedFromWindow to prevent leaks');
+check(!/(?<!\.)\bdp\s*\(\s*[^,)]+\s*\)/.test(craftClean), 'CraftViews.dp(Context, float) requires 2 arguments');
 const updaterClean = cleanSources['Updater.java'] || '';
 check(/setInstanceFollowRedirects\(\s*false\s*\)/.test(updaterClean), 'Updater.java must disable auto-redirects so Authorization headers never leak to S3/CDN');
 check(/isAllowedHost/.test(updaterClean) && /isGithubAuthHost/.test(updaterClean), 'Updater.java must restrict network requests to GitHub HTTPS hosts');

@@ -1,0 +1,26 @@
+{
+  "source_commit": "ff51e4218d74d0c68b15bef6fd258e80f8f223d0",
+  "actions_run": "https://github.com/jey636/new/actions/runs/47735673891",
+  "build_type": "debug",
+  "artifacts": {
+    "Android-form-preview": {
+      "id": 16023667302,
+      "digest": "sha256:9008c2b52c787d11df0efc975bc88126ede9cc2c3fcb1d611990214b3d2b9f4e"
+    },
+    "Grow-Windows": {
+      "id": 16023602561,
+      "digest": "sha256:369464f786290d8aab16401fb533febfb57cf4261609c76365d30f1d26ade838"
+    },
+    "Grow-Android-debug": {
+      "id": 16023508583,
+      "digest": "sha256:86ef8846a652fcd4475b72690951f594489c8d895e2e6b78ef995c806eddeea5"
+    }
+  },
+  "files": {
+    "reminder-picker.png": "11ce8dae4c584265a956445a877aa127c5e724d1f16432dd6db6bcfd129ffb34",
+    "delivery.json": "4aabbf794445eb9d0eb157543e084c12f50b69bbdcd193af8a41ff5d9a8d7771",
+    "task-form.png": "184cd530535881f4e15e770caef95d5ed3bd0c8b79904eda94e575412cfcb7bf",
+    "Grow-Windows.zip": "369464f786290d8aab16401fb533febfb57cf4261609c76365d30f1d26ade838",
+    "Grow-Android-debug.apk": "9c292b223dc6c3a99b7a546a4a72014f3cc30dc2241be29b5130f808394cfcd8"
+  }
+}

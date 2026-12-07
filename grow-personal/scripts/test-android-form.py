@@ -105,6 +105,25 @@ def test_form(apk):
     assert find(screen(), text="子步骤清单（每行一条，可选）") is None
 
     press(**row("定时提醒"))
+    # A deliberately selected long lead stays editable after shortening the deadline.
+    press(**row("提前提醒"))
+    press(text="30 分钟")
+    press(text="确定")
+    press(**row("结束时间"))
+    press(text="+5分钟")
+    press(**row("提前提醒"))
+    assert locate(text="30 分钟").get("checked") == "true"
+    press(text="30 分钟")
+    assert find(screen(), text="30 分钟") is None
+    press(text="取消")
+    assert "30 分钟" in locate(**row("提前提醒")).get("text", "")
+    press(text="取消")
+
+    press(**row("新建待办"))
+    press(**{"class": "android.widget.EditText"})
+    device("input", "text", title)
+    dismiss_keyboard()
+    press(**row("定时提醒"))
     press(**row("结束时间"))
     before = int(device("date", "+%s"))
     press(text="+5分钟")
@@ -115,7 +134,10 @@ def test_form(apk):
 
     press(**row("提前提醒"))
     assert locate(text="1 分钟").get("checked") == "true"
-    assert locate(text="10 分钟").get("enabled") == "false"
+    available = screen()
+    assert find(available, text="3 分钟") is not None
+    for label in ("10 分钟", "30 分钟", "1 小时", "1 天", "已错过"):
+        assert find(available, text=label) is None, label
     press(**{"class": "android.widget.EditText"})
     device("input", "text", "2")
     dismiss_keyboard()

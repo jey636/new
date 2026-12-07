@@ -203,6 +203,7 @@ final class TaskReminderEditor {
             choices.removeAllViews();
             for (int n : options) {
                 boolean missed = at(n) <= System.currentTimeMillis();
+                if (missed && !draft.contains(n)) continue;
                 LinearLayout line = new LinearLayout(context);
                 line.setGravity(Gravity.CENTER_VERTICAL);
                 choices.addView(line);
@@ -210,29 +211,28 @@ final class TaskReminderEditor {
                 check.setText(Alarms.leadLabel(n));
                 check.setMinHeight(activity.dp(48));
                 check.setChecked(draft.contains(n));
-                check.setTextColor(missed && !draft.contains(n) ? activity.MUTED : activity.INK);
+                check.setTextColor(activity.INK);
                 check.setButtonTintList(new ColorStateList(
                     new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
                     new int[]{activity.ACCENT, activity.MUTED}));
-                check.setEnabled(!missed || draft.contains(n));
                 line.addView(check, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                 TextView when = new TextView(context);
                 when.setText(missed ? "已错过" : Main.shortTime(at(n)));
                 when.setTextColor(missed ? activity.URGENT : activity.SUB);
                 line.addView(when);
-                when.setOnClickListener(v -> { if (check.isEnabled()) check.performClick(); });
+                when.setOnClickListener(v -> check.performClick());
                 check.setOnClickListener(v -> {
-                    if (!check.isEnabled()) return;
                     if (check.isChecked()) {
                         if (draft.size() >= 8 || at(n) <= System.currentTimeMillis()) {
                             check.setChecked(false);
+                            if (at(n) <= System.currentTimeMillis()) choices.removeView(line);
                             feedback.setText(draft.size() >= 8 ? "最多选择 8 次提醒" : "该提醒时刻已过");
                             return;
                         }
                         draft.add(n);
                     } else {
                         draft.remove(n);
-                        if (at(n) <= System.currentTimeMillis()) check.setEnabled(false);
+                        if (at(n) <= System.currentTimeMillis()) choices.removeView(line);
                     }
                     feedback.setText("已选 " + draft.size() + " 次提醒");
                 });

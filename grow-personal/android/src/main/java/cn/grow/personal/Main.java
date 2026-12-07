@@ -729,11 +729,10 @@ public class Main extends Activity {
         row.setOnClickListener(v -> {
             int checked = -1;
             for (int i = 0; i < values.length; i++) if (values[i] == selection[0]) checked = i;
-            new AlertDialog.Builder(this).setTitle(label).setSingleChoiceItems(names, checked, (dialog, which) -> {
+            CraftViews.createGlassMenu(this, th, liquidGlass, label, names, checked, which -> {
                 selection[0] = values[which];
                 refresh.run();
-                dialog.dismiss();
-            }).setNegativeButton("取消", null).show();
+            }).show();
         });
     }
 

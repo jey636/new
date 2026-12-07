@@ -4,6 +4,7 @@ import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.os.Build;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -11,6 +12,8 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -131,7 +134,7 @@ final class TaskReminderEditor {
         if (tomorrow) evening.add(Calendar.DATE, 1);
         String[] choices = {"+5分钟", "+30分钟", "+1小时", "+2小时",
             tomorrow ? "明晚20:00" : "今晚20:00", "明早9:00", "自选日期时间"};
-        new AlertDialog.Builder(activity).setTitle("结束时间").setItems(choices, (dialog, index) -> {
+        CraftViews.createGlassMenu(activity, activity.th, activity.liquidGlass, "结束时间", choices, -1, index -> {
             if (index == 6) { pickDateTime(); return; }
             if (index == 4) { setDeadline(evening); return; }
             Calendar chosen = Calendar.getInstance();
@@ -144,7 +147,7 @@ final class TaskReminderEditor {
                 chosen.add(Calendar.MINUTE, minutes[index]);
             }
             setDeadline(chosen);
-        }).setNegativeButton("取消", null).show();
+        }).show();
     }
 
     private void pickDateTime() {
@@ -164,12 +167,17 @@ final class TaskReminderEditor {
         TreeSet<Integer> options = new TreeSet<>();
         options.addAll(draft);
         for (int n : Main.PRESET_LEADS) options.add(n);
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
-        Context context = builder.getContext();
+        Context context = activity;
+        LinearLayout sheet = new LinearLayout(context);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setFocusableInTouchMode(true);
+        sheet.setPadding(activity.dp(18), activity.dp(6), activity.dp(18), activity.dp(12));
+        activity.text(sheet, "提前提醒", 17, activity.INK, true).setPadding(0, 0, 0, activity.dp(8));
         ScrollView scroll = new ScrollView(context);
+        sheet.addView(scroll, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout box = new LinearLayout(context);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(activity.dp(18), 0, activity.dp(18), activity.dp(6));
+        box.setPadding(0, 0, 0, activity.dp(6));
         box.setFocusableInTouchMode(true);
         scroll.addView(box);
         LinearLayout choices = new LinearLayout(context);
@@ -180,16 +188,16 @@ final class TaskReminderEditor {
         box.addView(custom);
         EditText input = new EditText(context);
         input.setHint("自定义分钟");
+        input.setHintTextColor(activity.MUTED);
+        input.setTextColor(activity.INK);
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});
         custom.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button add = new Button(context);
-        add.setText("添加");
-        custom.addView(add);
-        TextView feedback = new TextView(context);
+        Button add = activity.styledButton(custom, "添加", activity.ACCENT_SOFT, activity.ACCENT, 0, 12, 14, 9, null);
+        add.setMinimumHeight(activity.dp(48));
+        TextView feedback = activity.text(box, "", 13, activity.SUB, false);
         feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        box.addView(feedback);
 
         Runnable render = () -> {
             choices.removeAllViews();
@@ -202,10 +210,15 @@ final class TaskReminderEditor {
                 check.setText(Alarms.leadLabel(n));
                 check.setMinHeight(activity.dp(48));
                 check.setChecked(draft.contains(n));
+                check.setTextColor(missed && !draft.contains(n) ? activity.MUTED : activity.INK);
+                check.setButtonTintList(new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                    new int[]{activity.ACCENT, activity.MUTED}));
                 check.setEnabled(!missed || draft.contains(n));
                 line.addView(check, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                 TextView when = new TextView(context);
                 when.setText(missed ? "已错过" : Main.shortTime(at(n)));
+                when.setTextColor(missed ? activity.URGENT : activity.SUB);
                 line.addView(when);
                 when.setOnClickListener(v -> { if (check.isEnabled()) check.performClick(); });
                 check.setOnClickListener(v -> {
@@ -237,12 +250,24 @@ final class TaskReminderEditor {
             options.add(n);
             draft.add(n);
             input.setText("");
+            InputMethodManager ime = activity.getSystemService(InputMethodManager.class);
+            if (ime != null) ime.hideSoftInputFromWindow(input.getWindowToken(), 0);
+            sheet.requestFocus();
             render.run();
         });
-        AlertDialog dialog = builder.setTitle("提前提醒").setView(scroll)
-            .setNegativeButton("取消", null).setPositiveButton("确定", null).create();
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        LinearLayout actions = new LinearLayout(context);
+        sheet.addView(actions, activity.vParams(8, 0));
+        AlertDialog dialog = CraftViews.createGlassSheet(activity, activity.th, activity.liquidGlass, sheet, true, true);
+        Button cancel = activity.styledButton(actions, "取消", activity.RECESSED, activity.SUB, 0, 12, 14, 10,
+            v -> dialog.dismiss());
+        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        left.setMargins(0, 0, activity.dp(8), 0);
+        cancel.setLayoutParams(left);
+        cancel.setMinimumHeight(activity.dp(48));
+        Button confirm = activity.styledButton(actions, "确定", activity.ACCENT, activity.ON_ACCENT, 0, 12, 14, 10, null);
+        confirm.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        confirm.setMinimumHeight(activity.dp(48));
+        confirm.setOnClickListener(v -> {
             if (input.length() > 0) { input.setError("请点添加，或清空此项"); return; }
             String error = errorFor(draft);
             if (error != null) { feedback.setText(error); return; }
@@ -252,5 +277,10 @@ final class TaskReminderEditor {
             refresh();
             dialog.dismiss();
         });
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        }
+        dialog.show();
     }
 }

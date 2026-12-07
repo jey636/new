@@ -326,6 +326,8 @@ public class TabTodo {
             sub.append(" · 习惯  今日 ").append(st.todayMins).append("/").append(Math.max(focusMins, habitGoal)).append(" 分钟");
         } else if (hasReminder) {
             sub.append(" · 提醒 ").append(Main.clockOnly(t.optLong("end")));
+        } else if (t.optBoolean("hasDeadline") && t.optLong("end") > 0) {
+            sub.append(" · 截止 ").append(Main.shortTime(t.optLong("end")));
         } else {
             sub.append(" · #").append(t.optString("topic", "专注"));
         }

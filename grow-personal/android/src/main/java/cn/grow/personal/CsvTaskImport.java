@@ -222,11 +222,13 @@ final class CsvTaskImport {
             return;
         }
         String topic = cell(fields, columns, "topic");
+        long created = System.currentTimeMillis();
+        long storedEnd = due == 0 ? created + 2 * 60 * 60_000L : due;
         plan.tasks.add(new JSONObject().put("id", id).put("title", title)
             .put("topic", topic.isEmpty() ? "行动" : topic).put("note", cell(fields, columns, "note"))
-            .put("hasDeadline", due != 0).put("end", due).put("leads", leads).put("done", false)
+            .put("hasDeadline", due != 0).put("end", storedEnd).put("leads", leads).put("done", false)
             .put("slot", "day").put("isHabit", false).put("focusMins", focusMinutes)
-            .put("scene", plan.tasks.size() % Themes.SCENES.length).put("createdAt", System.currentTimeMillis()));
+            .put("scene", plan.tasks.size() % Themes.SCENES.length).put("createdAt", created));
     }
 
     static Result commit(Context context, Plan plan) throws IOException, JSONException {
@@ -240,7 +242,7 @@ final class CsvTaskImport {
             SharedPreferences.Editor editor = prefs.edit();
             for (JSONObject task : plan.tasks) {
                 String id = task.getString("id");
-                String key = taskKey(task.getString("title"), task.getLong("end"));
+                String key = taskKey(task.getString("title"), task.optBoolean("hasDeadline") ? task.getLong("end") : 0);
                 if (ids.contains(id) || keys.contains(key)) {
                     result.duplicates++;
                     continue;
@@ -270,7 +272,7 @@ final class CsvTaskImport {
                     Alarms.plan(context, task, false);
                     result.scheduled += future;
                 } catch (Exception error) {
-                    result.pendingSchedules++;
+                    result.pendingSchedules += future;
                 }
             }
         }

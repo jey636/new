@@ -76,7 +76,7 @@ def run(apk):
     initial = rows()
     suffix = uuid.uuid4().hex[:6]
     good, bad, empty = (f"Grow-{kind}-{suffix}.csv" for kind in ("A", "B", "C"))
-    first, second, third = (f"CSV-{name}-{suffix}" for name in ("read", "rest", "end"))
+    first, second, third = ("阅读导入测试", "午后散步", "提交读书笔记")
     due = (datetime.now(timezone.utc) + timedelta(days=4)).replace(second=0, microsecond=0)
     date = due.isoformat()
     content = '第一行, "引号"\n第二行'
@@ -121,6 +121,7 @@ def run(apk):
     assert target["end"] == int(due.timestamp() * 1000) and target["hasDeadline"]
     assert not names[second]["hasDeadline"] and not names[second]["leads"]
     assert names[third]["hasDeadline"] and names[third]["end"] == target["end"] and not names[third]["leads"]
+    assert names[second]["end"] > 0, "Task without deadline cannot cross the backup boundary"
     choose(good)
     assert "新增 0 条任务 · 重复 4 条" in preview_text()
     ui.press(text="关闭")

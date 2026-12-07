@@ -603,6 +603,7 @@ public class Store {
                     .put("note", t.optString("note", ""))
                     .put("endMs", t.optLong("end", 0L))
                     .put("leads", t.optJSONArray("leads") != null ? t.optJSONArray("leads") : new JSONArray())
+                    .put("reminderCount", t.optJSONArray("leads") == null ? 0 : t.optJSONArray("leads").length())
                     .put("done", t.optBoolean("done", false))
                     .put("focusMins", t.optInt("focusMins", 25))
                     .put("isHabit", t.optBoolean("isHabit", false))

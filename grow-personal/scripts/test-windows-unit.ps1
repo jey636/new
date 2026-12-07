@@ -140,6 +140,25 @@ foreach (`$id10 in @('hd_true_empty','hd_omit_empty','hd_zero','hd_str')) {
 WriteRecords (@(Records) + @(GetById `$hdPlan.newTasks 'hd_false_empty'))
 `$rt = GetById @(Records) 'hd_false_empty'
 if (`$null -eq `$rt -or `$null -eq `$rt.leads -or @(`$rt.leads).Count -ne 0) { throw 'Empty leads lost across WriteRecords/Records round-trip' }
+# Explicit zero reminders survives desktop import, storage and backup export.
+`$zeroItems = @(
+  [pscustomobject]@{id='csv_due';title='有截止无提醒';endMs=`$futureMs;hasDeadline=`$true;reminderCount=0;leads=@()},
+  [pscustomobject]@{id='csv_none';title='普通任务';endMs=`$futureMs;hasDeadline=`$false;reminderCount=0;leads=@()}
+)
+`$zeroFile = Join-Path `$dir 'explicit-zero.json'
+[IO.File]::WriteAllText(`$zeroFile, (ConvertTo-Json -InputObject @{tasks=`$zeroItems} -Depth 6))
+`$zeroPlan = InspectBackupFile `$zeroFile
+if (`$zeroPlan.newTasks.Count -ne 2) {throw 'Expected both zero-reminder tasks'}
+WriteRecords (@(Records) + @(`$zeroPlan.newTasks))
+`$outFile = Join-Path `$dir 'explicit-roundtrip.json'
+[void](ExportBackupToFile `$outFile)
+`$round = (Get-Content -LiteralPath `$outFile -Encoding UTF8 -Raw | ConvertFrom-Json).tasks
+foreach (`$item in `$zeroItems) {
+  `$out = GetById `$round `$item.id
+  if (`$null -eq `$out -or `$out.hasDeadline -ne `$item.hasDeadline -or `$out.reminderCount -ne 0 -or @(`$out.leads).Count -ne 0) {
+    throw 'Deadline or explicit zero reminder count changed during Windows round trip'
+  }
+}
 Write-Host 'WIN_UNIT_INNER_OK'
 "@
 

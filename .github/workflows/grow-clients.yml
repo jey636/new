@@ -47,6 +47,22 @@ jobs:
           name: Grow-Android-debug
           path: grow-personal/android/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - name: Allow emulator acceleration
+        run: sudo setfacl -m u:"$(id -un)":rw /dev/kvm
+      - name: Verify the task form and its reminders on Android 14
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: python3 grow-personal/scripts/test-android-form.py grow-personal/android/build/outputs/apk/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-form-preview
+          path: form-evidence/
+          if-no-files-found: ignore
       - name: Prepare Release APK & version.json
         id: release_meta
         shell: bash

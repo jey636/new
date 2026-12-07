@@ -14,6 +14,7 @@ import android.provider.Settings;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
+import java.io.IOException;
 import org.json.*;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -40,8 +41,6 @@ public class Main extends Activity {
     // App State
     boolean showingCrashReport = false;
     LinearLayout page;
-    Calendar due;
-    Button when;
     int tab = 0; // 0=待办, 1=待办集, 2=统计, 3=手记, 4=我的
     int todoFilter = 0; // 0=全部, 1=习惯, 2=带提醒
     int setsSubTab = 0; // 0=待办集, 1=待领池
@@ -718,17 +717,23 @@ public class Main extends Activity {
     }
 
     // ---- Upgraded V2 Task & Habit Creation / Edit Dialog ----
-    static ArrayList<Integer> parseLeadsList(String raw) {
-        ArrayList<Integer> list = new ArrayList<>();
-        String trimmed = raw == null ? "" : raw.trim();
-        if (trimmed.isEmpty()) return list;
-        for (String s : trimmed.split("[,，、;；\\s]+")) {
-            if (s.isEmpty()) continue;
-            if (!s.matches("[1-9][0-9]{0,5}")) return null;
-            int n = Integer.parseInt(s);
-            if (!list.contains(n)) list.add(n);
-        }
-        return list;
+    void addMinuteChoice(LinearLayout parent, String label, int[] selection, int[] values) {
+        Button row = styledButton(parent, "", RECESSED, INK, HAIRLINE, 12, 14, 9, null);
+        row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(48));
+        row.setLayoutParams(vParams(2, 8));
+        String[] names = new String[values.length];
+        for (int i = 0; i < values.length; i++) names[i] = values[i] + " 分钟";
+        Runnable refresh = () -> row.setText(label + "    " + selection[0] + " 分钟  ›");
+        refresh.run();
+        row.setOnClickListener(v -> {
+            int checked = -1;
+            for (int i = 0; i < values.length; i++) if (values[i] == selection[0]) checked = i;
+            CraftViews.createGlassMenu(this, th, liquidGlass, label, names, checked, which -> {
+                selection[0] = values[which];
+                refresh.run();
+            }).show();
+        });
     }
 
     void editTask(JSONObject old) {
@@ -737,6 +742,7 @@ public class Main extends Activity {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(8), dp(20), dp(18));
+        form.setFocusableInTouchMode(true);
         formScroll.addView(form);
 
         text(form, old == null ? "新建待办 / 习惯" : "编辑待办 / 习惯", 17.5f, INK, true).setPadding(0, 0, 0, dp(12));
@@ -750,7 +756,84 @@ public class Main extends Activity {
         if (old != null) title.setText(old.optString("title"));
         form.addView(title, vParams(6, 12));
 
-        text(form, "子步骤清单（每行一条，可选）", 13, SUB, true);
+        final int[] selMins = {old != null ? Math.max(1, old.optInt("focusMins", 25)) : Store.getDefaultFocusMins(this)};
+        addMinuteChoice(form, "单次专注", selMins, new int[]{10, 15, 25, 35, 45, 60});
+
+        // Habit mode toggle + daily goal
+        final boolean[] isHabit = {old != null && old.optBoolean("isHabit", false)};
+        final int[] habitGoal = {old != null ? Math.max(30, old.optInt("habitGoalMins", 60)) : 60};
+        LinearLayout habitRow = new LinearLayout(this);
+        habitRow.setOrientation(LinearLayout.HORIZONTAL);
+        habitRow.setGravity(Gravity.CENTER_VERTICAL);
+        form.addView(habitRow, vParams(0, 8));
+        TextView hLbl = text(habitRow, "习惯模式", 14, INK, false);
+        hLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        CraftViews.GlassSwitchView habitSw = new CraftViews.GlassSwitchView(this, isHabit[0], 0xFF4CD964, HAIRLINE);
+        habitRow.addView(habitSw, new LinearLayout.LayoutParams(dp(44), dp(26)));
+
+        LinearLayout goalWrap = new LinearLayout(this);
+        goalWrap.setOrientation(LinearLayout.HORIZONTAL);
+        goalWrap.setVisibility(isHabit[0] ? View.VISIBLE : View.GONE);
+        form.addView(goalWrap, vParams(0, 12));
+        addMinuteChoice(goalWrap, "每日目标", habitGoal, new int[]{60, 120, 300, 720});
+        habitRow.setMinimumHeight(dp(48));
+        habitRow.setFocusable(true);
+        habitRow.setContentDescription("习惯模式");
+        habitSw.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if (Build.VERSION.SDK_INT >= 30) habitRow.setStateDescription(isHabit[0] ? "已开启" : "已关闭");
+        habitRow.setOnClickListener(v -> {
+            isHabit[0] = !isHabit[0];
+            habitSw.setChecked(isHabit[0]);
+            goalWrap.setVisibility(isHabit[0] ? View.VISIBLE : View.GONE);
+            if (Build.VERSION.SDK_INT >= 30) habitRow.setStateDescription(isHabit[0] ? "已开启" : "已关闭");
+        });
+
+        // Optional OS Deadline Reminder Toggle ("定时功能")
+        final boolean[] hasRem = {old != null && old.optBoolean("hasDeadline", old.optJSONArray("leads") != null && old.optJSONArray("leads").length() > 0)};
+        LinearLayout remHead = new LinearLayout(this);
+        remHead.setOrientation(LinearLayout.HORIZONTAL);
+        remHead.setGravity(Gravity.CENTER_VERTICAL);
+        form.addView(remHead, vParams(2, 8));
+        TextView rLbl = text(remHead, "定时提醒", 14, INK, false);
+        rLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        CraftViews.GlassSwitchView remSw = new CraftViews.GlassSwitchView(this, hasRem[0], 0xFF4CD964, HAIRLINE);
+        remHead.addView(remSw, new LinearLayout.LayoutParams(dp(44), dp(26)));
+
+        LinearLayout remBox = new LinearLayout(this);
+        remBox.setOrientation(LinearLayout.VERTICAL);
+        remBox.setVisibility(hasRem[0] ? View.VISIBLE : View.GONE);
+        form.addView(remBox, vParams(0, 8));
+
+        final TaskReminderEditor reminders = new TaskReminderEditor(this, remBox, old, hasRem[0]);
+        remHead.setMinimumHeight(dp(48));
+        remHead.setFocusable(true);
+        remHead.setContentDescription("定时提醒");
+        remSw.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if (Build.VERSION.SDK_INT >= 30) remHead.setStateDescription(hasRem[0] ? "已开启" : "已关闭");
+        remHead.setOnClickListener(v -> {
+            hasRem[0] = !hasRem[0];
+            remSw.setChecked(hasRem[0]);
+            remBox.setVisibility(hasRem[0] ? View.VISIBLE : View.GONE);
+            if (Build.VERSION.SDK_INT >= 30) remHead.setStateDescription(hasRem[0] ? "已开启" : "已关闭");
+        });
+
+        Button moreButton = styledButton(form, "更多设置  ›", RECESSED, SUB, 0, 12, 14, 9, null);
+        moreButton.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        moreButton.setMinimumHeight(dp(48));
+        moreButton.setLayoutParams(vParams(4, 6));
+        moreButton.setContentDescription("更多设置");
+        LinearLayout more = new LinearLayout(this);
+        more.setOrientation(LinearLayout.VERTICAL);
+        more.setVisibility(View.GONE);
+        form.addView(more, vParams(4, 4));
+        moreButton.setOnClickListener(v -> {
+            boolean open = more.getVisibility() != View.VISIBLE;
+            more.setVisibility(open ? View.VISIBLE : View.GONE);
+            moreButton.setText(open ? "收起更多设置  ⌃" : "更多设置  ›");
+            if (Build.VERSION.SDK_INT >= 30) moreButton.setStateDescription(open ? "已展开" : "已收起");
+        });
+
+        text(more, "子步骤清单（每行一条，可选）", 13, SUB, true);
         EditText etSubs = new EditText(this);
         etSubs.setMinLines(2);
         etSubs.setMaxLines(5);
@@ -774,84 +857,17 @@ public class Main extends Activity {
             }
             etSubs.setText(sb.toString());
         }
-        form.addView(etSubs, vParams(6, 12));
-
-        // Focus Duration presets
-        text(form, "单次专注时长（分钟）", 13, SUB, true);
-        final int[] selMins = {old != null ? Math.max(1, old.optInt("focusMins", 25)) : Store.getDefaultFocusMins(this)};
-        int[] minPresets = {10, 15, 25, 35, 45, 60};
-        HorizontalScrollView minScroll = new HorizontalScrollView(this);
-        minScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout minRow = new LinearLayout(this);
-        minRow.setOrientation(LinearLayout.HORIZONTAL);
-        minScroll.addView(minRow);
-        form.addView(minScroll, vParams(6, 12));
-        final Button[] minBtns = new Button[minPresets.length];
-        Runnable syncMins = () -> {
-            for (int i = 0; i < minPresets.length; i++) {
-                boolean on = minPresets[i] == selMins[0];
-                minBtns[i].setTextColor(on ? ON_ACCENT : SUB);
-                minBtns[i].setBackground(ripple(on ? ACCENT : RECESSED, 0, 10, 0x1A000000));
-            }
-        };
-        for (int i = 0; i < minPresets.length; i++) {
-            final int mVal = minPresets[i];
-            minBtns[i] = styledButton(minRow, mVal + "m", RECESSED, SUB, 0, 10, 12, 6, v -> { selMins[0] = mVal; syncMins.run(); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(0, 0, dp(6), 0);
-            minBtns[i].setLayoutParams(lp);
-        }
-        syncMins.run();
-
-        // Habit mode toggle + daily goal
-        final boolean[] isHabit = {old != null && old.optBoolean("isHabit", false)};
-        final int[] habitGoal = {old != null ? Math.max(30, old.optInt("habitGoalMins", 60)) : 60};
-        LinearLayout habitRow = new LinearLayout(this);
-        habitRow.setOrientation(LinearLayout.HORIZONTAL);
-        habitRow.setGravity(Gravity.CENTER_VERTICAL);
-        form.addView(habitRow, vParams(0, 8));
-        TextView hLbl = text(habitRow, "开启习惯模式（追踪每日目标与坚持天数）", 13, INK, false);
-        hLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        CraftViews.GlassSwitchView habitSw = new CraftViews.GlassSwitchView(this, isHabit[0], 0xFF4CD964, HAIRLINE);
-        habitRow.addView(habitSw, new LinearLayout.LayoutParams(dp(44), dp(26)));
-
-        LinearLayout goalWrap = new LinearLayout(this);
-        goalWrap.setOrientation(LinearLayout.HORIZONTAL);
-        goalWrap.setVisibility(isHabit[0] ? View.VISIBLE : View.GONE);
-        form.addView(goalWrap, vParams(0, 12));
-        int[] goalPresets = {60, 120, 300, 720};
-        final Button[] goalBtns = new Button[goalPresets.length];
-        Runnable syncGoals = () -> {
-            for (int i = 0; i < goalPresets.length; i++) {
-                boolean on = goalPresets[i] == habitGoal[0];
-                goalBtns[i].setTextColor(on ? ON_ACCENT : SUB);
-                goalBtns[i].setBackground(ripple(on ? ACCENT : RECESSED, 0, 10, 0x1A000000));
-            }
-        };
-        for (int i = 0; i < goalPresets.length; i++) {
-            final int gv = goalPresets[i];
-            goalBtns[i] = styledButton(goalWrap, "目标 " + gv + "m", RECESSED, SUB, 0, 10, 10, 5, v -> { habitGoal[0] = gv; syncGoals.run(); });
-            goalBtns[i].setTextSize(11.5f);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(0, 0, dp(6), 0);
-            goalBtns[i].setLayoutParams(lp);
-        }
-        syncGoals.run();
-        habitSw.setOnClickListener(v -> {
-            isHabit[0] = !isHabit[0];
-            habitSw.setChecked(isHabit[0]);
-            goalWrap.setVisibility(isHabit[0] ? View.VISIBLE : View.GONE);
-        });
+        more.addView(etSubs, vParams(6, 12));
 
         // Scenic Card Art Selector
-        text(form, "风景画卷背景", 13, SUB, true);
-        final int[] selScene = {old != null ? old.optInt("scene", 0) : Math.abs((int) System.currentTimeMillis()) % Themes.SCENES.length};
+        text(more, "风景画卷背景", 13, SUB, true);
+        final int[] selScene = {old != null ? old.optInt("scene", 0) : new Random().nextInt(Themes.SCENES.length)};
         HorizontalScrollView scScroll = new HorizontalScrollView(this);
         scScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout scRow = new LinearLayout(this);
         scRow.setOrientation(LinearLayout.HORIZONTAL);
         scScroll.addView(scRow);
-        form.addView(scScroll, vParams(6, 12));
+        more.addView(scScroll, vParams(6, 12));
         final TextView[] scChips = new TextView[Themes.SCENES.length];
         Runnable syncSc = () -> {
             for (int i = 0; i < Themes.SCENES.length; i++) {
@@ -879,13 +895,13 @@ public class Main extends Activity {
         ArrayList<JSONObject> sets = Store.loadSets(this);
         final String[] selSetId = {old != null ? old.optString("setId", filterSetId) : filterSetId};
         if (!sets.isEmpty()) {
-            text(form, "归属待办集（可选）", 13, SUB, true);
+            text(more, "归属待办集（可选）", 13, SUB, true);
             HorizontalScrollView setScroll = new HorizontalScrollView(this);
             setScroll.setHorizontalScrollBarEnabled(false);
             LinearLayout setRow = new LinearLayout(this);
             setRow.setOrientation(LinearLayout.HORIZONTAL);
             setScroll.addView(setRow);
-            form.addView(setScroll, vParams(6, 12));
+            more.addView(setScroll, vParams(6, 12));
             final Button[] sBtns = new Button[sets.size() + 1];
             Runnable syncSets = () -> {
                 for (int i = 0; i < sBtns.length; i++) {
@@ -911,120 +927,6 @@ public class Main extends Activity {
             syncSets.run();
         }
 
-        // Optional OS Deadline Reminder Toggle ("定时功能")
-        final boolean[] hasRem = {old != null && old.optBoolean("hasDeadline", old.optJSONArray("leads") != null && old.optJSONArray("leads").length() > 0)};
-        LinearLayout remHead = new LinearLayout(this);
-        remHead.setOrientation(LinearLayout.HORIZONTAL);
-        remHead.setGravity(Gravity.CENTER_VERTICAL);
-        form.addView(remHead, vParams(2, 8));
-        TextView rLbl = text(remHead, "开启定时系统提醒（准点通知送达）", 13, INK, false);
-        rLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        CraftViews.GlassSwitchView remSw = new CraftViews.GlassSwitchView(this, hasRem[0], 0xFF4CD964, HAIRLINE);
-        remHead.addView(remSw, new LinearLayout.LayoutParams(dp(44), dp(26)));
-
-        LinearLayout remBox = new LinearLayout(this);
-        remBox.setOrientation(LinearLayout.VERTICAL);
-        remBox.setVisibility(hasRem[0] ? View.VISIBLE : View.GONE);
-        form.addView(remBox, vParams(0, 8));
-
-        due = Calendar.getInstance();
-        if (old != null && old.optLong("end", 0L) > System.currentTimeMillis()) due.setTimeInMillis(old.optLong("end"));
-        else due.add(Calendar.HOUR_OF_DAY, 2);
-        due.set(Calendar.SECOND, 0); due.set(Calendar.MILLISECOND, 0);
-
-        final TextView preview = new TextView(this);
-        final EditText offsets = new EditText(this);
-        Runnable updatePreview = () -> {
-            when.setText(time(due.getTimeInMillis()) + "   ›");
-            ArrayList<Integer> parsed = parseLeadsList(offsets.getText().toString());
-            if (parsed == null || parsed.isEmpty()) {
-                preview.setText("请填写 1 至 8 个正整数提前分钟（如 60, 10）");
-                preview.setTextColor(AMBER_INK);
-                return;
-            }
-            Collections.sort(parsed, Collections.reverseOrder());
-            long endMs = due.getTimeInMillis(), nowMs = System.currentTimeMillis();
-            ArrayList<String> fireTimes = new ArrayList<>();
-            boolean past = false;
-            for (int n : parsed) {
-                long at = endMs - n * 60000L;
-                if (at <= nowMs) past = true;
-                fireTimes.add(shortTime(at));
-            }
-            preview.setText(past ? "有提醒时间已过，请调晚结束时间或调小提前分钟" : ("提醒节点：" + TextUtils.join(" → ", fireTimes)));
-            preview.setTextColor(past ? AMBER_INK : ACCENT);
-        };
-
-        // 1-Tap Quick Deadline Presets right above date/time picker
-        HorizontalScrollView qDueScroll = new HorizontalScrollView(this);
-        qDueScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout qDueRow = new LinearLayout(this);
-        qDueRow.setOrientation(LinearLayout.HORIZONTAL);
-        qDueScroll.addView(qDueRow);
-        remBox.addView(qDueScroll, vParams(2, 6));
-        String[] quickDueNames = {"+30分", "+1小时", "+2小时", "今晚20:00", "明早9:00"};
-        for (int i = 0; i < quickDueNames.length; i++) {
-            final int qi = i;
-            Button qb = styledButton(qDueRow, quickDueNames[i], ACCENT_SOFT, ACCENT, 0, 10, 10, 5, v -> {
-                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                Calendar c = Calendar.getInstance();
-                c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
-                if (qi == 0) c.add(Calendar.MINUTE, 30);
-                else if (qi == 1) c.add(Calendar.HOUR_OF_DAY, 1);
-                else if (qi == 2) c.add(Calendar.HOUR_OF_DAY, 2);
-                else if (qi == 3) {
-                    c.set(Calendar.HOUR_OF_DAY, 20); c.set(Calendar.MINUTE, 0);
-                    if (c.getTimeInMillis() <= System.currentTimeMillis() + 60000L) c.add(Calendar.DAY_OF_YEAR, 1);
-                } else {
-                    c.add(Calendar.DAY_OF_YEAR, 1); c.set(Calendar.HOUR_OF_DAY, 9); c.set(Calendar.MINUTE, 0);
-                }
-                due.setTimeInMillis(c.getTimeInMillis());
-                if (qi == 0) offsets.setText("10");
-                updatePreview.run();
-            });
-            qb.setTextSize(11.5f);
-            CraftViews.attachPressScale(qb);
-            LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            qlp.setMargins(0, 0, dp(6), 0);
-            qb.setLayoutParams(qlp);
-        }
-
-        when = styledButton(remBox, time(due.getTimeInMillis()) + "   ›", RECESSED, INK, HAIRLINE, 12, 12, 10, v ->
-            new DatePickerDialog(this, (picker, y, mo, d) -> {
-                due.set(y, mo, d);
-                new TimePickerDialog(this, (clock, h, min) -> {
-                    due.set(Calendar.HOUR_OF_DAY, h); due.set(Calendar.MINUTE, min);
-                    due.set(Calendar.SECOND, 0); due.set(Calendar.MILLISECOND, 0);
-                    updatePreview.run();
-                }, due.get(Calendar.HOUR_OF_DAY), due.get(Calendar.MINUTE), true).show();
-            }, due.get(Calendar.YEAR), due.get(Calendar.MONTH), due.get(Calendar.DAY_OF_MONTH)).show()
-        );
-        when.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        when.setLayoutParams(vParams(4, 8));
-
-        offsets.setSingleLine(true);
-        offsets.setHint("提前分钟，如：60, 10");
-        offsets.setTextColor(INK); offsets.setHintTextColor(MUTED);
-        offsets.setBackground(round(RECESSED, HAIRLINE, 10));
-        offsets.setPadding(dp(12), dp(9), dp(12), dp(9));
-        JSONArray oldLeads = old == null ? null : old.optJSONArray("leads");
-        offsets.setText(oldLeads == null || oldLeads.length() == 0 ? "30, 10" : oldLeads.toString().replace("[", "").replace("]", "").replace(",", ", "));
-        offsets.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
-            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
-            @Override public void afterTextChanged(Editable s) { updatePreview.run(); }
-        });
-        remBox.addView(offsets, vParams(0, 6));
-        preview.setTextSize(12);
-        remBox.addView(preview, vParams(0, 4));
-        updatePreview.run();
-
-        remSw.setOnClickListener(v -> {
-            hasRem[0] = !hasRem[0];
-            remSw.setChecked(hasRem[0]);
-            remBox.setVisibility(hasRem[0] ? View.VISIBLE : View.GONE);
-        });
-
         LinearLayout acts = new LinearLayout(this);
         acts.setOrientation(LinearLayout.HORIZONTAL);
         form.addView(acts, vParams(12, 2));
@@ -1040,16 +942,8 @@ public class Main extends Activity {
             try {
                 String name = title.getText().toString().trim();
                 if (name.isEmpty() || name.length() > 100) throw new Exception("名称需为 1 至 100 字");
-                JSONArray leadsOut = new JSONArray();
-                long end = due.getTimeInMillis();
-                if (hasRem[0]) {
-                    ArrayList<Integer> parsed = parseLeadsList(offsets.getText().toString());
-                    if (parsed == null || parsed.isEmpty() || parsed.size() > 8) throw new Exception("请填写 1 至 8 个正整数提前分钟");
-                    for (int n : parsed) {
-                        if (end - n * 60000L <= System.currentTimeMillis()) throw new Exception("所选提醒时间已过，请调整结束时间");
-                        leadsOut.put(n);
-                    }
-                }
+                JSONArray leadsOut = hasRem[0] ? reminders.valuesForSave() : new JSONArray();
+                long end = reminders.deadline();
                 JSONArray subsOut = new JSONArray();
                 String rawSubs = etSubs.getText().toString();
                 for (String line : rawSubs.split("\\r?\\n")) {
@@ -1060,9 +954,9 @@ public class Main extends Activity {
                     }
                 }
                 String id = old == null ? UUID.randomUUID().toString() : old.getString("id");
-                JSONObject row = new JSONObject()
-                    .put("id", id).put("end", end).put("title", name).put("done", false)
-                    .put("slot", "day").put("topic", old != null ? old.optString("topic", "专注") : "专注")
+                JSONObject row = (old == null ? new JSONObject() : new JSONObject(old.toString()))
+                    .put("id", id).put("end", end).put("title", name).put("done", old != null && old.optBoolean("done"))
+                    .put("slot", old == null ? "day" : old.optString("slot", "day")).put("topic", old != null ? old.optString("topic", "专注") : "专注")
                     .put("focused", old != null && old.optBoolean("focused"))
                     .put("note", old != null ? old.optString("note", "") : "")
                     .put("leads", leadsOut)
@@ -1075,9 +969,28 @@ public class Main extends Activity {
                     .put("setId", selSetId[0])
                     .put("createdAt", old != null ? old.optLong("createdAt", System.currentTimeMillis()) : System.currentTimeMillis())
                     .put("sortOrder", old != null ? old.optInt("sortOrder", 0) : 0);
-                if (old != null) Alarms.plan(this, old, true);
-                if (hasRem[0]) Alarms.plan(this, row, false);
-                if (!Alarms.db(this).edit().putString(id, row.toString()).commit()) throw new Exception("保存失败");
+                SharedPreferences tasks = Alarms.db(this);
+                String previous = tasks.getString(id, null);
+                boolean commitAttempted = false;
+                try {
+                    if (old != null) Alarms.plan(this, old, true);
+                    if (hasRem[0]) Alarms.plan(this, row, false);
+                    commitAttempted = true;
+                    if (!tasks.edit().putString(id, row.toString()).commit()) throw new Exception("保存失败");
+                } catch (Exception failure) {
+                    if (commitAttempted) {
+                        SharedPreferences.Editor undo = tasks.edit();
+                        if (previous == null) undo.remove(id); else undo.putString(id, previous);
+                        if (!undo.commit()) failure.addSuppressed(new IOException("无法恢复本机任务"));
+                    }
+                    try { Alarms.plan(this, row, true); }
+                    catch (Exception cleanup) { failure.addSuppressed(cleanup); }
+                    if (old != null) {
+                        try { Alarms.plan(this, old, false); }
+                        catch (Exception restore) { failure.addSuppressed(restore); }
+                    }
+                    throw failure;
+                }
                 GrowWidget.refreshAll(this);
                 dialog.dismiss();
                 home();

@@ -22,8 +22,20 @@ def device(*args):
 
 
 def screen():
-    device("uiautomator", "dump", DEVICE_XML)
-    return ElementTree.fromstring(command("exec-out", "cat", DEVICE_XML))
+    deadline = time.monotonic() + 30
+    diagnostic = ""
+    while time.monotonic() < deadline:
+        device("rm", "-f", DEVICE_XML)
+        try:
+            diagnostic = device("uiautomator", "dump", DEVICE_XML)
+            if "dumped to" in diagnostic:
+                root = ElementTree.fromstring(command("exec-out", "cat", DEVICE_XML))
+                if root.find("node") is not None:
+                    return root
+        except (subprocess.SubprocessError, ElementTree.ParseError) as error:
+            diagnostic = str(error)
+        time.sleep(0.4)
+    raise AssertionError(f"Accessibility window did not become available: {diagnostic}")
 
 
 def find(root, **attributes):
@@ -174,6 +186,6 @@ if __name__ == "__main__":
         try:
             screenshot("failure.png")
             (ARTIFACTS / "failure-ui.xml").write_bytes(ElementTree.tostring(screen(), encoding="utf-8"))
-        except (subprocess.SubprocessError, ElementTree.ParseError):
+        except (subprocess.SubprocessError, ElementTree.ParseError, AssertionError):
             pass
         raise

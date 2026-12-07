@@ -1037,7 +1037,7 @@ public class CraftViews {
             tvTitle.setTextSize(16);
             tvTitle.setTextColor(th.ink);
             tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
-            tvTitle.setPadding(dp(act, 4), dp(4), dp(4), dp(12));
+            tvTitle.setPadding(dp(act, 4), dp(act, 4), dp(act, 4), dp(act, 12));
             box.addView(tvTitle);
         }
 

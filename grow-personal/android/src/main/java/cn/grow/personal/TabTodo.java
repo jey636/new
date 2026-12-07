@@ -642,6 +642,9 @@ public class TabTodo {
             for (int i = 0; i < leads.length(); i++) nodes.add(Main.clockOnly(endMs - leads.optInt(i) * 60000L));
             m.text(infoCard, "提醒节点：" + TextUtils.join(" → ", nodes) + " → " + Main.shortTime(endMs) + " 截止", 12.5f, m.SUB, false)
                 .setPadding(0, m.dp(4), 0, m.dp(12));
+        } else if (t.optBoolean("hasDeadline") && t.optLong("end") > 0) {
+            m.text(infoCard, "截止 " + Main.time(t.optLong("end")) + " · 未设置提前提醒", 12.5f, m.SUB, false)
+                .setPadding(0, m.dp(4), 0, m.dp(12));
         } else {
             m.text(infoCard, "未设置定时提醒（点上方「编辑」可开启准点系统提醒）", 12.5f, m.MUTED, false)
                 .setPadding(0, m.dp(4), 0, m.dp(12));
@@ -1047,7 +1050,7 @@ public class TabTodo {
         });
         bNote.setLayoutParams(m.vParams(0, 8));
 
-        Button bBk = m.styledButton(box, "⇅  跨端备份 / 恢复数据", m.RECESSED, m.INK, 0, 14, 14, 12, v -> {
+        Button bBk = m.styledButton(box, "⇅  数据导入与备份", m.RECESSED, m.INK, 0, 14, 14, 12, v -> {
             if (holder[0] != null) holder[0].dismiss();
             m.showBackupMenu();
         });

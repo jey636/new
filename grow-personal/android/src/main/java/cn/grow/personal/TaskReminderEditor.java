@@ -50,8 +50,8 @@ final class TaskReminderEditor {
         if (saved != null) {
             for (int i = 0; i < saved.length(); i++) leads.add(saved.optInt(i));
         }
-        userSelected = !leads.isEmpty();
-        if (leads.isEmpty()) chooseDefault();
+        userSelected = !leads.isEmpty() || (enabled && saved != null);
+        if (!userSelected) chooseDefault();
         deadlineRow = formRow(container, "结束时间", v -> chooseDeadline());
         reminderRow = formRow(container, "提前提醒", v -> chooseReminders());
         refresh();
@@ -78,7 +78,7 @@ final class TaskReminderEditor {
     }
 
     private String errorFor(Collection<Integer> chosen) {
-        if (chosen.isEmpty() || chosen.size() > 8) return "请选择 1 至 8 次提醒";
+        if (chosen.size() > 8) return "最多选择 8 次提醒";
         long now = System.currentTimeMillis();
         ArrayList<String> past = new ArrayList<>();
         for (int n : chosen) {
@@ -99,7 +99,7 @@ final class TaskReminderEditor {
         String until = Main.time(deadline());
         ArrayList<String> labels = new ArrayList<>();
         for (int n : leads) labels.add(Alarms.leadLabel(n));
-        String summary = TextUtils.join("、", labels);
+        String summary = labels.isEmpty() ? "无" : TextUtils.join("、", labels);
         String issue = errorFor(leads);
         deadlineRow.setText("结束时间    " + until + "  ›");
         reminderRow.setText("提前提醒    " + summary + "  ›" + (issue == null ? "" : "\n" + issue));

@@ -97,7 +97,7 @@ public class TabProfile {
 
         TabTodo.addQuickTile(m, quickCard, 0xFF34C759, "clock", "未来倒计时", v -> TabTodo.showCountdownsDialog(m));
         TabTodo.addQuickTile(m, quickCard, 0xFF3E7BFA, "chart", "专注历史记录", v -> { m.tab = 3; m.home(); });
-        TabTodo.addQuickTile(m, quickCard, 0xFF5856D6, "backup", "备份 | 恢复", v -> m.showBackupMenu());
+        TabTodo.addQuickTile(m, quickCard, 0xFF5856D6, "backup", "数据导入", v -> m.showBackupMenu());
 
         // ---- GROUP 1: 外观 (Screenshot 1 Glass Group + 1-Tap Direct Inline Selectors) ----
         groupTitle(m, "外观");
@@ -291,7 +291,7 @@ public class TabProfile {
 
         String verStr = Updater.currentVersionName(m);
         addSettingRow(m, grpApp, 0xFF2F80ED, "update", "检查更新", "当前 v" + verStr + " · 点此检测并应用内直接安装", true, v -> Updater.showUpdateSheet(m));
-        addSettingRow(m, grpApp, 0xFF5856D6, "backup", "导出与恢复备份", "兼容 Windows 桌面端 JSON 备份", true, v -> m.showBackupMenu());
+        addSettingRow(m, grpApp, 0xFF5856D6, "backup", "数据导入与备份", "CSV 任务表格 · 跨端 JSON 备份", true, v -> m.showBackupMenu());
         addSettingRow(m, grpApp, 0xFF6E7B8B, "info", "关于向内生长", "当前 v" + verStr + " · 纯本地数据 · 手动按需更新", false, v -> showAboutSheet(m));
     }
 

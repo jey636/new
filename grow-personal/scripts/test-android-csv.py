@@ -43,8 +43,10 @@ def wait_rows(check):
 
 
 def choose(name):
-    ui.press(**ui.row("快捷菜单"))
-    ui.press(text="⇅  数据导入与备份")
+    # The preceding delivery check can leave a heads-up notification over the top toolbar.
+    # Use the regular profile entry, which remains reachable through the bottom navigation.
+    ui.press(text="我的")
+    ui.press(text="数据导入")
     ui.press(text="导入任务表格（CSV）")
     tree = ui.screen()
     if ui.find(tree, text=name) is None:

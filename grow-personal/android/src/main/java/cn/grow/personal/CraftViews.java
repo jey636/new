@@ -328,6 +328,10 @@ public class CraftViews {
                 canvas.drawLine(cx, cy - u * 0.25f, cx, cy + u * 0.45f, s);
                 canvas.drawLine(cx - u * 0.35f, cy + u * 0.1f, cx, cy + u * 0.45f, s);
                 canvas.drawLine(cx + u * 0.35f, cy + u * 0.1f, cx, cy + u * 0.45f, s);
+            } else if ("dock".equals(glyph)) {
+                canvas.drawRoundRect(cx - u * 0.92f, cy - u * 0.72f, cx + u * 0.92f, cy + u * 0.72f, u * 0.24f, u * 0.24f, s);
+                canvas.drawLine(cx - u * 0.32f, cy - u * 0.42f, cx - u * 0.32f, cy + u * 0.42f, s);
+                canvas.drawLine(cx + u * 0.32f, cy - u * 0.42f, cx + u * 0.32f, cy + u * 0.42f, s);
             } else if ("key".equals(glyph)) {
                 canvas.drawCircle(cx - u * 0.32f, cy, u * 0.44f, s);
                 canvas.drawLine(cx + u * 0.12f, cy, cx + u * 0.95f, cy, s);
@@ -414,15 +418,126 @@ public class CraftViews {
         }
     }
 
-    /** Custom Vector Tab Icon for Bottom Dock (5 tabs: todo, sets, stats, journal, me) */
+    /** Pure Canvas Optically-Centered Action Glyph View (eliminates Unicode/emoji font baseline shifts) */
+    static class ActionGlyphView extends View {
+        String kind;
+        int color;
+        final Paint s = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Path path = new Path();
+
+        ActionGlyphView(Context c, String kind, int color) {
+            super(c);
+            this.kind = kind;
+            this.color = color;
+            s.setStyle(Paint.Style.STROKE);
+            s.setStrokeCap(Paint.Cap.ROUND);
+            s.setStrokeJoin(Paint.Join.ROUND);
+            f.setStyle(Paint.Style.FILL);
+        }
+
+        void update(String nextKind, int nextColor) {
+            this.kind = nextKind;
+            this.color = nextColor;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float cx = w * 0.5f, cy = h * 0.5f, u = Math.min(w, h) * 0.34f;
+            s.setColor(color);
+            f.setColor(color);
+            s.setStrokeWidth(Math.max(2f, Math.min(w, h) * 0.095f));
+
+            if ("plus".equals(kind)) {
+                canvas.drawLine(cx - u * 0.85f, cy, cx + u * 0.85f, cy, s);
+                canvas.drawLine(cx, cy - u * 0.85f, cx, cy + u * 0.85f, s);
+            } else if ("more".equals(kind)) {
+                float r = Math.max(1.8f, u * 0.19f);
+                canvas.drawCircle(cx, cy - u * 0.72f, r, f);
+                canvas.drawCircle(cx, cy, r, f);
+                canvas.drawCircle(cx, cy + u * 0.72f, r, f);
+            } else if ("clock".equals(kind)) {
+                canvas.drawCircle(cx, cy, u * 0.92f, s);
+                canvas.drawLine(cx, cy, cx, cy - u * 0.52f, s);
+                canvas.drawLine(cx, cy, cx + u * 0.44f, cy + u * 0.24f, s);
+            } else if ("sun".equals(kind)) {
+                canvas.drawCircle(cx, cy, u * 0.46f, s);
+                for (int i = 0; i < 8; i++) {
+                    double a = Math.toRadians(i * 45);
+                    float c1 = (float) Math.cos(a), s1 = (float) Math.sin(a);
+                    canvas.drawLine(cx + c1 * u * 0.72f, cy + s1 * u * 0.72f, cx + c1 * u * 0.96f, cy + s1 * u * 0.96f, s);
+                }
+            } else if ("moon".equals(kind)) {
+                canvas.drawArc(cx - u * 0.82f, cy - u * 0.82f, cx + u * 0.82f, cy + u * 0.82f, 35, 250, false, s);
+            } else if ("sound".equals(kind)) {
+                canvas.drawLine(cx - u * 0.72f, cy - u * 0.30f, cx - u * 0.72f, cy + u * 0.30f, s);
+                canvas.drawLine(cx - u * 0.24f, cy - u * 0.82f, cx - u * 0.24f, cy + u * 0.82f, s);
+                canvas.drawLine(cx + u * 0.24f, cy - u * 0.54f, cx + u * 0.24f, cy + u * 0.54f, s);
+                canvas.drawLine(cx + u * 0.72f, cy - u * 0.26f, cx + u * 0.72f, cy + u * 0.26f, s);
+            } else if ("pause".equals(kind)) {
+                canvas.drawLine(cx - u * 0.38f, cy - u * 0.72f, cx - u * 0.38f, cy + u * 0.72f, s);
+                canvas.drawLine(cx + u * 0.38f, cy - u * 0.72f, cx + u * 0.38f, cy + u * 0.72f, s);
+            } else if ("play".equals(kind)) {
+                path.reset();
+                path.moveTo(cx - u * 0.44f, cy - u * 0.74f);
+                path.lineTo(cx + u * 0.68f, cy);
+                path.lineTo(cx - u * 0.44f, cy + u * 0.74f);
+                path.close();
+                canvas.drawPath(path, f);
+            } else if ("reset".equals(kind)) {
+                canvas.drawArc(cx - u * 0.82f, cy - u * 0.82f, cx + u * 0.82f, cy + u * 0.82f, -45, 285, false, s);
+                canvas.drawLine(cx + u * 0.24f, cy - u * 0.84f, cx + u * 0.68f, cy - u * 0.54f, s);
+            } else if ("stop".equals(kind)) {
+                canvas.drawRoundRect(cx - u * 0.62f, cy - u * 0.62f, cx + u * 0.62f, cy + u * 0.62f, u * 0.20f, u * 0.20f, f);
+            } else if ("pen".equals(kind)) {
+                canvas.drawLine(cx - u * 0.68f, cy + u * 0.68f, cx + u * 0.64f, cy - u * 0.64f, s);
+                canvas.drawLine(cx - u * 0.72f, cy + u * 0.76f, cx - u * 0.18f, cy + u * 0.76f, s);
+            } else if ("list".equals(kind)) {
+                canvas.drawLine(cx - u * 0.78f, cy - u * 0.56f, cx + u * 0.78f, cy - u * 0.56f, s);
+                canvas.drawLine(cx - u * 0.78f, cy, cx + u * 0.78f, cy, s);
+                canvas.drawLine(cx - u * 0.78f, cy + u * 0.56f, cx + u * 0.42f, cy + u * 0.56f, s);
+            } else if ("pie".equals(kind)) {
+                canvas.drawCircle(cx, cy, u * 0.88f, s);
+                canvas.drawLine(cx, cy, cx, cy - u * 0.88f, s);
+                canvas.drawLine(cx, cy, cx + u * 0.72f, cy + u * 0.44f, s);
+            } else if ("bolt".equals(kind)) {
+                path.reset();
+                path.moveTo(cx + u * 0.12f, cy - u * 0.92f);
+                path.lineTo(cx - u * 0.58f, cy + u * 0.08f);
+                path.lineTo(cx + u * 0.04f, cy + u * 0.08f);
+                path.lineTo(cx - u * 0.14f, cy + u * 0.92f);
+                path.lineTo(cx + u * 0.58f, cy - u * 0.08f);
+                path.lineTo(cx - u * 0.04f, cy - u * 0.08f);
+                path.close();
+                canvas.drawPath(path, f);
+            }
+        }
+    }
+
+    /** Customizable Vector Tab Icon for Bottom Dock (5 tabs x 4 variants x 3 render styles, strictly centered at cx, cy) */
     static class DockIconView extends View {
-        final int kind; // 0=todo, 1=sets, 2=stats, 3=journal, 4=me
+        final int kind;        // 0=todo, 1=sets, 2=stats, 3=journal, 4=me
+        final int variant;     // 0..3 user-chosen icon shape
+        final int renderStyle; // 0=line, 1=filled when active, 2=duotone glass
+        final boolean active;
         final int color;
         final Paint s = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint duo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Path path = new Path();
+
         DockIconView(Context c, int kind, int color) {
+            this(c, kind, Store.getDockIconVariant(c, kind), Store.getDockRenderStyle(c), true, color);
+        }
+
+        DockIconView(Context c, int kind, int variant, int renderStyle, boolean active, int color) {
             super(c);
             this.kind = kind;
+            this.variant = Math.max(0, Math.min(3, variant));
+            this.renderStyle = Math.max(0, Math.min(2, renderStyle));
+            this.active = active;
             this.color = color;
             s.setStyle(Paint.Style.STROKE);
             s.setColor(color);
@@ -430,31 +545,192 @@ public class CraftViews {
             s.setStrokeJoin(Paint.Join.ROUND);
             f.setStyle(Paint.Style.FILL);
             f.setColor(color);
+            duo.setStyle(Paint.Style.FILL);
+            duo.setColor(withAlpha(color, active ? 62 : 28));
         }
+
         @Override protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
-            float cx = w / 2f, cy = h / 2f, u = Math.min(w, h) * 0.34f;
-            s.setStrokeWidth(Math.max(2.2f, w * 0.088f));
-            if (kind == 0) { // 待办 (two calm horizontal bars like Video 00:00)
-                canvas.drawLine(cx - u * 0.72f, cy - u * 0.42f, cx + u * 0.72f, cy - u * 0.42f, s);
-                canvas.drawLine(cx - u * 0.72f, cy + u * 0.42f, cx + u * 0.42f, cy + u * 0.42f, s);
-            } else if (kind == 1) { // 待办集 (3 stacked bars)
-                canvas.drawLine(cx - u * 0.85f, cy - u * 0.62f, cx + u * 0.85f, cy - u * 0.62f, s);
-                canvas.drawLine(cx - u * 0.85f, cy, cx + u * 0.45f, cy, s);
-                canvas.drawLine(cx - u * 0.85f, cy + u * 0.62f, cx + u * 0.65f, cy + u * 0.62f, s);
-            } else if (kind == 2) { // 统计 (pie chart)
-                canvas.drawCircle(cx, cy, u * 0.92f, s);
-                canvas.drawLine(cx, cy, cx, cy - u * 0.92f, s);
-                canvas.drawLine(cx, cy, cx + u * 0.75f, cy + u * 0.48f, s);
-            } else if (kind == 3) { // 手记 (calendar / journal)
-                canvas.drawRoundRect(cx - u * 0.85f, cy - u * 0.72f, cx + u * 0.85f, cy + u * 0.88f, u * 0.25f, u * 0.25f, s);
-                canvas.drawLine(cx - u * 0.85f, cy - u * 0.2f, cx + u * 0.85f, cy - u * 0.2f, s);
-                canvas.drawCircle(cx - u * 0.28f, cy + u * 0.35f, u * 0.14f, f);
-                canvas.drawCircle(cx + u * 0.28f, cy + u * 0.35f, u * 0.14f, f);
-            } else { // 我的 (person)
-                canvas.drawCircle(cx, cy - u * 0.38f, u * 0.42f, s);
-                canvas.drawArc(cx - u * 0.85f, cy + u * 0.18f, cx + u * 0.85f, cy + u * 1.45f, 195, 150, false, s);
+            float cx = w * 0.5f, cy = h * 0.5f, u = Math.min(w, h) * 0.36f;
+            float sw = Math.max(2.1f, Math.min(w, h) * 0.092f);
+            s.setStrokeWidth(sw);
+            boolean solid = (renderStyle == 1 && active);
+            boolean tone = (renderStyle == 2);
+
+            if (kind == 0) { // ---- Tab 0: 待办 ----
+                if (variant == 0) { // 双横线 (geometrically centered!)
+                    if (tone || solid) canvas.drawRoundRect(cx - u * 0.92f, cy - u * 0.80f, cx + u * 0.92f, cy + u * 0.80f, u * 0.28f, u * 0.28f, duo);
+                    canvas.drawLine(cx - u * 0.68f, cy - u * 0.34f, cx + u * 0.68f, cy - u * 0.34f, s);
+                    canvas.drawLine(cx - u * 0.68f, cy + u * 0.34f, cx + u * 0.68f, cy + u * 0.34f, s);
+                } else if (variant == 1) { // 勾选框
+                    if (tone) canvas.drawRoundRect(cx - u * 0.84f, cy - u * 0.84f, cx + u * 0.84f, cy + u * 0.84f, u * 0.28f, u * 0.28f, duo);
+                    canvas.drawRoundRect(cx - u * 0.84f, cy - u * 0.84f, cx + u * 0.84f, cy + u * 0.84f, u * 0.28f, u * 0.28f, s);
+                    path.reset();
+                    path.moveTo(cx - u * 0.42f, cy + u * 0.02f);
+                    path.lineTo(cx - u * 0.10f, cy + u * 0.34f);
+                    path.lineTo(cx + u * 0.46f, cy - u * 0.28f);
+                    canvas.drawPath(path, s);
+                } else if (variant == 2) { // 新芽叶
+                    path.reset();
+                    path.moveTo(cx - u * 0.72f, cy + u * 0.72f);
+                    path.quadTo(cx - u * 0.78f, cy - u * 0.72f, cx + u * 0.76f, cy - u * 0.76f);
+                    path.quadTo(cx + u * 0.72f, cy + u * 0.78f, cx - u * 0.72f, cy + u * 0.72f);
+                    if (solid) canvas.drawPath(path, f);
+                    else {
+                        if (tone) canvas.drawPath(path, duo);
+                        canvas.drawPath(path, s);
+                    }
+                    if (!solid) canvas.drawLine(cx - u * 0.68f, cy + u * 0.68f, cx + u * 0.24f, cy - u * 0.24f, s);
+                } else { // 专注钟
+                    if (tone) canvas.drawCircle(cx, cy + u * 0.06f, u * 0.82f, duo);
+                    canvas.drawCircle(cx, cy + u * 0.06f, u * 0.82f, s);
+                    canvas.drawLine(cx - u * 0.32f, cy - u * 0.92f, cx + u * 0.32f, cy - u * 0.92f, s);
+                    canvas.drawLine(cx, cy + u * 0.06f, cx + u * 0.36f, cy - u * 0.26f, s);
+                }
+            } else if (kind == 1) { // ---- Tab 1: 待办集 ----
+                if (variant == 0) { // 三叠线 (centered dots + lines)
+                    if (tone) canvas.drawRoundRect(cx - u * 0.92f, cy - u * 0.84f, cx + u * 0.92f, cy + u * 0.84f, u * 0.26f, u * 0.26f, duo);
+                    float r = sw * 0.62f;
+                    for (int row = -1; row <= 1; row++) {
+                        float ry = cy + row * u * 0.56f;
+                        canvas.drawCircle(cx - u * 0.72f, ry, r, f);
+                        canvas.drawLine(cx - u * 0.34f, ry, cx + u * 0.78f, ry, s);
+                    }
+                } else if (variant == 1) { // 四宫格
+                    float g = u * 0.14f, b = u * 0.84f;
+                    Paint boxP = solid ? f : s;
+                    if (tone && !solid) {
+                        canvas.drawRoundRect(cx - b, cy - b, cx - g, cy - g, u * 0.2f, u * 0.2f, duo);
+                        canvas.drawRoundRect(cx + g, cy + g, cx + b, cy + b, u * 0.2f, u * 0.2f, duo);
+                    }
+                    canvas.drawRoundRect(cx - b, cy - b, cx - g, cy - g, u * 0.2f, u * 0.2f, boxP);
+                    canvas.drawRoundRect(cx + g, cy - b, cx + b, cy - g, u * 0.2f, u * 0.2f, s);
+                    canvas.drawRoundRect(cx - b, cy + g, cx - g, cy + b, u * 0.2f, u * 0.2f, s);
+                    canvas.drawRoundRect(cx + g, cy + g, cx + b, cy + b, u * 0.2f, u * 0.2f, boxP);
+                } else if (variant == 2) { // 归档夹
+                    path.reset();
+                    path.moveTo(cx - u * 0.88f, cy - u * 0.68f);
+                    path.lineTo(cx - u * 0.22f, cy - u * 0.68f);
+                    path.lineTo(cx - u * 0.02f, cy - u * 0.42f);
+                    path.lineTo(cx + u * 0.88f, cy - u * 0.42f);
+                    path.lineTo(cx + u * 0.88f, cy + u * 0.72f);
+                    path.lineTo(cx - u * 0.88f, cy + u * 0.72f);
+                    path.close();
+                    if (solid) canvas.drawPath(path, f);
+                    else {
+                        if (tone) canvas.drawPath(path, duo);
+                        canvas.drawPath(path, s);
+                    }
+                } else { // 星标集
+                    path.reset();
+                    path.moveTo(cx - u * 0.64f, cy - u * 0.86f);
+                    path.lineTo(cx + u * 0.64f, cy - u * 0.86f);
+                    path.lineTo(cx + u * 0.64f, cy + u * 0.86f);
+                    path.lineTo(cx, cy + u * 0.36f);
+                    path.lineTo(cx - u * 0.64f, cy + u * 0.86f);
+                    path.close();
+                    if (solid) canvas.drawPath(path, f);
+                    else {
+                        if (tone) canvas.drawPath(path, duo);
+                        canvas.drawPath(path, s);
+                    }
+                }
+            } else if (kind == 2) { // ---- Tab 2: 统计 ----
+                if (variant == 0) { // 扇形图
+                    if (tone) canvas.drawArc(cx - u * 0.88f, cy - u * 0.88f, cx + u * 0.88f, cy + u * 0.88f, -90, 125, true, duo);
+                    canvas.drawCircle(cx, cy, u * 0.88f, s);
+                    canvas.drawLine(cx, cy, cx, cy - u * 0.88f, s);
+                    canvas.drawLine(cx, cy, cx + u * 0.72f, cy + u * 0.48f, s);
+                } else if (variant == 1) { // 柱状图
+                    if (tone) canvas.drawRoundRect(cx - u * 0.90f, cy - u * 0.86f, cx + u * 0.90f, cy + u * 0.86f, u * 0.24f, u * 0.24f, duo);
+                    canvas.drawLine(cx - u * 0.56f, cy + u * 0.72f, cx - u * 0.56f, cy + u * 0.08f, s);
+                    canvas.drawLine(cx, cy + u * 0.72f, cx, cy - u * 0.72f, s);
+                    canvas.drawLine(cx + u * 0.56f, cy + u * 0.72f, cx + u * 0.56f, cy - u * 0.32f, s);
+                } else if (variant == 2) { // 趋势线
+                    if (tone) canvas.drawRoundRect(cx - u * 0.90f, cy - u * 0.84f, cx + u * 0.90f, cy + u * 0.84f, u * 0.24f, u * 0.24f, duo);
+                    path.reset();
+                    path.moveTo(cx - u * 0.80f, cy + u * 0.46f);
+                    path.lineTo(cx - u * 0.24f, cy - u * 0.14f);
+                    path.lineTo(cx + u * 0.18f, cy + u * 0.22f);
+                    path.lineTo(cx + u * 0.78f, cy - u * 0.48f);
+                    canvas.drawPath(path, s);
+                    canvas.drawCircle(cx + u * 0.78f, cy - u * 0.48f, sw * 0.7f, f);
+                } else { // 圆环图
+                    if (tone) canvas.drawCircle(cx, cy, u * 0.86f, duo);
+                    canvas.drawCircle(cx, cy, u * 0.86f, s);
+                    canvas.drawCircle(cx, cy, u * 0.36f, solid ? f : s);
+                }
+            } else if (kind == 3) { // ---- Tab 3: 手记 ----
+                if (variant == 0) { // 日历本 (strictly centered top/bottom!)
+                    if (tone) canvas.drawRoundRect(cx - u * 0.84f, cy - u * 0.78f, cx + u * 0.84f, cy + u * 0.82f, u * 0.24f, u * 0.24f, duo);
+                    canvas.drawRoundRect(cx - u * 0.84f, cy - u * 0.78f, cx + u * 0.84f, cy + u * 0.82f, u * 0.24f, u * 0.24f, s);
+                    canvas.drawLine(cx - u * 0.84f, cy - u * 0.24f, cx + u * 0.84f, cy - u * 0.24f, s);
+                    canvas.drawCircle(cx - u * 0.30f, cy + u * 0.28f, u * 0.14f, f);
+                    canvas.drawCircle(cx + u * 0.30f, cy + u * 0.28f, u * 0.14f, f);
+                } else if (variant == 1) { // 书页签
+                    if (tone) canvas.drawRoundRect(cx - u * 0.86f, cy - u * 0.74f, cx + u * 0.86f, cy + u * 0.74f, u * 0.20f, u * 0.20f, duo);
+                    canvas.drawRoundRect(cx - u * 0.86f, cy - u * 0.74f, cx + u * 0.86f, cy + u * 0.74f, u * 0.20f, u * 0.20f, s);
+                    canvas.drawLine(cx, cy - u * 0.72f, cx, cy + u * 0.72f, s);
+                } else if (variant == 2) { // 钢笔尖
+                    path.reset();
+                    path.moveTo(cx, cy - u * 0.88f);
+                    path.lineTo(cx + u * 0.64f, cy + u * 0.16f);
+                    path.lineTo(cx + u * 0.34f, cy + u * 0.84f);
+                    path.lineTo(cx - u * 0.34f, cy + u * 0.84f);
+                    path.lineTo(cx - u * 0.64f, cy + u * 0.16f);
+                    path.close();
+                    if (tone) canvas.drawPath(path, duo);
+                    canvas.drawPath(path, s);
+                    canvas.drawLine(cx, cy - u * 0.84f, cx, cy + u * 0.08f, s);
+                } else { // 时光轴
+                    canvas.drawLine(cx - u * 0.50f, cy - u * 0.80f, cx - u * 0.50f, cy + u * 0.80f, s);
+                    canvas.drawCircle(cx - u * 0.50f, cy - u * 0.38f, u * 0.20f, f);
+                    canvas.drawCircle(cx - u * 0.50f, cy + u * 0.38f, u * 0.20f, f);
+                    canvas.drawLine(cx - u * 0.06f, cy - u * 0.38f, cx + u * 0.78f, cy - u * 0.38f, s);
+                    canvas.drawLine(cx - u * 0.06f, cy + u * 0.38f, cx + u * 0.58f, cy + u * 0.38f, s);
+                }
+            } else { // ---- Tab 4: 我的 ----
+                if (variant == 0) { // 人物像 (optically centered head + shoulders!)
+                    if (solid) {
+                        canvas.drawCircle(cx, cy - u * 0.36f, u * 0.40f, f);
+                        canvas.drawArc(cx - u * 0.82f, cy + u * 0.18f, cx + u * 0.82f, cy + u * 1.48f, 185, 170, true, f);
+                    } else {
+                        if (tone) canvas.drawCircle(cx, cy - u * 0.36f, u * 0.40f, duo);
+                        canvas.drawCircle(cx, cy - u * 0.36f, u * 0.40f, s);
+                        canvas.drawArc(cx - u * 0.82f, cy + u * 0.22f, cx + u * 0.82f, cy + u * 1.46f, 192, 156, false, s);
+                    }
+                } else if (variant == 1) { // 微笑脸
+                    if (tone) canvas.drawCircle(cx, cy, u * 0.88f, duo);
+                    canvas.drawCircle(cx, cy, u * 0.88f, s);
+                    canvas.drawCircle(cx - u * 0.30f, cy - u * 0.18f, sw * 0.58f, f);
+                    canvas.drawCircle(cx + u * 0.30f, cy - u * 0.18f, sw * 0.58f, f);
+                    canvas.drawArc(cx - u * 0.42f, cy - u * 0.14f, cx + u * 0.42f, cy + u * 0.48f, 20, 140, false, s);
+                } else if (variant == 2) { // 心流石
+                    path.reset();
+                    path.moveTo(cx, cy - u * 0.88f);
+                    path.lineTo(cx + u * 0.82f, cy);
+                    path.lineTo(cx, cy + u * 0.88f);
+                    path.lineTo(cx - u * 0.82f, cy);
+                    path.close();
+                    if (solid) canvas.drawPath(path, f);
+                    else {
+                        if (tone) canvas.drawPath(path, duo);
+                        canvas.drawPath(path, s);
+                    }
+                } else { // 四角星
+                    path.reset();
+                    path.moveTo(cx, cy - u * 0.92f);
+                    path.quadTo(cx, cy, cx + u * 0.92f, cy);
+                    path.quadTo(cx, cy, cx, cy + u * 0.92f);
+                    path.quadTo(cx, cy, cx - u * 0.92f, cy);
+                    path.quadTo(cx, cy, cx, cy - u * 0.92f);
+                    if (solid) canvas.drawPath(path, f);
+                    else {
+                        if (tone) canvas.drawPath(path, duo);
+                        canvas.drawPath(path, s);
+                    }
+                }
             }
         }
     }
@@ -1037,6 +1313,7 @@ public class CraftViews {
             tvTitle.setTextSize(16);
             tvTitle.setTextColor(th.ink);
             tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+            tvTitle.setIncludeFontPadding(false);
             tvTitle.setPadding(dp(act, 4), dp(act, 4), dp(act, 4), dp(act, 12));
             box.addView(tvTitle);
         }
@@ -1051,6 +1328,8 @@ public class CraftViews {
             row.setTextSize(14.5f);
             row.setTextColor(isDanger ? th.urgent : (sel ? th.accent : th.ink));
             row.setTypeface(sel || isDanger ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            row.setIncludeFontPadding(false);
+            row.setGravity(Gravity.CENTER_VERTICAL);
             GradientDrawable rbg = new GradientDrawable();
             rbg.setCornerRadius(dp(act, 14));
             rbg.setColor(isDanger ? th.urgentBg : (sel ? th.accentSoft : th.recessed));

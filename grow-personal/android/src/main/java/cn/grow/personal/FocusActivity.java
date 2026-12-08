@@ -46,6 +46,7 @@ public class FocusActivity extends Activity {
     CraftViews.ImmersiveRingView ring;
     LinearLayout adjustRow, restRow;
     TextView tvQuote, tvTitle, tvStatus, btnMode, btnPlay, btnKeep, btnSound;
+    CraftViews.ActionGlyphView icKeep, icSound, icPlay;
     Handler handler;
     AlertDialog activeDialog;
 
@@ -286,7 +287,7 @@ public class FocusActivity extends Activity {
         View botSpring = new View(this);
         col.addView(botSpring, new LinearLayout.LayoutParams(1, 0, 1.2f));
 
-        // Bottom Frosted Control Capsule (Video 00:36: keep-on, white noise, pause/play, reset, stop)
+        // Bottom Frosted Control Capsule (pure vector icons stacked cleanly over centered labels)
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER);
@@ -295,29 +296,33 @@ public class FocusActivity extends Activity {
         barBg.setCornerRadius(dp(28));
         barBg.setStroke(dp(1), 0x45FFFFFF);
         bar.setBackground(barBg);
-        bar.setPadding(dp(12), dp(10), dp(12), dp(10));
+        bar.setPadding(dp(10), dp(8), dp(10), dp(8));
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bLp.setMargins(dp(4), 0, dp(4), dp(8));
         col.addView(bar, bLp);
 
-        btnKeep = dockAction(bar, keepOn ? "☀ 常亮" : "☾ 自动", v -> {
+        icKeep = new CraftViews.ActionGlyphView(this, keepOn ? "sun" : "moon", Color.WHITE);
+        btnKeep = dockIconAction(bar, icKeep, keepOn ? "常亮" : "自动", v -> {
             keepOn = !keepOn;
             Store.setKeepScreenOn(this, keepOn);
             if (keepOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            btnKeep.setText(keepOn ? "☀ 常亮" : "☾ 自动");
+            icKeep.update(keepOn ? "sun" : "moon", Color.WHITE);
+            btnKeep.setText(keepOn ? "常亮" : "自动");
             Toast.makeText(this, keepOn ? "已开启专注屏幕常亮" : "已关闭屏幕常亮", Toast.LENGTH_SHORT).show();
         });
 
-        btnSound = dockAction(bar, "♪ 白噪音", v -> showAmbientSoundSheet());
+        icSound = new CraftViews.ActionGlyphView(this, "sound", Color.WHITE);
+        btnSound = dockIconAction(bar, icSound, "白噪音", v -> showAmbientSoundSheet());
 
-        btnPlay = dockAction(bar, "⏸ 暂停", v -> {
+        icPlay = new CraftViews.ActionGlyphView(this, "pause", Color.WHITE);
+        btnPlay = dockIconAction(bar, icPlay, "暂停", v -> {
             if (finished) showReflectionDialog();
             else if (running) pauseTimer();
             else startTimer();
         });
 
-        dockAction(bar, "↺ 重置", v -> {
+        dockIconAction(bar, new CraftViews.ActionGlyphView(this, "reset", Color.WHITE), "重置", v -> {
             finished = false;
             restMode = false;
             savedSessionId = null;
@@ -329,7 +334,7 @@ public class FocusActivity extends Activity {
             syncUI();
         });
 
-        dockAction(bar, "■ 结束", v -> {
+        dockIconAction(bar, new CraftViews.ActionGlyphView(this, "stop", Color.WHITE), "结束", v -> {
             if (finished) finish();
             else showStopOptionsDialog();
         });
@@ -364,25 +369,39 @@ public class FocusActivity extends Activity {
         tv.setText(label);
         tv.setTextSize(12.5f);
         tv.setTextColor(Color.WHITE);
+        tv.setIncludeFontPadding(false);
+        tv.setGravity(Gravity.CENTER);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0x2EFFFFFF);
         bg.setCornerRadius(dp(16));
         bg.setStroke(dp(1), 0x45FFFFFF);
         tv.setBackground(bg);
-        tv.setPadding(dp(12), dp(6), dp(12), dp(6));
+        tv.setPadding(dp(12), dp(7), dp(12), dp(7));
         return tv;
     }
 
-    TextView dockAction(LinearLayout parent, String label, View.OnClickListener click) {
+    TextView dockIconAction(LinearLayout parent, CraftViews.ActionGlyphView icon, String label, View.OnClickListener click) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        item.setPadding(dp(4), dp(6), dp(4), dp(6));
+        item.setOnClickListener(click);
+        CraftViews.attachPressScale(item);
+        item.addView(icon, new LinearLayout.LayoutParams(dp(19), dp(19)));
+
         TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextSize(12);
+        tv.setTextSize(11);
         tv.setTextColor(Color.WHITE);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setIncludeFontPadding(false);
         tv.setGravity(Gravity.CENTER);
-        tv.setPadding(dp(4), dp(8), dp(4), dp(8));
-        tv.setOnClickListener(click);
-        parent.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tv.setSingleLine(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(3), 0, 0);
+        item.addView(tv, lp);
+
+        parent.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return tv;
     }
 
@@ -459,25 +478,31 @@ public class FocusActivity extends Activity {
         if (finished) {
             ring.setState(1f, "已完成", "点击此处填写心得");
             tvStatus.setText("太棒了 · 本次专注已记入统计与日历");
-            btnPlay.setText("✎ 写心得");
+            btnPlay.setText("写心得");
+            if (icPlay != null) icPlay.update("pen", Color.WHITE);
         } else if (restMode) {
             float pct = 1f - ((float) remainSec / Math.max(1, totalSec));
             ring.setState(pct, Main.fmtMMSS(remainSec), running ? "休息中" : "已暂停休息");
-            tvStatus.setText("放松双肩与双眼 · 点右下角 ■ 可跳过休息");
-            btnPlay.setText(running ? "⏸ 暂停" : "▶ 继续");
+            tvStatus.setText("放松双肩与双眼 · 点右下角结束可跳过休息");
+            btnPlay.setText(running ? "暂停" : "继续");
+            if (icPlay != null) icPlay.update(running ? "pause" : "play", Color.WHITE);
         } else if (countUpMode) {
             float pct = Math.min(1f, (float) (elapsedCountUpSec % 3600) / 3600f);
             ring.setState(Math.max(0.04f, pct), Main.fmtMMSS(elapsedCountUpSec), running ? "心流正计时" : "轻点继续");
-            tvStatus.setText(running ? "正计时进行中 · 随时点 ■ 结束并归档" : "已暂停 · 轻点圆环继续");
-            btnPlay.setText(running ? "⏸ 暂停" : "▶ 继续");
+            tvStatus.setText(running ? "正计时进行中 · 随时点结束归档" : "已暂停 · 轻点圆环继续");
+            btnPlay.setText(running ? "暂停" : "继续");
+            if (icPlay != null) icPlay.update(running ? "pause" : "play", Color.WHITE);
         } else {
             float pct = 1f - ((float) remainSec / Math.max(1, totalSec));
             ring.setState(pct, Main.fmtMMSS(remainSec), running ? "" : "轻点继续");
             tvStatus.setText(running ? ("进行中 · 目标 " + focusMins + " 分钟 ▾") : ("已暂停 · 目标 " + focusMins + " 分钟 ▾"));
-            btnPlay.setText(running ? "⏸ 暂停" : "▶ 继续");
+            btnPlay.setText(running ? "暂停" : "继续");
+            if (icPlay != null) icPlay.update(running ? "pause" : "play", Color.WHITE);
         }
-        btnSound.setText(soundOn ? ("● " + AmbientAudio.labelOf(soundKey).split(" ")[0]) : "♪ 白噪音");
-        btnSound.setTextColor(soundOn ? 0xFFA6F5C4 : Color.WHITE);
+        int sndColor = soundOn ? 0xFFA6F5C4 : Color.WHITE;
+        btnSound.setText(soundOn ? AmbientAudio.labelOf(soundKey).split(" ")[0] : "白噪音");
+        btnSound.setTextColor(sndColor);
+        if (icSound != null) icSound.update("sound", sndColor);
     }
 
     void showDurationQuickPicker() {

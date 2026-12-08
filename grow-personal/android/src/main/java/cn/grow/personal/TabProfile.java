@@ -207,7 +207,22 @@ public class TabProfile {
         });
         addIndentedDivider(m, grpAppear);
 
-        // 1.4 桌面小组件 (Exact Screenshot 1 row + 1-Tap Pin to Home Screen!) & 1.5 液态玻璃 & 1.6 预测性返回
+        // 1.4 底部导航与图标 (Screenshot 1 Green Dock Row + 1-Tap Icon Pack Strip + Per-Tab Icon Customizer!)
+        LinearLayout dockHead = addInlineHeader(m, grpAppear, 0xFF45C466, "dock", "底部导航与图标", Store.dockSummaryLabel(m));
+        TextView btnDockCustom = m.text(dockHead, "逐项换图标 ›", 11.5f, m.ACCENT, true);
+        btnDockCustom.setBackground(m.round(m.ACCENT_SOFT, 0, 11));
+        btnDockCustom.setPadding(m.dp(10), m.dp(5), m.dp(10), m.dp(5));
+        btnDockCustom.setOnClickListener(v -> showDockCustomizerSheet(m));
+        CraftViews.attachPressScale(btnDockCustom);
+
+        int activePack = detectActiveDockPack(m);
+        addInlinePillStrip(m, grpAppear, Store.DOCK_PACK_NAMES, activePack, idx -> {
+            Store.applyDockPresetPack(m, idx);
+            m.home();
+        });
+        addIndentedDivider(m, grpAppear);
+
+        // 1.5 桌面小组件 (Exact Screenshot 1 row + 1-Tap Pin to Home Screen!) & 1.6 液态玻璃 & 1.7 预测性返回
         boolean wgAdded = GrowWidget.isAdded(m);
         addSettingRow(m, grpAppear, 0xFFF0983B, "widget", "桌面小组件",
             wgAdded ? "已添加到主屏幕 · 实时同步专注与首要待办" : "还没添加 · 点此一键固定到手机桌面",
@@ -629,6 +644,182 @@ public class TabProfile {
             if (holder[0] != null) holder[0].dismiss();
             m.home();
             m.note("已恢复流光默认外观");
+        });
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        rLp.setMargins(0, 0, m.dp(10), 0);
+        resetBtn.setLayoutParams(rLp);
+
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
+        holder[0] = d;
+        Button okBtn = m.styledButton(foot, "完成", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 10, v -> d.dismiss());
+        okBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
+        CraftViews.attachPressScale(okBtn);
+
+        m.trackDialog(d);
+        d.show();
+    }
+
+    static int detectActiveDockPack(Main m) {
+        int v0 = Store.getDockIconVariant(m, 0);
+        for (int i = 1; i < 5; i++) {
+            if (Store.getDockIconVariant(m, i) != v0) return -1;
+        }
+        return v0;
+    }
+
+    /** Interactive 26dp Frosted Glass Sheet to customize Bottom Navigation Layout, Render Style, and Per-Tab Icons */
+    static void showDockCustomizerSheet(Main m) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        ScrollView sv = new ScrollView(m);
+        LinearLayout box = new LinearLayout(m);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(18));
+        sv.addView(box);
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        m.text(box, "底部导航与图标定制", 18, m.INK, true);
+        m.text(box, "自由更换底栏 5 个标签的图标造型、质感与排列方式", 12, m.MUTED, false)
+            .setPadding(0, m.dp(4), 0, m.dp(12));
+
+        int curStyle = Store.getDockRenderStyle(m);
+        int curLayout = Store.getDockLayoutMode(m);
+        String[] tabNames = {"待办", "待办集", "统计", "手记", "我的"};
+
+        // Live Mini Dock Preview Bar
+        LinearLayout previewDock = new LinearLayout(m);
+        previewDock.setOrientation(LinearLayout.HORIZONTAL);
+        previewDock.setGravity(Gravity.CENTER_VERTICAL);
+        previewDock.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 26));
+        previewDock.setPadding(m.dp(6), m.dp(6), m.dp(6), m.dp(6));
+        box.addView(previewDock, m.vParams(0, 14));
+
+        for (int i = 0; i < 5; i++) {
+            boolean on = (i == m.tab);
+            boolean horiz = (curLayout == 1 && on);
+            LinearLayout pi = new LinearLayout(m);
+            pi.setOrientation(horiz ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+            pi.setGravity(Gravity.CENTER);
+            pi.setPadding(m.dp(4), m.dp(7), m.dp(4), m.dp(7));
+            if (on) pi.setBackground(m.round(m.ACCENT_SOFT, 0, 20));
+            CraftViews.DockIconView dic = new CraftViews.DockIconView(
+                m, i, Store.getDockIconVariant(m, i), curStyle, on, on ? m.ACCENT : m.MUTED);
+            LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(m.dp(20), m.dp(20));
+            if (horiz) icLp.setMargins(0, 0, m.dp(5), 0);
+            pi.addView(dic, icLp);
+            if (curLayout == 0 || horiz) {
+                TextView pl = m.text(pi, tabNames[i], horiz ? 11.5f : 10f, on ? m.ACCENT : m.MUTED, on);
+                pl.setGravity(Gravity.CENTER);
+                if (!horiz) pl.setPadding(0, m.dp(2), 0, 0);
+            }
+            previewDock.addView(pi, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT,
+                curLayout == 1 ? (on ? 1.45f : 0.88f) : 1f));
+        }
+
+        Runnable reopen = () -> {
+            if (holder[0] != null) holder[0].dismiss();
+            m.home();
+            showDockCustomizerSheet(m);
+        };
+
+        // 1. Icon Render Texture (极简线性 | 饱满实心 | 双色琉璃)
+        m.text(box, "图标渲染质感", 13, m.SUB, true).setPadding(0, 0, 0, m.dp(6));
+        LinearLayout styleRow = new LinearLayout(m);
+        styleRow.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(styleRow, m.vParams(0, 12));
+        for (int i = 0; i < Store.DOCK_STYLE_NAMES.length; i++) {
+            final int si = i;
+            boolean on = curStyle == si;
+            Button b = m.styledButton(styleRow, Store.DOCK_STYLE_NAMES[i], on ? m.ACCENT : m.RECESSED,
+                on ? m.ON_ACCENT : m.SUB, 0, 12, 8, 8, v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    Store.setDockRenderStyle(m, si);
+                    reopen.run();
+                });
+            b.setTextSize(12);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < 2) lp.setMargins(0, 0, m.dp(7), 0);
+            b.setLayoutParams(lp);
+            CraftViews.attachPressScale(b);
+        }
+
+        // 2. Dock Layout Style (经典上下 | 灵动横排 | 极简纯图标)
+        m.text(box, "底栏排版方式", 13, m.SUB, true).setPadding(0, 0, 0, m.dp(6));
+        LinearLayout layoutRow = new LinearLayout(m);
+        layoutRow.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(layoutRow, m.vParams(0, 14));
+        for (int i = 0; i < Store.DOCK_LAYOUT_NAMES.length; i++) {
+            final int li = i;
+            boolean on = curLayout == li;
+            Button b = m.styledButton(layoutRow, Store.DOCK_LAYOUT_NAMES[i], on ? m.ACCENT : m.RECESSED,
+                on ? m.ON_ACCENT : m.SUB, 0, 12, 8, 8, v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    Store.setDockLayoutMode(m, li);
+                    reopen.run();
+                });
+            b.setTextSize(12);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < 2) lp.setMargins(0, 0, m.dp(7), 0);
+            b.setLayoutParams(lp);
+            CraftViews.attachPressScale(b);
+        }
+
+        // 3. Per-Tab Individual Icon Picker (5 Tabs x 4 Live Vector Preview Tiles!)
+        m.text(box, "单独更换各栏图标（轻点即换）", 13, m.SUB, true).setPadding(0, 0, 0, m.dp(8));
+        for (int tIdx = 0; tIdx < 5; tIdx++) {
+            final int tabIdx = tIdx;
+            int curVar = Store.getDockIconVariant(m, tabIdx);
+
+            LinearLayout tGroup = new LinearLayout(m);
+            tGroup.setOrientation(LinearLayout.VERTICAL);
+            tGroup.setBackground(m.round(m.RECESSED, 0, 15));
+            tGroup.setPadding(m.dp(12), m.dp(10), m.dp(12), m.dp(10));
+            box.addView(tGroup, m.vParams(0, 8));
+
+            m.text(tGroup, "「" + tabNames[tabIdx] + "」图标", 12.5f, m.INK, true).setPadding(m.dp(2), 0, 0, m.dp(7));
+
+            LinearLayout optRow = new LinearLayout(m);
+            optRow.setOrientation(LinearLayout.HORIZONTAL);
+            tGroup.addView(optRow);
+
+            for (int vIdx = 0; vIdx < 4; vIdx++) {
+                final int var = vIdx;
+                boolean sel = (curVar == var);
+                LinearLayout tile = new LinearLayout(m);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setGravity(Gravity.CENTER);
+                tile.setBackground(m.round(sel ? m.ACCENT_SOFT : m.ELEVATED, sel ? m.ACCENT : m.HAIRLINE, 12));
+                tile.setPadding(m.dp(4), m.dp(8), m.dp(4), m.dp(7));
+                tile.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    Store.setDockIconVariant(m, tabIdx, var);
+                    reopen.run();
+                });
+                CraftViews.attachPressScale(tile);
+
+                CraftViews.DockIconView prevIc = new CraftViews.DockIconView(
+                    m, tabIdx, var, curStyle, sel, sel ? m.ACCENT : m.SUB);
+                tile.addView(prevIc, new LinearLayout.LayoutParams(m.dp(21), m.dp(21)));
+
+                TextView vLbl = m.text(tile, Store.DOCK_VARIANT_NAMES[tabIdx][var], 10.5f, sel ? m.ACCENT : m.SUB, sel);
+                vLbl.setGravity(Gravity.CENTER);
+                vLbl.setPadding(0, m.dp(4), 0, 0);
+
+                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (vIdx < 3) tLp.setMargins(0, 0, m.dp(6), 0);
+                optRow.addView(tile, tLp);
+            }
+        }
+
+        LinearLayout foot = new LinearLayout(m);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(foot, m.vParams(6, 0));
+
+        Button resetBtn = m.styledButton(foot, "恢复默认底栏", m.RECESSED, m.SUB, 0, 14, 12, 10, v -> {
+            Store.setDockRenderStyle(m, 2);
+            Store.setDockLayoutMode(m, 0);
+            Store.applyDockPresetPack(m, 0);
+            reopen.run();
+            m.note("已恢复默认底部图标");
         });
         LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         rLp.setMargins(0, 0, m.dp(10), 0);

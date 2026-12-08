@@ -100,6 +100,7 @@ public class Main extends Activity {
         v.setText(s);
         v.setTextSize(sp * fontScale);
         v.setTextColor(color);
+        v.setIncludeFontPadding(false);
         if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);
         parent.addView(v);
         return v;
@@ -112,6 +113,8 @@ public class Main extends Activity {
         b.setTextColor(fg);
         b.setTextSize(13 * fontScale);
         b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setIncludeFontPadding(false);
+        b.setGravity(Gravity.CENTER);
         b.setBackground(ripple(bg, stroke, radiusDp, 0x1A000000));
         b.setStateListAnimator(null);
         b.setMinHeight(0); b.setMinimumHeight(0);
@@ -120,6 +123,33 @@ public class Main extends Activity {
         if (click != null) b.setOnClickListener(click);
         parent.addView(b);
         return b;
+    }
+
+    /** Strictly baseline-aligned vector icon + text pill button (zero Unicode symbol font mismatch) */
+    LinearLayout iconPillButton(ViewGroup parent, String glyphKind, String label, int bg, int fg, int stroke, int radiusDp, int padH, int padV, float textSp, View.OnClickListener click) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackground(ripple(bg, stroke, radiusDp, 0x1A000000));
+        box.setPadding(dp(padH), dp(padV), dp(padH), dp(padV));
+        if (click != null) box.setOnClickListener(click);
+
+        CraftViews.ActionGlyphView ic = new CraftViews.ActionGlyphView(this, glyphKind, fg);
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(15), dp(15));
+        icLp.setMargins(0, 0, dp(6), 0);
+        box.addView(ic, icLp);
+
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(fg);
+        tv.setTextSize(textSp * fontScale);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setIncludeFontPadding(false);
+        tv.setSingleLine(true);
+        box.addView(tv);
+
+        parent.addView(box);
+        return box;
     }
 
     LinearLayout.LayoutParams vParams(int topDp, int bottomDp) {
@@ -440,18 +470,28 @@ public class Main extends Activity {
         dockWrap.setElevation(dp(12));
         dockWrap.setPadding(dp(6), dp(5), dp(6), dp(5));
 
-        FrameLayout.LayoutParams dockLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(62), Gravity.BOTTOM);
+        int dockStyle = Store.getDockRenderStyle(this);
+        int dockLayout = Store.getDockLayoutMode(this); // 0=经典上下, 1=灵动横排, 2=极简纯图标
+
+        FrameLayout.LayoutParams dockLp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         dockLp.setMargins(dp(16), 0, dp(16), dp(14));
+        dockWrap.setMinimumHeight(dp(dockLayout == 2 ? 56 : 62));
         root.addView(dockWrap, dockLp);
 
         String[] dockLabels = {"待办", "待办集", "统计", "手记", "我的"};
         for (int i = 0; i < 5; i++) {
             final int idx = i;
             boolean on = (tab == idx);
+            boolean horizActive = (dockLayout == 1 && on);
             LinearLayout item = new LinearLayout(this);
-            item.setOrientation(LinearLayout.VERTICAL);
+            item.setOrientation(horizActive ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(2), dp(5), dp(2), dp(4));
+            if (dockLayout == 2) item.setPadding(dp(4), dp(11), dp(4), dp(11));
+            else if (horizActive) item.setPadding(dp(10), dp(10), dp(10), dp(10));
+            else if (dockLayout == 1) item.setPadding(dp(4), dp(10), dp(4), dp(10));
+            else item.setPadding(dp(2), dp(6), dp(2), dp(6));
+
             if (on) {
                 GradientDrawable pill = new GradientDrawable();
                 pill.setCornerRadius(dp(26));
@@ -467,18 +507,30 @@ public class Main extends Activity {
                 }
             });
             CraftViews.attachPressScale(item);
-            dockWrap.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            float weight = (dockLayout == 1) ? (on ? 1.52f : 0.87f) : 1f;
+            dockWrap.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight));
 
-            CraftViews.DockIconView ic = new CraftViews.DockIconView(this, idx, on ? ACCENT : MUTED);
-            item.addView(ic, new LinearLayout.LayoutParams(dp(22), dp(22)));
+            int iconDp = dockLayout == 2 ? 23 : (horizActive ? 20 : 21);
+            CraftViews.DockIconView ic = new CraftViews.DockIconView(
+                this, idx, Store.getDockIconVariant(this, idx), dockStyle, on, on ? ACCENT : MUTED);
+            LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(iconDp), dp(iconDp));
+            if (horizActive) icLp.setMargins(0, 0, dp(6), 0);
+            item.addView(ic, icLp);
 
-            TextView lbl = new TextView(this);
-            lbl.setText(dockLabels[idx]);
-            lbl.setTextSize(10.5f);
-            lbl.setTextColor(on ? ACCENT : MUTED);
-            lbl.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            lbl.setPadding(0, dp(2), 0, 0);
-            item.addView(lbl);
+            if (dockLayout == 0 || horizActive) {
+                TextView lbl = new TextView(this);
+                lbl.setText(dockLabels[idx]);
+                lbl.setTextSize(horizActive ? 12f : 10.5f);
+                lbl.setTextColor(on ? ACCENT : MUTED);
+                lbl.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                lbl.setIncludeFontPadding(false);
+                lbl.setGravity(Gravity.CENTER);
+                lbl.setSingleLine(true);
+                LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (!horizActive) lblLp.setMargins(0, dp(3), 0, 0);
+                item.addView(lbl, lblLp);
+            }
         }
 
         root.setOnApplyWindowInsetsListener((v, in) -> {

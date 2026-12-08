@@ -66,6 +66,48 @@ public class Store {
     }
     static void setPredictiveBack(Context c, boolean on) { settingsDb(c).edit().putBoolean("predictiveBack", on).apply(); }
 
+    // ---- Customizable Bottom Dock Settings ----
+    static final String[] DOCK_STYLE_NAMES = {"极简线性", "饱满实心", "双色琉璃"};
+    static final String[] DOCK_LAYOUT_NAMES = {"经典上下", "灵动横排", "极简纯图标"};
+    static final String[] DOCK_PACK_NAMES = {"经典默认", "效率方格", "自然新芽", "几何极客"};
+    static final String[][] DOCK_VARIANT_NAMES = {
+        {"双横线", "勾选框", "新芽叶", "专注钟"}, // Tab 0: 待办
+        {"三叠线", "四宫格", "归档夹", "星标集"}, // Tab 1: 待办集
+        {"扇形图", "柱状图", "趋势线", "圆环图"}, // Tab 2: 统计
+        {"日历本", "书页签", "钢笔尖", "时光轴"}, // Tab 3: 手记
+        {"人物像", "微笑脸", "心流石", "四角星"}  // Tab 4: 我的
+    };
+
+    static int getDockRenderStyle(Context c) {
+        try { return Math.max(0, Math.min(2, settingsDb(c).getInt("dockRenderStyle", 2))); } catch (Exception e) { return 2; }
+    }
+    static void setDockRenderStyle(Context c, int style) {
+        settingsDb(c).edit().putInt("dockRenderStyle", Math.max(0, Math.min(2, style))).apply();
+    }
+
+    static int getDockLayoutMode(Context c) {
+        try { return Math.max(0, Math.min(2, settingsDb(c).getInt("dockLayoutMode", 0))); } catch (Exception e) { return 0; }
+    }
+    static void setDockLayoutMode(Context c, int mode) {
+        settingsDb(c).edit().putInt("dockLayoutMode", Math.max(0, Math.min(2, mode))).apply();
+    }
+
+    static int getDockIconVariant(Context c, int tabIdx) {
+        try { return Math.max(0, Math.min(3, settingsDb(c).getInt("dockIcon_" + tabIdx, 0))); } catch (Exception e) { return 0; }
+    }
+    static void setDockIconVariant(Context c, int tabIdx, int variant) {
+        settingsDb(c).edit().putInt("dockIcon_" + tabIdx, Math.max(0, Math.min(3, variant))).apply();
+    }
+    static void applyDockPresetPack(Context c, int packIdx) {
+        int v = Math.max(0, Math.min(3, packIdx));
+        SharedPreferences.Editor ed = settingsDb(c).edit();
+        for (int i = 0; i < 5; i++) ed.putInt("dockIcon_" + i, v);
+        ed.apply();
+    }
+    static String dockSummaryLabel(Context c) {
+        return DOCK_STYLE_NAMES[getDockRenderStyle(c)] + " · " + DOCK_LAYOUT_NAMES[getDockLayoutMode(c)];
+    }
+
     static int getStartupTab(Context c) {
         try { return settingsDb(c).getInt("startupTab", 0); } catch (Exception e) { return 0; }
     }

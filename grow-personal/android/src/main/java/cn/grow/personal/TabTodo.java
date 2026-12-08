@@ -71,9 +71,9 @@ public class TabTodo {
             permPill.setLayoutParams(lp);
         }
 
-        addTopIconBtn(m, top, "◷", "未来倒计时", v -> showCountdownsDialog(m));
-        addTopIconBtn(m, top, "＋", "新建待办", v -> m.editTask(null));
-        addTopIconBtn(m, top, "⋮", "快捷菜单", v -> showQuickMenu(m));
+        addTopIconBtn(m, top, "clock", "未来倒计时", v -> showCountdownsDialog(m));
+        addTopIconBtn(m, top, "plus", "新建待办", v -> m.editTask(null));
+        addTopIconBtn(m, top, "more", "快捷菜单", v -> showQuickMenu(m));
 
         // Compact Recessed Today Focus Summary Strip + 1-Tap Quick Focus CTA
         if (m.filterSetId == null || m.filterSetId.isEmpty()) {
@@ -99,13 +99,12 @@ public class TabTodo {
                 "今日 " + gs.todayCount + " 次 · 连续 " + gs.streakDays + " 天 · 点此看统计 ›",
                 11.5f, m.MUTED, false);
             tvMeta.setFontFeatureSettings("tnum");
-            tvMeta.setPadding(0, m.dp(2), 0, 0);
+            tvMeta.setPadding(0, m.dp(3), 0, 0);
 
-            Button qFocus = m.styledButton(todayStrip, "⚡ 自由专注", m.ACCENT, m.ON_ACCENT, 0, 15, 13, 8, v -> {
+            LinearLayout qFocus = m.iconPillButton(todayStrip, "bolt", "自由专注", m.ACCENT, m.ON_ACCENT, 0, 15, 13, 8, 12f, v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 m.launchQuickFocus();
             });
-            qFocus.setTextSize(12);
             CraftViews.attachPressScale(qFocus);
         }
 
@@ -249,16 +248,14 @@ public class TabTodo {
         }
     }
 
-    static void addTopIconBtn(Main m, LinearLayout parent, String symbol, String desc, View.OnClickListener click) {
-        TextView btn = new TextView(m);
-        btn.setText(symbol);
-        btn.setTextSize(18);
-        btn.setTextColor(m.INK);
-        btn.setGravity(Gravity.CENTER);
+    static void addTopIconBtn(Main m, LinearLayout parent, String glyphKind, String desc, View.OnClickListener click) {
+        FrameLayout btn = new FrameLayout(m);
         btn.setContentDescription(desc);
         btn.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
         btn.setOnClickListener(click);
         CraftViews.attachPressScale(btn);
+        CraftViews.ActionGlyphView ic = new CraftViews.ActionGlyphView(m, glyphKind, m.INK);
+        btn.addView(ic, new FrameLayout.LayoutParams(m.dp(17), m.dp(17), Gravity.CENTER));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(m.dp(36), m.dp(36));
         lp.setMargins(m.dp(6), 0, 0, 0);
         parent.addView(btn, lp);
@@ -295,9 +292,18 @@ public class TabTodo {
         mainRow.setGravity(Gravity.CENTER_VERTICAL);
         card.addView(mainRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 1-Tap Tactile Rounded-Square Check Box on far left (32dp touch target, 18dp crisp square)
+        LinearLayout left = new LinearLayout(m);
+        left.setOrientation(LinearLayout.VERTICAL);
+        mainRow.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        // Put checkbox & title on the exact same CENTER_VERTICAL row so checkbox aligns flush with title!
+        LinearLayout titleRow = new LinearLayout(m);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        left.addView(titleRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         FrameLayout chkHit = new FrameLayout(m);
-        chkHit.setPadding(m.dp(2), m.dp(6), m.dp(10), m.dp(6));
+        chkHit.setPadding(m.dp(2), m.dp(4), m.dp(10), m.dp(4));
         chkHit.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             m.toggleTaskDone(t);
@@ -309,16 +315,13 @@ public class TabTodo {
         cbBg.setStroke(m.dp(1.5f), 0xCCFFFFFF);
         chkBox.setBackground(cbBg);
         chkHit.addView(chkBox, new FrameLayout.LayoutParams(m.dp(18), m.dp(18), Gravity.CENTER));
-        mainRow.addView(chkHit);
+        titleRow.addView(chkHit);
 
-        LinearLayout left = new LinearLayout(m);
-        left.setOrientation(LinearLayout.VERTICAL);
-        mainRow.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView title = m.text(left, t.optString("title"), 16.5f, Color.WHITE, true);
+        TextView title = m.text(titleRow, t.optString("title"), 16.5f, Color.WHITE, true);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setShadowLayer(4f, 0f, 1.5f, 0x45000000);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         StringBuilder sub = new StringBuilder();
         sub.append(focusMins).append(" 分钟");
@@ -340,7 +343,7 @@ public class TabTodo {
         }
         TextView tvSub = m.text(left, sub.toString(), 12, 0xEBFFFFFF, false);
         tvSub.setFontFeatureSettings("tnum");
-        tvSub.setPadding(0, m.dp(7), 0, 0);
+        tvSub.setPadding(m.dp(30), m.dp(5), 0, 0);
         tvSub.setShadowLayer(3f, 0f, 1f, 0x45000000);
 
         LinearLayout right = new LinearLayout(m);
@@ -352,9 +355,11 @@ public class TabTodo {
 
         TextView startBtn = new TextView(m);
         startBtn.setText("开始");
-        startBtn.setTextSize(15);
+        startBtn.setTextSize(14.5f);
         startBtn.setTextColor(Color.WHITE);
         startBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        startBtn.setIncludeFontPadding(false);
+        startBtn.setGravity(Gravity.CENTER);
         GradientDrawable sbBg = new GradientDrawable();
         sbBg.setColor(0x33FFFFFF);
         sbBg.setCornerRadius(m.dp(16));
@@ -502,7 +507,7 @@ public class TabTodo {
         r2.setOrientation(LinearLayout.HORIZONTAL);
         body.addView(r2, m.vParams(0, 10));
 
-        Button bHist = m.styledButton(r2, "☰  专注历史记录", m.RECESSED, m.INK, 0, 16, 12, 12, v -> {
+        LinearLayout bHist = m.iconPillButton(r2, "list", "专注历史记录", m.RECESSED, m.INK, 0, 16, 12, 12, 13f, v -> {
             if (holder[0] != null) holder[0].dismiss();
             m.tab = 3;
             m.home();
@@ -512,7 +517,7 @@ public class TabTodo {
         bHist.setLayoutParams(hLp);
         CraftViews.attachPressScale(bHist);
 
-        Button bStat = m.styledButton(r2, "◔  数据统计", m.RECESSED, m.INK, 0, 16, 12, 12, v -> {
+        LinearLayout bStat = m.iconPillButton(r2, "pie", "数据统计", m.RECESSED, m.INK, 0, 16, 12, 12, 13f, v -> {
             if (holder[0] != null) holder[0].dismiss();
             m.tab = 2;
             m.home();
@@ -696,7 +701,7 @@ public class TabTodo {
         closeBtn.setLayoutParams(clLp);
         CraftViews.attachPressScale(closeBtn);
 
-        Button goFocusBtn = m.styledButton(sheetFoot, "▶  开始专注", m.ACCENT, m.ON_ACCENT, 0, 16, 18, 11, v -> {
+        LinearLayout goFocusBtn = m.iconPillButton(sheetFoot, "play", "开始专注", m.ACCENT, m.ON_ACCENT, 0, 16, 18, 11, 13.5f, v -> {
             if (holder[0] != null) holder[0].dismiss();
             m.launchFocus(t, sceneIdx);
         });

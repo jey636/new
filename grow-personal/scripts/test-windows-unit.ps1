@@ -140,6 +140,32 @@ foreach (`$id10 in @('hd_true_empty','hd_omit_empty','hd_zero','hd_str')) {
 WriteRecords (@(Records) + @(GetById `$hdPlan.newTasks 'hd_false_empty'))
 `$rt = GetById @(Records) 'hd_false_empty'
 if (`$null -eq `$rt -or `$null -eq `$rt.leads -or @(`$rt.leads).Count -ne 0) { throw 'Empty leads lost across WriteRecords/Records round-trip' }
+# Same title across two deadlines, plus a duplicate with a different source ID.
+`$dayOne = 1735689600000L
+`$dayTwo = 1735776000000L
+`$fixture = @{schema='grow-personal-backup-v1'; tasks=@(
+  @{id='reading-a'; title='读书'; endMs=`$dayOne},
+  @{id='reading-b'; title='读书'; endMs=`$dayTwo},
+  @{id='reading-copy'; title='读书'; endMs=`$dayOne}
+)}
+`$file = Join-Path `$dir 'same-title.json'
+[IO.File]::WriteAllText(`$file, (ConvertTo-Json `$fixture -Depth 4))
+`$beforeCount = @(Records).Count
+`$preview = InspectBackupFile `$file
+if (`$preview.newTasks.Count -ne 2 -or `$preview.skipTasks -ne 1) { throw 'Expected 2 additions and 1 duplicate in preview' }
+[void](CommitBackupImport `$preview)
+`$saved = @(Records)
+if (`$saved.Count -ne (`$beforeCount + 2)) { throw 'Wrong task count after import' }
+foreach (`$item in `$fixture.tasks[0..1]) {
+  `$match = @(`$saved | Where-Object { `$_.id -eq `$item.id })
+  if (`$match.Count -ne 1 -or `$match[0].title -ne `$item.title -or (TicksToEpochMs ([long]`$match[0].end)) -ne `$item.endMs) {
+    throw "Incorrect stored title or deadline for `$(`$item.id)"
+  }
+}
+`$repeat = InspectBackupFile `$file
+if (`$repeat.newTasks.Count -ne 0 -or `$repeat.skipTasks -ne 3) { throw 'Repeated import did not skip all 3 rows' }
+[void](CommitBackupImport `$repeat)
+if (@(Records).Count -ne `$saved.Count) { throw 'Repeated import changed task count' }
 Write-Host 'WIN_UNIT_INNER_OK'
 "@
 

@@ -79,6 +79,7 @@ def run(apk):
     first, second, third = ("阅读导入测试", "午后散步", "提交读书笔记")
     due = (datetime.fromtimestamp(int(ui.device("date", "+%s")), timezone.utc) + timedelta(minutes=7)).replace(second=0, microsecond=0)
     date = due.isoformat()
+    next_due = due + timedelta(days=1)
     content = '第一行, "引号"\n第二行'
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -89,6 +90,7 @@ def run(apk):
             writer.writerow([first, "阅读", date, "2;1", content, ""])
             writer.writerow([second, "身体", "", "", "小休息", ""])
             writer.writerow([third, "", date, "", "只有截止时间", ""])
+            writer.writerow([first, "阅读", next_due.isoformat(), "", "第二天继续", ""])
         (folder / bad).write_text('任务名称,截止时间\nBadFirst,2032-03-12\nBadNext,"broken', encoding="utf-8")
         (folder / empty).write_text('title,reminder minutes\nNoDeadline,12\n', encoding="utf-8")
         for name in (good, bad, empty):
@@ -98,7 +100,7 @@ def run(apk):
 
     choose(good)
     text = preview_text()
-    assert "新增 3 条任务 · 重复 1 条" in text and all(t in text for t in (first, second, third)), text
+    assert "新增 4 条任务 · 重复 1 条" in text and all(t in text for t in (first, second, third)), text
     ui.screenshot("csv-preview.png")
     ui.press(text="取消")
     assert rows() == initial, "Cancel changed local tasks"
@@ -113,21 +115,26 @@ def run(apk):
 
     choose(good)
     ui.press(text="确认导入")
-    saved = wait_rows(lambda current: len(current) == len(initial) + 3)
+    saved = wait_rows(lambda current: len(current) == len(initial) + 4)
     assert all(saved[key] == value for key, value in initial.items())
-    names = {record["title"]: record for key, record in saved.items() if key not in initial}
-    target = names[first]
+    by_schedule = {(task["title"], task["end"] if task["hasDeadline"] else None): task
+                   for key, task in saved.items() if key not in initial}
+    due_ms = int(due.timestamp() * 1000)
+    next_due_ms = int(next_due.timestamp() * 1000)
+    assert set(by_schedule) == {(first, due_ms), (first, next_due_ms), (second, None), (third, due_ms)}
+    target = by_schedule[first, due_ms]
+    next_day = by_schedule[first, next_due_ms]
+    assert target["id"] != next_day["id"]
     assert target["topic"] == "阅读" and target["note"] == content and target["leads"] == [2, 1]
-    assert target["end"] == int(due.timestamp() * 1000) and target["hasDeadline"]
-    assert not names[second]["hasDeadline"] and not names[second]["leads"]
-    assert names[third]["hasDeadline"] and names[third]["end"] == target["end"] and not names[third]["leads"]
-    assert names[second]["end"] > 0, "Task without deadline cannot cross the backup boundary"
+    assert next_day["note"] == "第二天继续" and not next_day["leads"]
+    assert not by_schedule[second, None]["leads"] and not by_schedule[third, due_ms]["leads"]
+    assert by_schedule[second, None]["end"] > 0, "Task without deadline cannot cross the backup boundary"
     choose(good)
-    assert "新增 0 条任务 · 重复 4 条" in preview_text()
+    assert "新增 0 条任务 · 重复 5 条" in preview_text()
     ui.press(text="关闭")
     assert rows() == saved
     delivery = ui.closed_app_delivery(target)
-    result = {"added": len(names), "duplicate_rows_first_preview": 1, "repeat_added": 0,
+    result = {"added": len(by_schedule), "distinct_same_title_deadlines": 2, "duplicate_rows_first_preview": 1, "repeat_added": 0,
               "cancel_unchanged": True, "invalid_files_unchanged": 2, "delivery": delivery}
     (ui.ARTIFACTS / "csv-import.json").write_text(json.dumps(result) + "\n", encoding="utf-8")
     print("CSV_IMPORT " + json.dumps(result), flush=True)

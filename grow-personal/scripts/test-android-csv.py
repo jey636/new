@@ -28,9 +28,16 @@ def rows():
 def wait_rows(check):
     end = time.monotonic() + 12
     while time.monotonic() < end:
-        current = rows()
-        if check(current):
-            return current
+        try:
+            current = rows()
+        except ElementTree.ParseError:
+            # The app replaces its preferences file during commit. Retry an
+            # incomplete snapshot, but surface the XML error if it persists.
+            if time.monotonic() + 0.3 >= end:
+                raise
+        else:
+            if check(current):
+                return current
         time.sleep(0.3)
     raise AssertionError("Saved tasks did not reach expected state")
 

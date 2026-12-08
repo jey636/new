@@ -77,7 +77,7 @@ def run(apk):
     suffix = uuid.uuid4().hex[:6]
     good, bad, empty = (f"Grow-{kind}-{suffix}.csv" for kind in ("A", "B", "C"))
     first, second, third = ("阅读导入测试", "午后散步", "提交读书笔记")
-    due = (datetime.now(timezone.utc) + timedelta(days=4)).replace(second=0, microsecond=0)
+    due = (datetime.fromtimestamp(int(ui.device("date", "+%s")), timezone.utc) + timedelta(minutes=7)).replace(second=0, microsecond=0)
     date = due.isoformat()
     content = '第一行, "引号"\n第二行'
     with tempfile.TemporaryDirectory() as tmp:
@@ -85,8 +85,8 @@ def run(apk):
         with (folder / good).open("w", encoding="utf-8-sig", newline="") as stream:
             writer = csv.writer(stream)
             writer.writerow(["Name", "主题", "截止时间", "提前分钟", "备注", "无关列"])
-            writer.writerow([first, "阅读", date, "30;10", content, ""])
-            writer.writerow([first, "阅读", date, "30;10", content, ""])
+            writer.writerow([first, "阅读", date, "2;1", content, ""])
+            writer.writerow([first, "阅读", date, "2;1", content, ""])
             writer.writerow([second, "身体", "", "", "小休息", ""])
             writer.writerow([third, "", date, "", "只有截止时间", ""])
         (folder / bad).write_text('任务名称,截止时间\nBadFirst,2032-03-12\nBadNext,"broken', encoding="utf-8")
@@ -117,7 +117,7 @@ def run(apk):
     assert all(saved[key] == value for key, value in initial.items())
     names = {record["title"]: record for key, record in saved.items() if key not in initial}
     target = names[first]
-    assert target["topic"] == "阅读" and target["note"] == content and target["leads"] == [30, 10]
+    assert target["topic"] == "阅读" and target["note"] == content and target["leads"] == [2, 1]
     assert target["end"] == int(due.timestamp() * 1000) and target["hasDeadline"]
     assert not names[second]["hasDeadline"] and not names[second]["leads"]
     assert names[third]["hasDeadline"] and names[third]["end"] == target["end"] and not names[third]["leads"]
@@ -126,11 +126,9 @@ def run(apk):
     assert "新增 0 条任务 · 重复 4 条" in preview_text()
     ui.press(text="关闭")
     assert rows() == saved
-    alarms = ui.device("dumpsys", "alarm")
-    for lead in target["leads"]:
-        assert f'grow://alarm/{target["id"]}/{target["end"]}/{lead}' in alarms, "System alarm missing"
+    delivery = ui.closed_app_delivery(target)
     result = {"added": len(names), "duplicate_rows_first_preview": 1, "repeat_added": 0,
-              "cancel_unchanged": True, "invalid_files_unchanged": 2, "registered_reminders": 2}
+              "cancel_unchanged": True, "invalid_files_unchanged": 2, "delivery": delivery}
     (ui.ARTIFACTS / "csv-import.json").write_text(json.dumps(result) + "\n", encoding="utf-8")
     print("CSV_IMPORT " + json.dumps(result), flush=True)
 

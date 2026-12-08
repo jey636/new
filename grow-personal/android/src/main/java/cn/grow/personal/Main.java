@@ -36,6 +36,7 @@ public class Main extends Activity {
     static final int REQ_PICK_EXP_PHOTO = 102;
     static final int REQ_EXPORT_BACKUP = 103;
     static final int REQ_IMPORT_BACKUP = 104;
+    static final int REQ_IMPORT_CSV = 105;
     static volatile boolean crashHandlerInstalled = false;
 
     // App State
@@ -1268,10 +1269,10 @@ public class Main extends Activity {
     // ---- Backup & Permissions ----
     void showBackupMenu() {
         if (isFinishing() || isDestroyed()) return;
-        String[] opts = {"导出完整备份（JSON，兼容 Windows 端）", "从备份文件导入（先预览、不覆盖现有数据）"};
-        AlertDialog d = CraftViews.createGlassMenu(this, th, liquidGlass, "本地备份与跨端恢复", opts, -1, which -> {
-            if (which == 0) startExportBackup();
-            else startImportBackup();
+        String[] opts = {"导入任务表格（CSV）", "导入完整备份（JSON）", "导出完整备份（JSON）"};
+        AlertDialog d = CraftViews.createGlassMenu(this, th, liquidGlass, "数据导入与备份", opts, -1, which -> {
+            if (which == 2) startExportBackup();
+            else startImport(which == 0 ? REQ_IMPORT_CSV : REQ_IMPORT_BACKUP);
         });
         trackDialog(d);
         d.show();
@@ -1286,11 +1287,84 @@ public class Main extends Activity {
         } catch (Exception e) { note("无法打开系统文件保存器"); }
     }
 
-    void startImportBackup() {
+    void startImport(int request) {
         try {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-            startActivityForResult(i, REQ_IMPORT_BACKUP);
+            startActivityForResult(i, request);
         } catch (Exception e) { note("无法打开系统文件选择器"); }
+    }
+
+    void showImportPreview(String summary, Runnable accept) {
+        boolean canImport = accept != null;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(10), dp(20), dp(18));
+        text(box, "导入前预览", 17, INK, true);
+        ScrollView scroll = new ScrollView(this);
+        box.addView(scroll, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout details = new LinearLayout(this);
+        scroll.addView(details);
+        text(details, summary, 14, SUB, false).setPadding(0, dp(8), 0, dp(16));
+        LinearLayout actions = new LinearLayout(this);
+        box.addView(actions);
+        AlertDialog dialog = CraftViews.createGlassSheet(this, th, liquidGlass, box, true, true);
+        Button cancel = styledButton(actions, canImport ? "取消" : "关闭", RECESSED, SUB, 0, 14, 14, 10, v -> dialog.dismiss());
+        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (canImport) left.setMargins(0, 0, dp(10), 0);
+        cancel.setLayoutParams(left);
+        if (canImport) {
+            Button confirm = styledButton(actions, "确认导入", ACCENT, ON_ACCENT, 0, 14, 14, 10, v -> {
+                dialog.dismiss();
+                accept.run();
+            });
+            confirm.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
+        }
+        trackDialog(dialog);
+        dialog.show();
+    }
+
+    private void previewTaskCsv(Uri uri) {
+        new Thread(() -> {
+            try {
+                CsvTaskImport.Plan plan = CsvTaskImport.inspect(getApplicationContext(), uri);
+                StringBuilder summary = new StringBuilder("新增 ").append(plan.tasks.size())
+                    .append(" 条任务 · 重复 ").append(plan.duplicates).append(" 条");
+                for (int i = 0; i < Math.min(plan.tasks.size(), 3); i++) {
+                    JSONObject task = plan.tasks.get(i);
+                    summary.append("\n\n").append(task.getString("title"));
+                    if (task.optBoolean("hasDeadline")) summary.append("\n").append(time(task.getLong("end")));
+                }
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    showImportPreview(summary.toString(), plan.tasks.isEmpty() ? null : () -> importTaskCsv(plan));
+                });
+            } catch (Exception failure) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) showImportPreview(failure.getMessage(), null);
+                });
+            }
+        }, "grow-csv-preview").start();
+    }
+
+    private void importTaskCsv(CsvTaskImport.Plan plan) {
+        new Thread(() -> {
+            try {
+                CsvTaskImport.Result result = CsvTaskImport.commit(getApplicationContext(), plan);
+                GrowWidget.refreshAll(getApplicationContext());
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    String message = "已导入 " + result.added + " 条任务，跳过 " + result.duplicates + " 条重复";
+                    if (result.scheduled > 0) message += "，已设置 " + result.scheduled + " 次提醒";
+                    if (result.pendingSchedules > 0) message += "，" + result.pendingSchedules + " 条提醒登记失败，请重新打开应用";
+                    note(message);
+                    home();
+                });
+            } catch (Exception failure) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) showImportPreview(failure.getMessage(), null);
+                });
+            }
+        }, "grow-csv-import").start();
     }
 
     @Override protected void onActivityResult(int reqCode, int resCode, Intent data) {
@@ -1308,6 +1382,10 @@ public class Main extends Activity {
             } catch (Exception e) { note("导出失败：" + e.getMessage()); }
             return;
         }
+        if (reqCode == REQ_IMPORT_CSV) {
+            previewTaskCsv(uri);
+            return;
+        }
         if (reqCode == REQ_IMPORT_BACKUP) {
             try {
                 java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
@@ -1317,28 +1395,11 @@ public class Main extends Activity {
                     while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
                 }
                 final Store.BackupPlan plan = Store.inspectBackupJson(this, bos.toString("UTF-8"));
-                LinearLayout pBox = new LinearLayout(this);
-                pBox.setOrientation(LinearLayout.VERTICAL);
-                pBox.setPadding(dp(20), dp(10), dp(20), dp(18));
-                text(pBox, "导入前预览", 17, INK, true);
-                text(pBox, plan.summary, 13.5f, SUB, false).setPadding(0, dp(8), 0, dp(16));
-                LinearLayout pActs = new LinearLayout(this);
-                pActs.setOrientation(LinearLayout.HORIZONTAL);
-                pBox.addView(pActs);
-                final AlertDialog d = CraftViews.createGlassSheet(this, th, liquidGlass, pBox, true, true);
-                Button cBtn = styledButton(pActs, "取消", RECESSED, SUB, 0, 14, 14, 10, v -> d.dismiss());
-                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                cLp.setMargins(0, 0, dp(10), 0);
-                cBtn.setLayoutParams(cLp);
-                Button okBtn = styledButton(pActs, "确认导入", ACCENT, ON_ACCENT, 0, 14, 14, 10, v -> {
-                    int remCnt = Store.commitBackupImport(this, plan);
-                    d.dismiss();
-                    note("导入完成：任务 +" + plan.newTasks.size() + " · 专注 +" + plan.newSessions.size() + " · 提醒 " + remCnt + " 次");
+                showImportPreview(plan.summary, () -> {
+                    int count = Store.commitBackupImport(this, plan);
+                    note("导入完成：任务 +" + plan.newTasks.size() + " · 专注 +" + plan.newSessions.size() + " · 提醒 " + count + " 次");
                     home();
                 });
-                okBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
-                trackDialog(d);
-                d.show();
             } catch (Exception e) { note(e.getMessage()); }
             return;
         }

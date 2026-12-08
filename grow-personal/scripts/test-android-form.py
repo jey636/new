@@ -76,6 +76,38 @@ def screenshot(name):
     (ARTIFACTS / name).write_bytes(command("exec-out", "screencap", "-p"))
 
 
+def closed_app_delivery(task):
+    device("input", "keyevent", "KEYCODE_HOME")
+    for _ in range(10):
+        device("am", "kill", PACKAGE)
+        if not subprocess.run(["adb", "shell", "pidof", PACKAGE], capture_output=True, timeout=10).stdout.strip():
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Application still running before delivery check")
+    deadline = task["end"] // 1000
+    due_times = {lead: deadline - lead * 60 for lead in task["leads"]}
+    assert int(device("date", "+%s")) < min(due_times.values()), "Alarm elapsed before app closed"
+    seen = {}
+    while len(seen) < len(due_times):
+        notifications = device("cmd", "notification", "list").splitlines()
+        observed = int(device("date", "+%s"))
+        for line in notifications:
+            parts = line.strip().split("|")
+            if len(parts) < 4 or parts[1] != PACKAGE or parts[3] != task["id"]:
+                continue
+            lead = int(parts[2])
+            assert lead in due_times, line
+            if lead not in seen:
+                assert due_times[lead] - 1 <= observed <= due_times[lead] + 45, (lead, observed, due_times)
+                seen[lead] = observed
+        for lead in due_times.keys() - seen.keys():
+            assert observed < due_times[lead] + 45, f"Missing reminder {lead}"
+        if len(seen) < len(due_times):
+            time.sleep(2)
+    return {"deadline": deadline, "expected": due_times, "observed": seen, "app_closed_before_first": True}
+
+
 def test_form(apk):
     if device("getprop", "ro.kernel.qemu") != "1" or device("getprop", "ro.build.version.sdk") != "34":
         raise RuntimeError("Use a disposable API 34 emulator for this test")
@@ -165,35 +197,7 @@ def test_form(apk):
     lower = (before // 60 + 5) * 60000
     upper = (after // 60 + 5) * 60000
     assert lower <= task["end"] <= upper and task["end"] % 60000 == 0, (lower, task["end"], upper)
-    device("input", "keyevent", "KEYCODE_HOME")
-    for _ in range(10):
-        device("am", "kill", PACKAGE)
-        if not subprocess.run(["adb", "shell", "pidof", PACKAGE], capture_output=True, timeout=10).stdout.strip():
-            break
-        time.sleep(1)
-    else:
-        raise AssertionError("Application still running before delivery check")
-    deadline = task["end"] // 1000
-    due_times = {lead: deadline - lead * 60 for lead in task["leads"]}
-    assert int(device("date", "+%s")) < min(due_times.values()), "Alarm elapsed before app closed"
-    seen = {}
-    while len(seen) < len(due_times):
-        notifications = device("cmd", "notification", "list").splitlines()
-        observed = int(device("date", "+%s"))
-        for line in notifications:
-            parts = line.strip().split("|")
-            if len(parts) < 4 or parts[1] != PACKAGE or parts[3] != task["id"]:
-                continue
-            lead = int(parts[2])
-            assert lead in due_times, line
-            if lead not in seen:
-                assert due_times[lead] - 1 <= observed <= due_times[lead] + 45, (lead, observed, due_times)
-                seen[lead] = observed
-        for lead in due_times.keys() - seen.keys():
-            assert observed < due_times[lead] + 45, f"Missing reminder {lead}"
-        if len(seen) < len(due_times):
-            time.sleep(2)
-    result = {"deadline": deadline, "expected": due_times, "observed": seen, "app_closed_before_first": True}
+    result = closed_app_delivery(task)
     (ARTIFACTS / "delivery.json").write_text(json.dumps(result) + "\n", encoding="utf-8")
     print("FORM_DELIVERY " + json.dumps(result), flush=True)
 

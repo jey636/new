@@ -110,7 +110,9 @@ function ExportBackupToFile([string]$destPath){
   $outTasks+=[pscustomobject]@{
    id=[string]$t.id;title=[string]$t.title;topic=[string]$t.topic;slot=[string]$t.slot;
    focused=[bool]$t.focused;note=[string]$t.note;endMs=(TicksToEpochMs ([long]$t.end));
-   leads=@($t.leads|ForEach-Object {[int]$_});done=[bool]$t.done
+   leads=@($t.leads|ForEach-Object {[int]$_});done=[bool]$t.done;
+   hasDeadline=$(if($t.PSObject.Properties['hasDeadline']){[bool]$t.hasDeadline}else{@($t.leads).Count -gt 0});
+   reminderCount=@($t.leads).Count
   }
  }
  $outExps=@()
@@ -208,13 +210,14 @@ function InspectBackupFile([string]$srcPath){
    elseif($it.PSObject.Properties['deadline'] -and $null -ne $it.deadline -and $it.deadline.leads){$rawLeads=@($it.deadline.leads)}
    $cleanLeads=@($rawLeads|ForEach-Object {[int]$_}|Where-Object {$_ -ge 1 -and $_ -le 525600}|Sort-Object -Unique)
    $noDeadline=$it.PSObject.Properties['hasDeadline'] -and ($it.hasDeadline -is [bool]) -and (-not $it.hasDeadline)
-   if($cleanLeads.Count -eq 0 -and !$noDeadline){$cleanLeads=@(10)}
+   $explicitZero=$it.PSObject.Properties['reminderCount'] -and $it.reminderCount -isnot [bool] -and $it.reminderCount -is [ValueType] -and $it.reminderCount -eq 0
+   if($cleanLeads.Count -eq 0 -and !$noDeadline -and !$explicitZero){$cleanLeads=@(10)}
    if($cleanLeads.Count -gt 8){$cleanLeads=@($cleanLeads[0..7])}
    $topicVal=if($it.PSObject.Properties['topic'] -and $it.topic){[string]$it.topic}else{'行动'}
    $slotVal=if($it.PSObject.Properties['slot'] -and $it.slot -eq 'evening'){'evening'}else{'day'}
    $noteVal=if($it.PSObject.Properties['note'] -and $it.note){[string]$it.note}else{''}
    $doneVal=if($it.PSObject.Properties['done']){[bool]$it.done}else{$false}
-   $newTasks+=[pscustomobject]@{id=$tid;title=$tt;topic=$topicVal;slot=$slotVal;focused=$false;note=$noteVal;end=(EpochMsToTicks $endMs).ToString();leads=$cleanLeads;done=$doneVal}
+   $newTasks+=[pscustomobject]@{id=$tid;title=$tt;topic=$topicVal;slot=$slotVal;focused=$false;note=$noteVal;end=(EpochMsToTicks $endMs).ToString();leads=$cleanLeads;done=$doneVal;hasDeadline=(!$noDeadline)}
   }
  }
  $newExps=@();$skipExps=0;$needPhotos=@{}
@@ -726,7 +729,8 @@ try{
   $g.SmoothingMode='AntiAlias';$g.TextRenderingHint='ClearTypeGridFit'
   $sel=($e.State -band [Windows.Forms.DrawItemState]::Selected) -ne 0
   $at=[datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime()
-  $overdue=(!$r.done) -and ($at -le (Get-Date))
+  $hasEnd=(!$r.PSObject.Properties['hasDeadline']) -or [bool]$r.hasDeadline
+  $overdue=$hasEnd -and (!$r.done) -and ($at -le (Get-Date))
   $brBg=New-Object Drawing.SolidBrush($C_CANVAS);$g.FillRectangle($brBg,$b);$brBg.Dispose()
   if($sel){
    $gpCard=RoundPath ($b.X+1) ($b.Y+2) ($b.Width-3) ($b.Height-5) 6
@@ -751,12 +755,14 @@ try{
   $brT=New-Object Drawing.SolidBrush($(if($r.done){$C_MUTED}else{$C_INK}))
   $g.DrawString($titleTxt,$tFont,$brT,[Drawing.RectangleF]::new($b.X+38,$b.Y+10,$b.Width-170,22),$sfEll);$brT.Dispose()
   $sfR=New-Object Drawing.StringFormat;$sfR.Alignment='Far';$sfR.FormatFlags=[Drawing.StringFormatFlags]::NoWrap
-  $cdTxt=if($r.done){'已落袋'}else{Countdown $at}
+  $cdTxt=if($r.done){'已落袋'}elseif($hasEnd){Countdown $at}else{''}
   $brCd=New-Object Drawing.SolidBrush($(if($r.done){$C_MUTED}elseif($overdue){$C_URGENT}elseif($r.slot -eq 'evening'){$C_EVE}else{$C_ACCENT}))
   $g.DrawString($cdTxt,$fBadge,$brCd,[Drawing.RectangleF]::new($b.Right-128,$b.Y+12,116,18),$sfR);$brCd.Dispose();$sfR.Dispose()
   $slotTxt=if($r.slot -eq 'evening'){'今晚留白'}else{'今日专注'}
   $leadDesc=(@($r.leads)|ForEach-Object {LeadLabel ([int]$_)}) -join ' / '
-  $subTxt=('{0}  ·  {1}  ·  结束 {2:MM-dd HH:mm}  ·  提前 {3}' -f $r.topic,$slotTxt,$at,$leadDesc)
+  $subTxt=('{0}  ·  {1}' -f $r.topic,$slotTxt)
+  if($hasEnd){$subTxt+=('  ·  结束 {0:MM-dd HH:mm}' -f $at)}
+  if($leadDesc){$subTxt+='  ·  提前 '+$leadDesc}
   $brS=New-Object Drawing.SolidBrush($C_MUTED)
   $g.DrawString($subTxt,$fSub,$brS,[Drawing.RectangleF]::new($b.X+38,$b.Y+33,$b.Width-52,18),$sfEll);$brS.Dispose();$sfEll.Dispose()
   if(!$sel){$pSep=New-Object Drawing.Pen($C_REC,1);$g.DrawLine($pSep,$b.X+38,$b.Bottom-1,$b.Right-10,$b.Bottom-1);$pSep.Dispose()}

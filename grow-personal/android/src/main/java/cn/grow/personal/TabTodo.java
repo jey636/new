@@ -326,6 +326,8 @@ public class TabTodo {
             sub.append(" · 习惯  今日 ").append(st.todayMins).append("/").append(Math.max(focusMins, habitGoal)).append(" 分钟");
         } else if (hasReminder) {
             sub.append(" · 提醒 ").append(Main.clockOnly(t.optLong("end")));
+        } else if (t.optBoolean("hasDeadline") && t.optLong("end") > 0) {
+            sub.append(" · 截止 ").append(Main.shortTime(t.optLong("end")));
         } else {
             sub.append(" · #").append(t.optString("topic", "专注"));
         }
@@ -641,6 +643,9 @@ public class TabTodo {
             long endMs = t.optLong("end");
             for (int i = 0; i < leads.length(); i++) nodes.add(Main.clockOnly(endMs - leads.optInt(i) * 60000L));
             m.text(infoCard, "提醒节点：" + TextUtils.join(" → ", nodes) + " → " + Main.shortTime(endMs) + " 截止", 12.5f, m.SUB, false)
+                .setPadding(0, m.dp(4), 0, m.dp(12));
+        } else if (t.optBoolean("hasDeadline") && t.optLong("end") > 0) {
+            m.text(infoCard, "截止 " + Main.time(t.optLong("end")) + " · 未设置提前提醒", 12.5f, m.SUB, false)
                 .setPadding(0, m.dp(4), 0, m.dp(12));
         } else {
             m.text(infoCard, "未设置定时提醒（点上方「编辑」可开启准点系统提醒）", 12.5f, m.MUTED, false)
@@ -1047,7 +1052,7 @@ public class TabTodo {
         });
         bNote.setLayoutParams(m.vParams(0, 8));
 
-        Button bBk = m.styledButton(box, "⇅  跨端备份 / 恢复数据", m.RECESSED, m.INK, 0, 14, 14, 12, v -> {
+        Button bBk = m.styledButton(box, "⇅  数据导入与备份", m.RECESSED, m.INK, 0, 14, 14, 12, v -> {
             if (holder[0] != null) holder[0].dismiss();
             m.showBackupMenu();
         });

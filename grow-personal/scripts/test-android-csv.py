@@ -99,7 +99,7 @@ def check_backup_restore(folder, suffix):
     ui.press(text="确认导入")
     restored = wait_rows(lambda current: task_id in current)
     assert restored[task_id]["end"] == 1735689600000 and not restored[task_id]["leads"]
-    assert ui.command("exec-out", "run-as", ui.PACKAGE, "cat", path).strip() == "abc"
+    assert ui.command("exec-out", "run-as", ui.PACKAGE, "cat", path).strip() == b"abc"
     print("BACKUP_RESTORE attachment_failure=reported retry=ok", flush=True)
 
 

@@ -1374,7 +1374,7 @@ public class Main extends Activity {
         if (reqCode == REQ_EXPORT_BACKUP) {
             try {
                 String json = Store.buildBackupJson(this);
-                try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
+                try (java.io.OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
                     if (os == null) throw new Exception("无法写入目标文件");
                     os.write(json.getBytes("UTF-8"));
                 }
@@ -1396,9 +1396,13 @@ public class Main extends Activity {
                 }
                 final Store.BackupPlan plan = Store.inspectBackupJson(this, bos.toString("UTF-8"));
                 showImportPreview(plan.summary, () -> {
-                    int count = Store.commitBackupImport(this, plan);
-                    note("导入完成：任务 +" + plan.newTasks.size() + " · 专注 +" + plan.newSessions.size() + " · 提醒 " + count + " 次");
-                    home();
+                    try {
+                        int count = Store.commitBackupImport(this, plan);
+                        note("导入完成：任务 +" + plan.newTasks.size() + " · 专注 +" + plan.newSessions.size() + " · 提醒 " + count + " 次");
+                        home();
+                    } catch (java.io.IOException failure) {
+                        showImportPreview("恢复中断，部分数据可能已保存。重新导入会跳过已有记录。\n" + failure.getMessage(), null);
+                    }
                 });
             } catch (Exception e) { note(e.getMessage()); }
             return;

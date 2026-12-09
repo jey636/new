@@ -159,6 +159,28 @@ foreach (`$item in `$zeroItems) {
     throw 'Deadline or explicit zero reminder count changed during Windows round trip'
   }
 }
+# Restore a truncated primary task store, including a valid empty backup.
+WriteRecords @()
+[IO.File]::WriteAllText(`$db + '.bak', '[]')
+[IO.File]::WriteAllText(`$db, '')
+if (@(Records).Count -ne 0 -or [IO.File]::ReadAllText(`$db) -ne '[]') {throw 'Truncated store was not recovered'}
+
+# Restore Android task metadata through disk, then re-export over an existing backup.
+`$sample = @{id='habit';title='读书';endMs=1735689600000L;focusMins=35;isHabit=`$true;habitGoalMins=90;scene=2;setId='reading';createdAt=1730000000000L;subtasks=@(@{title='摘录';done=`$true})}
+[IO.File]::WriteAllText(`$goodBk,(ConvertTo-Json @{tasks=@(`$sample)} -Depth 7))
+`$restore = InspectBackupFile `$goodBk
+[void](CommitBackupImport `$restore)
+[void](ExportBackupToFile `$outFile)
+`$round = (Get-Content -Raw -Encoding UTF8 -LiteralPath `$outFile | ConvertFrom-Json).tasks[0]
+foreach (`$key in @('id','title','endMs','focusMins','isHabit','habitGoalMins','scene','setId','createdAt')){
+  if (`$round.`$key -ne `$sample.`$key){throw "Android backup field lost: `$key"}
+}
+if (`$round.subtasks.Count -ne 1 -or `$round.subtasks[0].title -ne '摘录' -or !`$round.subtasks[0].done){throw 'Subtasks lost on restore'}
+`$before=[IO.File]::ReadAllText(`$outFile)
+`$lock=[IO.File]::Open(`$outFile,'Open','Read','Read')
+`$blocked=`$false
+try {[void](ExportBackupToFile `$outFile)} catch {`$blocked=`$true} finally {`$lock.Close()}
+if (!`$blocked -or [IO.File]::ReadAllText(`$outFile) -cne `$before){throw 'Failed export changed the existing backup'}
 Write-Host 'WIN_UNIT_INNER_OK'
 "@
 

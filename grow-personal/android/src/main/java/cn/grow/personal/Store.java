@@ -877,35 +877,47 @@ public class Store {
         return plan;
     }
 
-    static int commitBackupImport(Context c, BackupPlan plan) {
+    private static void requireSaved(boolean saved, String section) throws IOException {
+        if (!saved) throw new IOException(section + "写入失败，请检查存储空间并重新导入。");
+    }
+
+    static int commitBackupImport(Context c, BackupPlan plan) throws IOException {
         File dir = attDir(c);
         for (Map.Entry<String, byte[]> entry : plan.photoBytes.entrySet()) {
             File out = new File(dir, entry.getKey());
+            if (out.exists() && !out.isFile()) throw new IOException("附件位置不可写：" + out.getName());
             if (!out.exists()) {
-                try (FileOutputStream fos = new FileOutputStream(out)) {
-                    fos.write(entry.getValue());
-                } catch (IOException ignored) {}
+                File temp = File.createTempFile("restore-", ".tmp", dir);
+                try {
+                    try (FileOutputStream fos = new FileOutputStream(temp)) {
+                        fos.write(entry.getValue());
+                        fos.getFD().sync();
+                    }
+                    if (!temp.renameTo(out)) throw new IOException("无法恢复附件：" + out.getName());
+                } finally {
+                    if (temp.exists()) temp.delete();
+                }
             }
         }
         int scheduled = 0;
         if (!plan.newTasks.isEmpty()) {
             SharedPreferences.Editor ed = Alarms.db(c).edit();
             for (JSONObject r : plan.newTasks) ed.putString(r.optString("id"), r.toString());
-            ed.commit();
+            requireSaved(ed.commit(), "任务");
             for (JSONObject r : plan.newTasks) {
                 if (!r.optBoolean("done") && r.optJSONArray("leads") != null && r.optJSONArray("leads").length() > 0) {
                     try { Alarms.plan(c, r, false); scheduled++; } catch (Exception ignored) {}
                 }
             }
         }
-        for (JSONObject ex : plan.newExps) saveExperience(c, ex);
-        for (JSONObject s : plan.newSessions) saveSession(c, s);
-        for (JSONObject s : plan.newSets) saveSet(c, s);
-        for (JSONObject cd : plan.newCountdowns) saveCountdown(c, cd);
+        for (JSONObject ex : plan.newExps) requireSaved(saveExperience(c, ex), "经历");
+        for (JSONObject s : plan.newSessions) requireSaved(saveSession(c, s), "专注记录");
+        for (JSONObject s : plan.newSets) requireSaved(saveSet(c, s), "待办集");
+        for (JSONObject cd : plan.newCountdowns) requireSaved(saveCountdown(c, cd), "倒计时");
         if (!plan.newPool.isEmpty()) {
             ArrayList<JSONObject> merged = new ArrayList<>(plan.newPool);
             merged.addAll(loadPool(c));
-            savePool(c, merged);
+            requireSaved(savePool(c, merged), "待领池");
         }
         return scheduled;
     }

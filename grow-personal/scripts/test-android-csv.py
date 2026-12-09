@@ -42,12 +42,12 @@ def wait_rows(check):
     raise AssertionError("Saved tasks did not reach expected state")
 
 
-def choose(name):
+def choose(name, menu="导入任务表格（CSV）"):
     # The preceding delivery check can leave a heads-up notification over the top toolbar.
     # Use the regular profile entry, which remains reachable through the bottom navigation.
     ui.press(text="我的")
     ui.press(text="数据导入")
-    ui.press(text="导入任务表格（CSV）")
+    ui.press(text=menu)
     tree = ui.screen()
     if ui.find(tree, text=name) is None:
         folders = next((n for n in tree.iter("node")
@@ -72,6 +72,35 @@ def choose(name):
 
 def preview_text():
     return "\n".join(n.get("text", "") for n in ui.screen().iter("node"))
+
+
+def check_backup_restore(folder, suffix):
+    name = f"restore-{suffix}.json"
+    photo = f"photo-{suffix}.jpg"
+    task_id = f"restore-{suffix}"
+    fixture = {"tasks": [{"id": task_id, "title": "恢复校验", "endMs": 1735689600000,
+                          "leads": [], "hasDeadline": False}],
+               "experiences": [{"id": task_id, "body": "附件恢复校验", "photos": [photo]}],
+               "photoData": {photo: "YWJj"}}
+    (folder / name).write_text(json.dumps(fixture), encoding="utf-8")
+    ui.command("push", folder / name, "/sdcard/Download/" + name)
+    ui.device("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+              "-d", "file:///sdcard/Download/" + name)
+    path = "files/attachments/" + photo
+    ui.command("shell", "run-as", ui.PACKAGE, "mkdir", "-p", path)
+    menu = "导入完整备份（JSON）"
+    choose(name, menu)
+    ui.press(text="确认导入")
+    ui.locate(text="关闭")
+    assert "恢复中断" in preview_text() and task_id not in rows()
+    ui.press(text="关闭")
+    ui.command("shell", "run-as", ui.PACKAGE, "rmdir", path)
+    choose(name, menu)
+    ui.press(text="确认导入")
+    restored = wait_rows(lambda current: task_id in current)
+    assert restored[task_id]["end"] == 1735689600000 and not restored[task_id]["leads"]
+    assert ui.command("exec-out", "run-as", ui.PACKAGE, "cat", path).strip() == "abc"
+    print("BACKUP_RESTORE attachment_failure=reported retry=ok", flush=True)
 
 
 def run(apk):
@@ -143,6 +172,9 @@ def run(apk):
     ui.press(text="关闭")
     assert rows() == saved
     delivery = ui.closed_app_delivery(target)
+    ui.device("am", "start", "-W", "-n", ui.PACKAGE + "/.Main")
+    with tempfile.TemporaryDirectory() as tmp:
+        check_backup_restore(Path(tmp), suffix)
     result = {"added": len(by_schedule), "distinct_same_title_deadlines": 2, "duplicate_rows_first_preview": 1, "repeat_added": 0,
               "cancel_unchanged": True, "invalid_files_unchanged": 2, "delivery": delivery}
     (ui.ARTIFACTS / "csv-import.json").write_text(json.dumps(result) + "\n", encoding="utf-8")

@@ -50,7 +50,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release download android-latest -p grow-android.apk -O legacy.apk
+          gh release download v1.1 -p grow-android.apk -O legacy.apk
           echo '280f7478a4c323e22be89a49a336c2724411c7541bde08ec8ef7ce62dc66fad3  legacy.apk' | sha256sum -c -
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify legacy.apk
       - name: Allow emulator acceleration
@@ -203,3 +203,7 @@ jobs:
           cmp Grow-Windows.zip verified/Grow-Windows.zip
           cmp dist-android/grow-android.apk verified/grow-android.apk
           cmp dist-android/version.json verified/version.json
+      - name: Keep the legacy app update channel in sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/sync-android-channel.sh

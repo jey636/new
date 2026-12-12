@@ -1,0 +1,22 @@
+name: Sync legacy Android update channel
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/scripts/sync-android-channel.sh', '.github/workflows/android-channel.yml']
+permissions:
+  contents: write
+concurrency:
+  group: grow-client-release
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Archive v1.1 and verify both legacy URLs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/sync-android-channel.sh

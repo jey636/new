@@ -286,6 +286,7 @@ function CommitBackupImport($plan){
  }
  $plannedCount=0;$now=Get-Date
  if($plan.newTasks.Count -gt 0){
+  WriteRecords (@(Records)+@($plan.newTasks))
   foreach($r in $plan.newTasks){
    if(!$r.done){
     $endLocal=[datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime()
@@ -296,7 +297,6 @@ function CommitBackupImport($plan){
     }
    }
   }
-  WriteRecords (@(Records)+@($plan.newTasks))
  }
  if($plan.newExps.Count -gt 0){WriteExperiences (@($plan.newExps)+@(LoadExperiences))}
  if($plan.newPool.Count -gt 0){WritePool (@($plan.newPool)+@(LoadPool))}

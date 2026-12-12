@@ -103,6 +103,38 @@ def check_backup_restore(folder, suffix):
     print("BACKUP_RESTORE attachment_failure=reported retry=ok", flush=True)
 
 
+def export_android_backup():
+    ui.press(text="我的")
+    ui.press(text="数据导入")
+    ui.press(text="导出完整备份（JSON）")
+    editor = ui.locate(**{"class": "android.widget.EditText"})
+    name = editor.get("text")
+    assert name.startswith("grow-personal-backup-") and name.endswith(".json"), name
+    ui.dismiss_keyboard()
+    tree = ui.screen()
+    save = next((node for node in tree.iter("node")
+                 if node.get("text", "").lower() in ("save", "保存")
+                 and node.get("enabled") == "true"), None)
+    assert save is not None, "Missing Android save action"
+    ui.press(text=save.get("text"))
+    ui.locate(text="我的")
+    raw = ui.command("exec-out", "cat", "/sdcard/Download/" + name)
+    backup = json.loads(raw)
+    assert backup["schema"] == "grow-personal-backup-v1"
+    tasks = {task["id"]: task for task in backup["tasks"]}
+    local = rows()
+    assert set(tasks) == set(local)
+    for key, task in local.items():
+        exported = tasks[key]
+        assert exported["endMs"] == task["end"]
+        assert exported["title"] == task["title"]
+        assert exported["leads"] == task["leads"]
+        assert exported["reminderCount"] == len(task["leads"])
+    assert "YWJj" in backup["photoData"].values()
+    (ui.ARTIFACTS / "android-backup.json").write_bytes(raw)
+    print(f"ANDROID_BACKUP exported={len(tasks)}", flush=True)
+
+
 def run(apk):
     assert ui.device("getprop", "ro.kernel.qemu") == "1" and ui.device("getprop", "ro.build.version.sdk") == "34"
     if not ui.device("pm", "path", ui.PACKAGE).startswith("package:"):
@@ -175,6 +207,7 @@ def run(apk):
     ui.device("am", "start", "-W", "-n", ui.PACKAGE + "/.Main")
     with tempfile.TemporaryDirectory() as tmp:
         check_backup_restore(Path(tmp), suffix)
+    export_android_backup()
     result = {"added": len(by_schedule), "distinct_same_title_deadlines": 2, "duplicate_rows_first_preview": 1, "repeat_added": 0,
               "cancel_unchanged": True, "invalid_files_unchanged": 2, "delivery": delivery}
     (ui.ARTIFACTS / "csv-import.json").write_text(json.dumps(result) + "\n", encoding="utf-8")

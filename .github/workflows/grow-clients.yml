@@ -122,3 +122,19 @@ jobs:
         with:
           name: Grow-Windows
           path: grow-personal/windows/Grow.cmd
+  backup-roundtrip:
+    needs: android
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Android-form-preview
+          path: form-evidence
+      - name: Restore Android's exported backup on Windows and check re-export
+        shell: powershell
+        run: |
+          $env:GROW_ANDROID_BACKUP = (Resolve-Path 'form-evidence/android-backup.json' -ErrorAction Stop).Path
+          powershell -NoProfile -ExecutionPolicy Bypass -File grow-personal/scripts/test-windows-unit.ps1

@@ -82,7 +82,7 @@ public class Main extends Activity {
     LinearLayout dockWrap;
     View scrim;
     String shellStyle = "", quickNote = "";
-    AlertDialog activeDialog = null;
+    Dialog activeDialog = null;
 
     static String time(long ms) { return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date(ms)); }
     static String shortTime(long ms) { return new SimpleDateFormat("MM-dd HH:mm", Locale.US).format(new Date(ms)); }
@@ -94,7 +94,7 @@ public class Main extends Activity {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }
 
-    void trackDialog(AlertDialog d) {
+    void trackDialog(Dialog d) {
         if (activeDialog != null && activeDialog.isShowing()) {
             try { activeDialog.dismiss(); } catch (Throwable ignored) {}
         }
@@ -404,6 +404,7 @@ public class Main extends Activity {
     }
 
     @Override protected void onPause() {
+        if (flushDraft != null) flushDraft.run();
         stopSoundPreview();
         super.onPause();
     }
@@ -614,13 +615,19 @@ public class Main extends Activity {
 
     void toggleTaskDone(JSONObject t) {
         try {
-            boolean nextDone = !t.optBoolean("done");
-            JSONObject copy = new JSONObject(t.toString()).put("done", nextDone);
+            String raw = Alarms.db(this).getString(t.getString("id"), null);
+            if (raw == null) { justCompleted = null; home(); return; }
+            JSONObject copy = new JSONObject(raw);
+            if (copy.optBoolean("done") != t.optBoolean("done")) { justCompleted = null; home(); return; }
+            boolean nextDone = !copy.optBoolean("done");
+            copy.put("done", nextDone).put("completedAt", nextDone ? System.currentTimeMillis() : 0L);
             if (!Alarms.db(this).edit().putString(t.getString("id"), copy.toString()).commit()) throw new Exception("保存失败");
             if (nextDone) {
-                Alarms.plan(this, t, true);
+                Alarms.plan(this, copy, true);
+                Alarms.cancelTaskNotifications(this, copy.optString("id"), copy);
                 justCompleted = copy;
-                note("已落袋，未触发的系统提醒已清理");
+                page.performHapticFeedback(Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.LONG_PRESS);
+                activeScroll.scrollTo(0, 0);
             } else {
                 if (copy.optJSONArray("leads") != null && copy.optJSONArray("leads").length() > 0) {
                     Alarms.plan(this, copy, false);
@@ -685,6 +692,7 @@ public class Main extends Activity {
             try {
                 Alarms.plan(this, t, true);
                 Alarms.db(this).edit().remove(t.getString("id")).commit();
+                Alarms.cancelTaskNotifications(this, t.optString("id"), t);
                 GrowWidget.refreshAll(this);
                 d.dismiss();
                 home();
@@ -723,6 +731,8 @@ public class Main extends Activity {
             if (leads.length() > 0) Alarms.plan(this, row, false);
             Alarms.db(this).edit().putString(id, row.toString()).commit();
             GrowWidget.refreshAll(this);
+            filterSetId = "";
+            todoFilter = 0;
             tab = 0;
             note("已领入待办并生成风景卡片");
             home();
@@ -1059,6 +1069,8 @@ public class Main extends Activity {
                     throw failure;
                 }
                 GrowWidget.refreshAll(this);
+                if (!filterSetId.isEmpty() && !filterSetId.equals(selSetId[0])) filterSetId = "";
+                if (old == null) todoFilter = 0;
                 dialog.dismiss();
                 home();
             } catch (Exception err) { note(err.getMessage()); }
@@ -1081,7 +1093,7 @@ public class Main extends Activity {
                 .put("mood", "笃定")
                 .put("title", "完成了「" + t.optString("title") + "」")
                 .put("body", "")
-                .put("fromTask", t.optString("title"));
+                .put("fromTask", t.optString("title")).put("taskId", t.optString("id"));
             showExpDialog(draft);
         } catch (Exception ignored) { showExpDialog(null); }
     }
@@ -1111,7 +1123,7 @@ public class Main extends Activity {
         Button close = styledButton(box, "关闭预览", RECESSED, SUB, 0, 14, 14, 10, v -> d.dismiss());
         close.setLayoutParams(vParams(0, 0));
         d.setOnDismissListener(dlg -> bmp.recycle());
-        trackDialog(d);
+        if (flushDraft == null) trackDialog(d);
         d.show();
     }
 
@@ -1148,18 +1160,66 @@ public class Main extends Activity {
         }
     }
 
-    void showExpDialog(JSONObject old) {
+    Runnable flushDraft;
+
+    static String headingFor(String body) {
+        int end = body.indexOf('\n');
+        String line = (end < 0 ? body : body.substring(0, end)).trim();
+        return line.codePointCount(0, line.length()) > 24 ? line.substring(0, line.offsetByCodePoints(0, 24)) + "…" : line;
+    }
+
+    void showExpDialog(JSONObject original) {
         if (isFinishing() || isDestroyed()) return;
-        boolean isRealEdit = old != null && !old.optString("id").isEmpty();
+        String entryId = original == null ? "" : original.optString("id");
+        boolean isRealEdit = !entryId.isEmpty();
+        String key = isRealEdit ? "entry:" + entryId : original == null ? "new" : "task:" + original.optString("taskId", original.optString("fromTask"));
+        SharedPreferences drafts = Store.drafts(this);
+        JSONObject restored = null;
+        try {
+            if (drafts.contains(key)) restored = new JSONObject(drafts.getString(key, ""));
+        } catch (JSONException ignored) {}
+        final JSONObject old = restored == null ? original : restored;
+        Dialog dialog = new Dialog(this, th.dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
+        LinearLayout editor = new LinearLayout(this);
+        editor.setOrientation(LinearLayout.VERTICAL);
+        editor.setPadding(dp(18), dp(10), dp(18), dp(12));
+        editor.setBackgroundColor(ELEVATED);
+        dialog.setContentView(editor);
+        Window window = dialog.getWindow();
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        window.setBackgroundDrawable(new ColorDrawable(ELEVATED));
+        if (Build.VERSION.SDK_INT >= 35) {
+            editor.setOnApplyWindowInsetsListener((view, insets) -> {
+                Insets bar = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime() | WindowInsets.Type.displayCutout());
+                view.setPadding(dp(18) + bar.left, dp(8) + bar.top, dp(18) + bar.right, dp(10) + bar.bottom);
+                return insets;
+            });
+        }
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        editor.addView(header);
+        styledButton(header, "‹ 返回", RECESSED, SUB, 0, 14, 12, 11, v -> dialog.dismiss());
+        TextView status = text(header, restored != null ? "已恢复草稿" : isRealEdit ? "编辑手记" : "写手记", 13, SUB, true);
+        status.setGravity(Gravity.CENTER);
+        status.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        Button saveBtn = styledButton(header, "保存手记", ACCENT, ON_ACCENT, 0, 14, 14, 11, null);
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        TextView count = text(toolbar, "", 12, MUTED, false);
+        count.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         ScrollView sv = new ScrollView(this);
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(20), dp(8), dp(20), dp(18));
         sv.addView(form);
-
-        text(form, isRealEdit ? "阅读 / 编辑手记" : "写一条经历手记", 17.5f, INK, true).setPadding(0, 0, 0, dp(10));
-
-        final String[] selTopic = {old != null ? old.optString("topic", "觉察") : "觉察"};
+        boolean[] closed = {false}, dirty = {false};
+        Runnable changed = () -> {
+            if (closed[0] || flushDraft == null) return;
+            dirty[0] = true;
+            status.setText("编辑中");
+            editor.removeCallbacks(flushDraft);
+            editor.postDelayed(flushDraft, 450);
+        };
+        final String[] selTopic = {old != null ? old.optString("topic", "觉察") : ("全部".equals(journalTopic) ? "觉察" : journalTopic)};
         final String[] selMood = {old != null ? old.optString("mood", "平和") : "平和"};
 
         text(form, "日期与时间段", 13, SUB, true);
@@ -1169,7 +1229,7 @@ public class Main extends Activity {
 
         EditText etDate = new EditText(this);
         etDate.setSingleLine(true); etDate.setTextColor(INK);
-        etDate.setText(old != null ? old.optString("date", Store.todayDate()) : Store.todayDate());
+        etDate.setText(old != null ? old.optString("date", Store.todayDate()) : (calSelectedDate.isEmpty() ? Store.todayDate() : calSelectedDate));
         etDate.setBackground(round(RECESSED, HAIRLINE, 10));
         etDate.setPadding(dp(10), dp(9), dp(10), dp(9));
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -1200,7 +1260,7 @@ public class Main extends Activity {
         };
         for (int i = 0; i < TOPICS.length; i++) {
             final int idx = i;
-            tBtns[i] = styledButton(tRow, "#" + TOPICS[i], RECESSED, SUB, 0, 9, 10, 5, v -> { selTopic[0] = TOPICS[idx]; syncT.run(); });
+            tBtns[i] = styledButton(tRow, "#" + TOPICS[i], RECESSED, SUB, 0, 9, 10, 5, v -> { selTopic[0] = TOPICS[idx]; syncT.run(); changed.run(); });
             tBtns[i].setTextSize(12);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMargins(0, 0, dp(6), 0);
@@ -1221,7 +1281,7 @@ public class Main extends Activity {
         };
         for (int i = 0; i < MOODS.length; i++) {
             final int idx = i;
-            mBtns[i] = styledButton(moodRow, MOODS[i], RECESSED, SUB, 0, 9, 12, 5, v -> { selMood[0] = MOODS[idx]; syncM.run(); });
+            mBtns[i] = styledButton(moodRow, MOODS[i], RECESSED, SUB, 0, 9, 12, 5, v -> { selMood[0] = MOODS[idx]; syncM.run(); changed.run(); });
             mBtns[i].setTextSize(11.5f);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMargins(0, 0, dp(6), 0);
@@ -1229,24 +1289,46 @@ public class Main extends Activity {
         }
         syncM.run();
 
-        text(form, "标题（可选）", 13, SUB, true);
+
         EditText etTitle = new EditText(this);
         etTitle.setSingleLine(true); etTitle.setTextColor(INK); etTitle.setHintTextColor(MUTED);
-        etTitle.setHint("留空将自动取正文首句");
+        etTitle.setHint("标题（可选）");
+        etTitle.setTextSize(21 * fontScale);
+        etTitle.setTypeface(Typeface.DEFAULT_BOLD);
         etTitle.setText(old != null ? old.optString("title") : "");
-        etTitle.setBackground(round(RECESSED, HAIRLINE, 10));
+        etTitle.setBackground(null);
         etTitle.setPadding(dp(12), dp(10), dp(12), dp(10));
-        form.addView(etTitle, vParams(6, 10));
+        editor.addView(etTitle, vParams(4, 2));
 
-        text(form, "内容与心得", 13, SUB, true);
+
         EditText etBody = new EditText(this);
-        etBody.setMinLines(4); etBody.setTextColor(INK); etBody.setHintTextColor(MUTED);
+        etBody.setContentDescription("手记正文"); etBody.setTextColor(INK); etBody.setHintTextColor(MUTED);
         etBody.setGravity(Gravity.TOP | Gravity.START);
         etBody.setHint("记录这一段专注与内心的微小变化…");
         etBody.setText(old != null ? old.optString("body") : "");
-        etBody.setBackground(round(RECESSED, HAIRLINE, 10));
+        etBody.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        etBody.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        etBody.setTextSize(17 * fontScale);
+        etBody.setVerticalScrollBarEnabled(true);
+        etBody.setLineSpacing(dp(4), 1.19f);
+        etBody.setBackground(null);
+        if (restored != null) etBody.setSelection(Math.min(etBody.length(), Math.max(0, restored.optInt("cursor", etBody.length()))));
         etBody.setPadding(dp(12), dp(10), dp(12), dp(10));
-        form.addView(etBody, vParams(6, 10));
+        editor.addView(etBody, new LinearLayout.LayoutParams(-1, 0, 1f));
+        editor.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        sv.setVisibility(View.GONE);
+        editor.addView(toolbar, vParams(6, 0));
+        Button options = styledButton(toolbar, "日期 · 主题 · 照片", ACCENT_SOFT, ACCENT, 0, 12, 10, 10, null);
+        options.setOnClickListener(v -> {
+            boolean show = sv.getVisibility() != View.VISIBLE;
+            sv.setVisibility(show ? View.VISIBLE : View.GONE);
+            etBody.setVisibility(show ? View.GONE : View.VISIBLE);
+            options.setText(show ? "返回正文" : "日期 · 主题 · 照片");
+            if (show) {
+                android.view.inputmethod.InputMethodManager imm = getSystemService(android.view.inputmethod.InputMethodManager.class);
+                if (imm != null) imm.hideSoftInputFromWindow(editor.getWindowToken(), 0);
+            } else etBody.requestFocus();
+        });
 
         LinearLayout phHead = new LinearLayout(this);
         phHead.setOrientation(LinearLayout.HORIZONTAL);
@@ -1271,65 +1353,92 @@ public class Main extends Activity {
         }
         dlgPhotoRefresh = () -> {
             phBox.removeAllViews();
+            changed.run();
             addPhotoThumbStrip(phBox, dlgPhotos, true, () -> { if (dlgPhotoRefresh != null) dlgPhotoRefresh.run(); });
         };
         dlgPhotoRefresh.run();
 
-        LinearLayout acts = new LinearLayout(this);
-        acts.setOrientation(LinearLayout.HORIZONTAL);
-        form.addView(acts, vParams(6, 2));
-
-        final AlertDialog dialog = CraftViews.createGlassSheet(this, th, liquidGlass, sv, true, true);
-        dialog.setOnDismissListener(d -> { dlgPhotos = null; dlgPhotoRefresh = null; });
-
+        Runnable updateCount = () -> {
+            Editable content = etBody.getText();
+            count.setText(Character.codePointCount(content, 0, content.length()) + " 字" + (dlgPhotos == null || dlgPhotos.isEmpty() ? "" : " · " + dlgPhotos.size() + " 图"));
+        };
+        Runnable persistDraft = () -> {
+            if (closed[0] || !dirty[0]) return;
+            try {
+                JSONObject draft = new JSONObject().put("title", etTitle.getText().toString())
+                    .put("body", etBody.getText().toString()).put("cursor", etBody.getSelectionStart())
+                    .put("date", etDate.getText().toString()).put("range", etRange.getText().toString())
+                    .put("topic", selTopic[0]).put("mood", selMood[0]).put("photos", new JSONArray(dlgPhotos));
+                drafts.edit().putString(key, draft.toString()).apply();
+                dirty[0] = false;
+                status.setText("本地草稿");
+                updateCount.run();
+            } catch (Exception e) { status.setText("暂存失败"); }
+        };
+        flushDraft = persistDraft;
+        TextWatcher watcher = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int n, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int n) {}
+            @Override public void afterTextChanged(Editable s) { updateCount.run(); changed.run(); }
+        };
+        for (EditText field : new EditText[]{etBody, etTitle, etDate, etRange}) field.addTextChangedListener(watcher);
+        updateCount.run();
+        dialog.setOnDismissListener(d -> {
+            editor.removeCallbacks(persistDraft);
+            persistDraft.run();
+            if (flushDraft == persistDraft) {
+                flushDraft = null;
+                dlgPhotos = null;
+                dlgPhotoRefresh = null;
+                if (!isFinishing() && !isDestroyed()) home();
+            }
+        });
+        Runnable clearDraft = () -> {
+            closed[0] = true;
+            editor.removeCallbacks(persistDraft);
+            drafts.edit().remove(key).apply();
+            dialog.dismiss();
+            Store.cleanupUnusedPhotos(this);
+        };
+        styledButton(form, "放弃本次草稿", RECESSED, SUB, 0, 12, 10, 10, v ->
+            new AlertDialog.Builder(this).setMessage("放弃本次未保存的修改？").setNegativeButton("继续写", null)
+                .setPositiveButton("放弃草稿", (d, which) -> clearDraft.run()).show()).setLayoutParams(vParams(8, 8));
         if (isRealEdit) {
-            Button delBtn = styledButton(acts, "删除", URGENT_BG, URGENT, 0, 14, 12, 10, v -> {
-                Store.deleteExperience(this, old.optString("id"));
-                Store.cleanupUnusedPhotos(this);
-                dialog.dismiss();
-                note("已删除经历手记");
-                home();
-            });
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            dlp.setMargins(0, 0, dp(8), 0);
-            delBtn.setLayoutParams(dlp);
+            styledButton(form, "删除手记", URGENT_BG, URGENT, 0, 12, 10, 10, v ->
+                new AlertDialog.Builder(this).setMessage("删除这篇手记和它的草稿？").setNegativeButton("取消", null)
+                    .setPositiveButton("确认删除", (d, which) -> {
+                        if (!Store.deleteExperience(this, entryId)) { note("删除失败"); return; }
+                        clearDraft.run();
+                        note("已删除手记");
+                    }).show()).setLayoutParams(vParams(0, 8));
         }
-
-        Button cancelBtn = styledButton(acts, "取消", RECESSED, SUB, 0, 14, 14, 10, v -> dialog.dismiss());
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        cLp.setMargins(0, 0, dp(8), 0);
-        cancelBtn.setLayoutParams(cLp);
-
-        Button saveBtn = styledButton(acts, "保存手记", ACCENT, ON_ACCENT, 0, 14, 14, 10, v -> {
+        saveBtn.setOnClickListener(v -> {
             String bd = etBody.getText().toString().trim();
             if (bd.isEmpty() && (dlgPhotos == null || dlgPhotos.isEmpty())) { note("请先写下一句内容或附一张照片"); return; }
             if (bd.isEmpty()) bd = "留下一帧此刻画面";
             String tt = etTitle.getText().toString().trim();
-            if (tt.isEmpty()) tt = bd.length() > 24 ? bd.substring(0, 24) + "…" : bd;
+            if (tt.isEmpty()) tt = headingFor(bd);
             try {
                 JSONArray phOut = new JSONArray();
                 if (dlgPhotos != null) for (String p : dlgPhotos) phOut.put(p);
                 JSONObject exp = new JSONObject()
-                    .put("id", isRealEdit ? old.optString("id") : UUID.randomUUID().toString())
-                    .put("createdAt", isRealEdit ? old.optLong("createdAt", System.currentTimeMillis()) : System.currentTimeMillis())
+                    .put("id", isRealEdit ? entryId : UUID.randomUUID().toString())
+                    .put("createdAt", isRealEdit ? original.optLong("createdAt", System.currentTimeMillis()) : System.currentTimeMillis())
                     .put("date", etDate.getText().toString().trim().isEmpty() ? Store.todayDate() : etDate.getText().toString().trim())
                     .put("range", etRange.getText().toString().trim().isEmpty() ? Store.formatRange(30) : etRange.getText().toString().trim())
                     .put("topic", selTopic[0]).put("mood", selMood[0])
                     .put("title", tt).put("body", bd)
-                    .put("fromTask", old != null ? old.optString("fromTask", "") : "")
+                    .put("fromTask", original != null ? original.optString("fromTask", "") : "")
                     .put("photos", phOut);
-                Store.saveExperience(this, exp);
-                Store.cleanupUnusedPhotos(this);
-                dialog.dismiss();
-                note("已保存经历手记");
-                home();
-            } catch (JSONException e) { note("保存失败"); }
+                if (!Store.saveExperience(this, exp)) { note("未能保存，请检查存储空间。正文仍在编辑器中。"); return; }
+                clearDraft.run();
+                note("已保存手记");
+            } catch (Exception e) { note("未能保存，请重试"); }
         });
-        saveBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
-        CraftViews.attachPressScale(saveBtn);
-
         trackDialog(dialog);
         dialog.show();
+        window.setLayout(-1, -1);
+        etBody.requestFocus();
     }
 
     // ---- Backup & Permissions ----
@@ -1567,6 +1676,7 @@ public class Main extends Activity {
         if (!showingCrashReport) {
             if (filterSetId != null && !filterSetId.isEmpty()) {
                 filterSetId = "";
+                tab = 1;
                 home();
                 return;
             }

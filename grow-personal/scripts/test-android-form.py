@@ -88,6 +88,7 @@ def closed_app_delivery(task):
         raise AssertionError("Application still running before delivery check")
     deadline = task["end"] // 1000
     due_times = {lead: deadline - lead * 60 for lead in task["leads"]}
+    due_times[0] = deadline
     assert int(device("date", "+%s")) < min(due_times.values()), "Alarm elapsed before app closed"
     seen = {}
     while len(seen) < len(due_times):

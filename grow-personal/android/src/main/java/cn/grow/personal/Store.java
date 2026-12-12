@@ -13,6 +13,7 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public class Store {
+    static SharedPreferences drafts(Context c) { return c.getSharedPreferences("journal_drafts", 0); }
     static SharedPreferences expDb(Context c) { return c.getSharedPreferences("experiences", 0); }
     static SharedPreferences poolDb(Context c) { return c.getSharedPreferences("pool", 0); }
     static SharedPreferences settingsDb(Context c) { return c.getSharedPreferences("settings", 0); }
@@ -228,7 +229,9 @@ public class Store {
     static void cleanupUnusedPhotos(Context c) {
         try {
             HashSet<String> used = new HashSet<>();
-            for (JSONObject ex : loadExperiences(c)) {
+            ArrayList<JSONObject> entries = loadExperiences(c);
+            for (Object raw : drafts(c).getAll().values()) entries.add(new JSONObject(raw.toString()));
+            for (JSONObject ex : entries) {
                 JSONArray ph = ex.optJSONArray("photos");
                 if (ph != null) {
                     for (int i = 0; i < ph.length(); i++) {
@@ -295,7 +298,7 @@ public class Store {
     static JSONObject recordFocusSession(Context c, String taskId, String taskTitle, String topic,
                                          long startMs, long endMs, int durationSec, String reflection) {
         try {
-            int safeSec = Math.max(10, durationSec);
+            int safeSec = Math.max(1, durationSec);
             Calendar cal = Calendar.getInstance();
             cal.setTimeInMillis(endMs);
             String id = "fs_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
@@ -419,6 +422,9 @@ public class Store {
         int todayMins;
         int totalFocusDays;
         int streakDays;
+        int rangeMins, previousMins, rangeDays, rangeLength;
+        String rangeStart;
+        final ArrayList<JSONObject> rangeSessions = new ArrayList<>();
         final int[] hourlyMins = new int[24];
         final int[] last12DayMins = new int[12];
         final String[] last12DayLabels = new String[12];
@@ -429,8 +435,13 @@ public class Store {
         // distRangeMode: 0=day, 1=week, 2=month
         GlobalStats g = new GlobalStats();
         String today = todayDate();
-        long now = System.currentTimeMillis();
-        long rangeCutoff = distRangeMode == 0 ? 0L : (distRangeMode == 1 ? now - 7L * 86400000L : now - 30L * 86400000L);
+        g.rangeLength = distRangeMode == 0 ? 1 : distRangeMode == 1 ? 7 : 30;
+        Calendar boundary = Calendar.getInstance();
+        boundary.add(Calendar.DAY_OF_MONTH, 1 - g.rangeLength);
+        g.rangeStart = dateOf(boundary.getTimeInMillis());
+        boundary.add(Calendar.DAY_OF_MONTH, -g.rangeLength);
+        String previousStart = dateOf(boundary.getTimeInMillis());
+        HashSet<String> rangeDates = new HashSet<>();
 
         HashMap<String, Integer> dayMap = new HashMap<>();
         String[] d12 = new String[12];
@@ -446,7 +457,7 @@ public class Store {
         for (JSONObject s : loadSessions(c)) {
             int mins = Math.max(1, Math.round(s.optInt("durationSec", 60) / 60f));
             String dt = s.optString("date");
-            long endMs = s.optLong("endMs", 0L);
+            if (dt.isEmpty() && s.optLong("endMs") > 0) dt = dateOf(s.optLong("endMs"));
             g.totalCount++;
             g.totalMins += mins;
             if (!dt.isEmpty()) {
@@ -457,15 +468,18 @@ public class Store {
                 g.todayCount++;
                 g.todayMins += mins;
             }
-            int hr = s.optInt("hour", -1);
-            if (hr >= 0 && hr < 24) g.hourlyMins[hr] += mins;
-
-            boolean inDist = (distRangeMode == 0 && today.equals(dt)) || (distRangeMode > 0 && endMs >= rangeCutoff);
-            if (inDist) {
+            if (dt.compareTo(previousStart) >= 0 && dt.compareTo(g.rangeStart) < 0) g.previousMins += mins;
+            if (dt.compareTo(g.rangeStart) >= 0 && dt.compareTo(today) <= 0) {
+                rangeDates.add(dt);
+                g.rangeSessions.add(s);
+                g.rangeMins += mins;
+                int hr = s.optInt("hour", -1);
+                if (hr >= 0 && hr < 24) g.hourlyMins[hr] += mins;
                 String k = s.optString("taskTitle", "专注");
                 g.distByTitle.put(k, (g.distByTitle.containsKey(k) ? g.distByTitle.get(k) : 0) + mins);
             }
         }
+        g.rangeDays = rangeDates.size();
         g.totalFocusDays = allDays.size();
         g.dailyAvgMins = g.totalFocusDays > 0 ? Math.round((float) g.totalMins / g.totalFocusDays) : 0;
         g.streakDays = computeStreak(allDays);
@@ -513,7 +527,15 @@ public class Store {
     }
 
     static boolean deleteSet(Context c, String id) {
-        return setsDb(c).edit().remove(id).commit();
+        if (id.isEmpty()) return false;
+        SharedPreferences.Editor edit = Alarms.db(c).edit();
+        for (Map.Entry<String, ?> entry : Alarms.db(c).getAll().entrySet()) {
+            try {
+                JSONObject task = new JSONObject(entry.getValue().toString());
+                if (id.equals(task.optString("setId"))) edit.putString(entry.getKey(), task.put("setId", "").toString());
+            } catch (JSONException e) { return false; }
+        }
+        return edit.commit() && setsDb(c).edit().remove(id).commit();
     }
 
     // ---- Future Countdowns (未来倒计时) ----
@@ -647,6 +669,7 @@ public class Store {
                     .put("leads", t.optJSONArray("leads") != null ? t.optJSONArray("leads") : new JSONArray())
                     .put("reminderCount", t.optJSONArray("leads") == null ? 0 : t.optJSONArray("leads").length())
                     .put("done", t.optBoolean("done", false))
+                    .put("completedAt", t.optLong("completedAt"))
                     .put("focusMins", t.optInt("focusMins", 25))
                     .put("isHabit", t.optBoolean("isHabit", false))
                     .put("habitGoalMins", t.optInt("habitGoalMins", 0))
@@ -785,6 +808,7 @@ public class Store {
                     .put("note", it.optString("note", ""))
                     .put("end", endMs)
                     .put("done", it.optBoolean("done", false))
+                    .put("completedAt", it.optLong("completedAt"))
                     .put("leads", leadsOut)
                     .put("focusMins", Math.max(1, it.optInt("focusMins", 25)))
                     .put("isHabit", it.optBoolean("isHabit", false))

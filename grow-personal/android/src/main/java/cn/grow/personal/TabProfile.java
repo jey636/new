@@ -65,36 +65,6 @@ public class TabProfile {
         tvMotto.setPadding(0, m.dp(12), 0, 0);
         tvMotto.setOnClickListener(v -> showMottoDialog(m));
 
-        // Dedicated Interactive Cookie & Credential Quick Card (Screenshot 1 top card!)
-        LinearLayout cookieCard = new LinearLayout(m);
-        cookieCard.setOrientation(LinearLayout.HORIZONTAL);
-        cookieCard.setGravity(Gravity.CENTER_VERTICAL);
-        cookieCard.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 22));
-        cookieCard.setPadding(m.dp(16), m.dp(13), m.dp(14), m.dp(13));
-        cookieCard.setOnClickListener(v -> Updater.showCredentialSheet(m));
-        CraftViews.attachPressScale(cookieCard);
-        m.page.addView(cookieCard, m.vParams(0, 12));
-
-        CraftViews.SquircleIconView ckIcon = new CraftViews.SquircleIconView(m, 0xFFF5A623, "key");
-        LinearLayout.LayoutParams ckIcLp = new LinearLayout.LayoutParams(m.dp(38), m.dp(38));
-        ckIcLp.setMargins(0, 0, m.dp(13), 0);
-        cookieCard.addView(ckIcon, ckIcLp);
-
-        LinearLayout ckMid = new LinearLayout(m);
-        ckMid.setOrientation(LinearLayout.VERTICAL);
-        cookieCard.addView(ckMid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        m.text(ckMid, "更新 Cookie 与访问凭证", 15, m.INK, true);
-        m.text(ckMid, Updater.cookieSummary(m), 11.5f, m.MUTED, false).setPadding(0, m.dp(2), 0, 0);
-
-        TextView btnOneTapPaste = m.text(cookieCard, "粘贴更新", 11.5f, m.ACCENT, true);
-        btnOneTapPaste.setBackground(m.round(m.ACCENT_SOFT, 0, 11));
-        btnOneTapPaste.setPadding(m.dp(11), m.dp(6), m.dp(11), m.dp(6));
-        btnOneTapPaste.setOnClickListener(v -> {
-            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            if (Updater.pasteCredentialFromClipboard(m)) m.home();
-        });
-        CraftViews.attachPressScale(btnOneTapPaste);
-
         // 3-Column Quick Strip (未来倒计时 | 专注历史 | 备份恢复)
         LinearLayout quickCard = new LinearLayout(m);
         quickCard.setOrientation(LinearLayout.HORIZONTAL);

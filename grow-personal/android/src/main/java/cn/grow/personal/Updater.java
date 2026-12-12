@@ -18,14 +18,14 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * In-app self-updater powered by GitHub Releases (tag: android-latest).
+ * In-app self-updater powered by GitHub Releases.
  * - Only performs network I/O when the user explicitly triggers an update check/download.
  * - Supports private repositories via a local read-only GitHub Fine-grained Token.
  * - Manually follows redirects and strips Authorization headers when leaving github.com/api.github.com.
  */
 public class Updater {
     static final String DEFAULT_REPO = "jey636/new";
-    static final String RELEASE_TAG = "android-latest";
+    static final String RELEASE_TAG = "latest";
     static final String PREFS = "grow_updater";
 
     static SharedPreferences prefs(Context c) {
@@ -213,7 +213,7 @@ public class Updater {
     static ReleaseInfo fetchLatestRelease(String repo, String token) throws Exception {
         // Fast zero-rate-limit direct fetch for public Releases when no token is required
         if (token == null || token.isEmpty()) {
-            String directMeta = "https://github.com/" + repo + "/releases/download/" + RELEASE_TAG + "/version.json";
+            String directMeta = "https://github.com/" + repo + "/releases/latest/download/version.json";
             HttpURLConnection dc = openSafeHttps(directMeta, "*/*", "");
             try {
                 int dCode = dc.getResponseCode();
@@ -224,9 +224,9 @@ public class Updater {
                     info.versionName = meta.optString("versionName", "最新版");
                     info.notes = meta.optString("notes", "");
                     info.updatedAt = meta.optString("updatedAt", "");
-                    info.apkApiUrl = "https://github.com/" + repo + "/releases/download/" + RELEASE_TAG + "/" + ApkProvider.APK_NAME;
+                    info.apkApiUrl = "https://github.com/" + repo + "/releases/latest/download/" + ApkProvider.APK_NAME;
                     info.apkSize = meta.optLong("apkSize", 0L);
-                    info.htmlUrl = "https://github.com/" + repo + "/releases/tag/" + RELEASE_TAG;
+                    info.htmlUrl = "https://github.com/" + repo + "/releases/latest";
                     return info;
                 }
             } catch (Throwable ignored) {
@@ -235,7 +235,7 @@ public class Updater {
             }
         }
 
-        String apiUrl = "https://api.github.com/repos/" + repo + "/releases/tags/" + RELEASE_TAG;
+        String apiUrl = "https://api.github.com/repos/" + repo + "/releases/latest";
         HttpURLConnection conn = openSafeHttps(apiUrl, "application/vnd.github+json", token);
         try {
             int code = conn.getResponseCode();
@@ -244,13 +244,13 @@ public class Updater {
             if (code == 404) {
                 throw new IOException(token.isEmpty()
                     ? "未找到版本（私有仓库请先填写只读 Token）"
-                    : "未找到 android-latest 发布包，请等待最新 Actions 构建完成");
+                    : "未找到最新发布包，请等待最新 Actions 构建完成");
             }
             if (code < 200 || code >= 300) throw new IOException("GitHub 返回状态码 " + code);
 
             JSONObject rel = new JSONObject(readAllUtf8(conn.getInputStream()));
             ReleaseInfo info = new ReleaseInfo();
-            info.htmlUrl = rel.optString("html_url", "https://github.com/" + repo + "/releases/tag/" + RELEASE_TAG);
+            info.htmlUrl = rel.optString("html_url", "https://github.com/" + repo + "/releases/latest");
             info.notes = rel.optString("body", "");
             info.updatedAt = rel.optString("published_at", "");
             info.versionName = rel.optString("name", "最新版");
@@ -311,7 +311,7 @@ public class Updater {
         }
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setDataAndType(ApkProvider.apkUri(), ApkProvider.MIME_APK);
+            intent.setDataAndType(ApkProvider.apkUri(m), ApkProvider.MIME_APK);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             m.startActivity(intent);
             return true;
@@ -399,7 +399,7 @@ public class Updater {
         });
 
         Button webBtn = m.styledButton(subActs, "浏览器直下 APK", m.RECESSED, m.SUB, 0, 12, 12, 9, v -> {
-            String url = "https://github.com/" + repo + "/releases/download/" + RELEASE_TAG + "/" + ApkProvider.APK_NAME;
+            String url = "https://github.com/" + repo + "/releases/latest/download/" + ApkProvider.APK_NAME;
             try { m.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
             catch (Throwable e) { m.note("无法打开浏览器"); }
         });

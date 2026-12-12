@@ -103,10 +103,7 @@ def check_backup_restore(folder, suffix):
     print("BACKUP_RESTORE attachment_failure=reported retry=ok", flush=True)
 
 
-def export_android_backup():
-    ui.press(text="我的")
-    ui.press(text="数据导入")
-    ui.press(text="导出完整备份（JSON）")
+def save_backup():
     editor = ui.locate(**{"class": "android.widget.EditText"})
     name = editor.get("text")
     assert name.startswith("grow-personal-backup-") and name.endswith(".json"), name
@@ -119,6 +116,14 @@ def export_android_backup():
     ui.press(text=save.get("text"))
     ui.locate(text="我的")
     raw = ui.command("exec-out", "cat", "/sdcard/Download/" + name)
+    return name, raw
+
+
+def export_android_backup():
+    ui.press(text="我的")
+    ui.press(text="数据导入")
+    ui.press(text="导出完整备份（JSON）")
+    name, raw = save_backup()
     backup = json.loads(raw)
     assert backup["schema"] == "grow-personal-backup-v1"
     tasks = {task["id"]: task for task in backup["tasks"]}
@@ -133,6 +138,38 @@ def export_android_backup():
     assert "YWJj" in backup["photoData"].values()
     (ui.ARTIFACTS / "android-backup.json").write_bytes(raw)
     print(f"ANDROID_BACKUP exported={len(tasks)}", flush=True)
+    return name
+
+
+def check_migration(legacy, exported_name):
+    original = "cn.grow.personal"
+    before = rows()
+    # Avoid a duplicate-name dialog when both backups fall within the same minute.
+    ui.device("mv", "/sdcard/Download/" + exported_name, "/sdcard/Download/previous-test.json")
+    assert not ui.device("pm", "path", original).startswith("package:")
+    ui.command("install", "-t", legacy)
+    ui.device("pm", "grant", original, "android.permission.POST_NOTIFICATIONS")
+    ui.device("am", "start", "-W", "-n", original + "/.Main")
+    ui.press(**ui.row("新建待办"))
+    ui.press(**{"class": "android.widget.EditText"})
+    ui.device("input", "text", "LegacyReading")
+    ui.dismiss_keyboard()
+    ui.press(text="创建待办")
+    ui.locate(**ui.row("新建待办"))
+    ui.press(text="我的")
+    ui.press(text="备份 | 恢复")
+    ui.press(text="导出完整备份（JSON，兼容 Windows 端）")
+    name, raw = save_backup()
+    task = next(t for t in json.loads(raw)["tasks"] if t["title"] == "LegacyReading")
+    old_db = ui.command("exec-out", "run-as", original, "cat", "shared_prefs/tasks.xml")
+    ui.device("am", "start", "-W", "-n", ui.PACKAGE + "/cn.grow.personal.Main")
+    choose(name, "导入完整备份（JSON）")
+    ui.press(text="确认导入")
+    after = wait_rows(lambda records: task["id"] in records)
+    assert after[task["id"]]["title"] == "LegacyReading"
+    assert all(after[k] == v for k, v in before.items())
+    assert old_db == ui.command("exec-out", "run-as", original, "cat", "shared_prefs/tasks.xml")
+    print("LEGACY_MIGRATION side_by_side=ok v1.1_export=ok import=ok both_databases_preserved=ok", flush=True)
 
 
 def run(apk):
@@ -141,7 +178,7 @@ def run(apk):
         ui.command("install", "-t", apk)
     ui.device("input", "keyevent", "KEYCODE_WAKEUP")
     ui.device("wm", "dismiss-keyguard")
-    ui.device("am", "start", "-W", "-n", ui.PACKAGE + "/.Main")
+    ui.device("am", "start", "-W", "-n", ui.PACKAGE + "/cn.grow.personal.Main")
     ui.locate(**ui.row("快捷菜单"))
     initial = rows()
     suffix = uuid.uuid4().hex[:6]
@@ -204,10 +241,12 @@ def run(apk):
     ui.press(text="关闭")
     assert rows() == saved
     delivery = ui.closed_app_delivery(target)
-    ui.device("am", "start", "-W", "-n", ui.PACKAGE + "/.Main")
+    ui.device("am", "start", "-W", "-n", ui.PACKAGE + "/cn.grow.personal.Main")
     with tempfile.TemporaryDirectory() as tmp:
         check_backup_restore(Path(tmp), suffix)
-    export_android_backup()
+    exported = export_android_backup()
+    if Path("legacy.apk").is_file():
+        check_migration("legacy.apk", exported)
     result = {"added": len(by_schedule), "distinct_same_title_deadlines": 2, "duplicate_rows_first_preview": 1, "repeat_added": 0,
               "cancel_unchanged": True, "invalid_files_unchanged": 2, "delivery": delivery}
     (ui.ARTIFACTS / "csv-import.json").write_text(json.dumps(result) + "\n", encoding="utf-8")

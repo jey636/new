@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 from xml.etree import ElementTree
 
-PACKAGE = "cn.grow.personal"
+PACKAGE = "cn.grow.personal.focus"
 ARTIFACTS = Path("form-evidence")
 DEVICE_XML = "/data/local/tmp/grow-form.xml"
 
@@ -176,7 +176,7 @@ def test_form(apk):
     device("wm", "density", "340")
     device("input", "keyevent", "KEYCODE_WAKEUP")
     device("wm", "dismiss-keyguard")
-    device("am", "start", "-W", "-n", PACKAGE + "/.Main")
+    device("am", "start", "-W", "-n", PACKAGE + "/cn.grow.personal.Main")
 
     test_music()
     title = "Reading-" + uuid.uuid4().hex[:6]

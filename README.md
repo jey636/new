@@ -1,7 +1,7 @@
 # 向内生长 · Grow Personal
 
 [![Build Grow Clients](https://github.com/jey636/new/actions/workflows/grow-clients.yml/badge.svg)](https://github.com/jey636/new/actions/workflows/grow-clients.yml)
-[![Android Latest Release](https://img.shields.io/badge/Android_APK-android--latest-3A7AFE?logo=android&logoColor=white)](https://github.com/jey636/new/releases/tag/android-latest)
+[![Android Latest Release](https://img.shields.io/badge/Android_APK-latest-3A7AFE?logo=android&logoColor=white)](https://github.com/jey636/new/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Android_8%2B_%7C_Windows_10%2F11_%7C_Web-2D6A4F)](#跨端矩阵与目录结构)
 
 > **本地优先 · 安静向内 · 液态流光与东方纸本美学**  
@@ -13,11 +13,13 @@
 
 | 平台 | 直达下载 / 运行方式 | 说明 |
 | :--- | :--- | :--- |
-| **Android 手机端**（Android 8.0 – 16，`targetSdk 35`） | **[👉 点击此处直接下载最新 `grow-android.apk`](https://github.com/jey636/new/releases/download/android-latest/grow-android.apk)**<br>或访问 [Releases 发布页 (`android-latest`)](https://github.com/jey636/new/releases/tag/android-latest) | 免解压 `.zip`，下载后直接安装；后续可在 App **「我的 → 检查更新」** 内免 Token 一键检测并覆盖升级 |
-| **Windows 桌面端**（Windows 10 / 11） | [下载含音乐的 Windows 压缩包](https://github.com/jey636/new/releases/download/android-latest/Grow-Windows.zip) | 完整解压，双击 `Grow.cmd`。个人数据保存在 `%LOCALAPPDATA%\GrowPersonal`。 |
+| **Android 手机端**（Android 8.0 – 16，`targetSdk 35`） | **[👉 点击此处直接下载最新 `grow-android.apk`](https://github.com/jey636/new/releases/latest/download/grow-android.apk)**<br>或访问 [Releases 发布页](https://github.com/jey636/new/releases/latest) | 直接安装「向内生长·专注」。从 v1.1 迁移请先看下方步骤。 |
+| **Windows 桌面端**（Windows 10 / 11） | [下载含音乐的 Windows 压缩包](https://github.com/jey636/new/releases/latest/download/Grow-Windows.zip) | 完整解压，双击 `Grow.cmd`。个人数据保存在 `%LOCALAPPDATA%\GrowPersonal`。 |
 | **Web 提醒内核** | [`grow-personal/deadline-reminders.js`](grow-personal/deadline-reminders.js) | 多提前量截止时间调度与顺延算法参考实现 |
 
 ---
+
+**旧版安卓迁移**　新版使用独立的安装标识，保留 [v1.1](https://github.com/jey636/new/releases/tag/android-latest) 和原数据。在旧版「我的 → 备份 | 恢复」导出完整备份。在新版「我的 → 数据导入 → 导入完整备份（JSON）」中预览并确认。核对记录和提醒后停用旧版通知，避免双重提醒。
 
 ## 从表格导入安卓任务
 
@@ -49,7 +51,7 @@
 ### 5. 液态毛玻璃美学、交互调色工作台与自更新
 - **全局 26dp 无边框毛玻璃浮层**：全应用摒弃生硬的原生方框弹窗，统一采用半透明磨砂圆角浮层与弹簧按压微交互。
 - **外观主题工作台**：支持 **跟随系统深浅色** 实时联动、4 套基底材质（`流光白昼 / 宣纸松烟 / 暖阳亚麻 / 静夜炭松`）、**7 色全局强调色盘**，以及 **65%～98% 卡片毛玻璃浓度实时滑块**。
-- **Cookie / 凭证快捷更新与应用内自更新**：支持从系统剪贴板一键识别并更新会话 Cookie 或访问 Token；接入 GitHub Releases 滚动渠道，应用内实时显示下载进度并拉起系统安装器完成覆盖更新。
+- **应用内检查更新**　进入「我的 → 检查更新」获取 GitHub 上的最新发布包，公共仓库无需登录。
 
 ---
 
@@ -90,7 +92,7 @@ flowchart LR
 ```text
 .
 ├── .github/workflows/
-│   └── grow-clients.yml                 # CI 门禁校验 + Android APK 编译签名缓存 + 自动发布 Release
+│   └── grow-clients.yml                 # CI 门禁校验 + Android APK 升级检查 + 自动发布 Release
 └── grow-personal/
     ├── android/                         # Android 原生客户端 (minSdk 26, targetSdk 35)
     │   └── src/main/

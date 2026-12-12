@@ -35,11 +35,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Cache debug keystore for upgrade installs
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: grow-android-debug-keystore-v1
       - run: gradle --no-daemon assembleDebug
         working-directory: grow-personal/android
       - uses: actions/upload-artifact@v4
@@ -47,21 +42,14 @@ jobs:
           name: Grow-Android-debug
           path: grow-personal/android/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-      - name: Verify upgrade signature against the installed release
-        shell: bash
+      - name: Check the previous APK for the migration test
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release download android-latest --repo "$GITHUB_REPOSITORY" -p grow-android.apk -D "$RUNNER_TEMP/published"
-          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          certificate() {
-            "$signer" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
-          }
-          published=$(certificate "$RUNNER_TEMP/published/grow-android.apk")
-          built=$(certificate grow-personal/android/build/outputs/apk/debug/*.apk)
-          test -n "$published" && test "$published" = "$built" || { echo 'APK signing certificate changed'; exit 1; }
-          echo "Upgrade signature verified: $built"
+          gh release download android-latest -p grow-android.apk -O legacy.apk
+          echo '280f7478a4c323e22be89a49a336c2724411c7541bde08ec8ef7ce62dc66fad3  legacy.apk' | sha256sum -c -
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify legacy.apk
       - name: Allow emulator acceleration
         run: sudo setfacl -m u:"$(id -un)":rw /dev/kvm
       - name: Verify focus music, task forms, closed-app reminders and imports on Android 14
@@ -169,11 +157,11 @@ jobs:
           unzip -tq Grow-Windows.zip
           version=$(jq -r .versionName dist-android/version.json)
           notes=$(jq -r .notes dist-android/version.json)
-          gh release upload android-latest Grow-Windows.zip dist-android/grow-android.apk --clobber
-          gh release upload android-latest dist-android/version.json --clobber
-          gh release edit android-latest --title "向内生长 v$version · Android / Windows" --notes "$notes Windows 请完整解压，再双击 Grow.cmd。"
+          gh release create "v$version" --target "$GITHUB_SHA" --latest --title "向内生长 v$version · Android / Windows" \
+            --notes "$notes Windows 请完整解压，再双击 Grow.cmd。安卓新版与 v1.1 并存，旧版请先导出完整备份，在新版的「我的 → 数据导入」中导入 JSON，核对后再停用旧版。" \
+            Grow-Windows.zip dist-android/grow-android.apk dist-android/version.json
           mkdir verified
-          gh release download android-latest --dir verified
+          gh release download "v$version" --dir verified
           cmp Grow-Windows.zip verified/Grow-Windows.zip
           cmp dist-android/grow-android.apk verified/grow-android.apk
           cmp dist-android/version.json verified/version.json

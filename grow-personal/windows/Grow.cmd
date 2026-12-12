@@ -102,7 +102,7 @@ function EpochMsToTicks([long]$ms){
  return ([long]$ms * 10000L) + 621355968000000000L
 }
 function CopyBackupTaskFields($src,$dest){
- foreach($key in @('focusMins','isHabit','habitGoalMins','scene','setId','subtasks','createdAt')){
+ foreach($key in @('focusMins','isHabit','habitGoalMins','scene','setId','subtasks','createdAt','completedAt')){
   $property=$src.PSObject.Properties[$key]
   if($null -ne $property){$dest|Add-Member -NotePropertyName $key -NotePropertyValue $property.Value}
  }
@@ -371,10 +371,18 @@ function LoadArraySafe([string]$path){
  try{
   $raw=[IO.File]::ReadAllText($path,[Text.Encoding]::UTF8)
   if(!$raw.Trim()){return @()}
-  return @($raw|ConvertFrom-Json)
+  $items=$raw|ConvertFrom-Json
+  foreach($item in $items){$item}
+  return
  }catch{
   $bak="$path.bak"
-  if(Test-Path -LiteralPath $bak){try{return @([IO.File]::ReadAllText($bak,[Text.Encoding]::UTF8)|ConvertFrom-Json)}catch{}}
+  if(Test-Path -LiteralPath $bak){
+   try{
+    $items=[IO.File]::ReadAllText($bak,[Text.Encoding]::UTF8)|ConvertFrom-Json
+    foreach($item in $items){$item}
+    return
+   }catch{}
+  }
   return @()
  }
 }

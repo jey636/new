@@ -205,6 +205,23 @@ function Plan(`$record) { `$script:scheduled++ }
 try { [void](CommitBackupImport `$pending) } catch { `$blocked = `$true } finally { `$lock.Close() }
 if (!`$blocked -or `$script:scheduled -ne 0 -or @(Records).Count -ne 1) { throw 'Failed import created a reminder or changed tasks' }
 # Use the Android system picker's output from this same build in the cross-client job.
+# PowerShell 5.1 produces a single Object[] for a JSON array. Each stored entry must be enumerated.
+`$journals = @(
+  [pscustomobject]@{id='entry-a';body="line one``nline two";date='2026-12-01';range='10:00-11:00';photos=@()},
+  [pscustomobject]@{id='entry-b';body='another note';date='2026-12-02';range='08:00-09:00';photos=@()}
+)
+WriteExperiences `$journals
+`$loaded = @(LoadExperiences)
+if (`$loaded.Count -ne 2 -or `$loaded[0].body -cne `$journals[0].body -or `$loaded[1].id -ne 'entry-b') { throw 'Journal array lost row boundaries' }
+`$journalFile = Join-Path `$dir 'journals-backup.json'
+ExportBackupToFile `$journalFile | Out-Null
+`$duplicateCheck = InspectBackupFile `$journalFile
+if (`$duplicateCheck.newExps.Count -or `$duplicateCheck.skipExps -ne 2) { throw 'Repeated journal import must skip both rows' }
+WriteExperiences @()
+[IO.File]::WriteAllText(`$expDb, '[bad')
+if (@(LoadExperiences).Count -ne 2) { throw 'Backup journal array lost row boundaries' }
+WriteExperiences @()
+if (@(LoadExperiences).Count -ne 0) { throw 'Expected an empty journal' }
 if (`$env:GROW_ANDROID_BACKUP) {
   WriteRecords @()
   `$source = Get-Content -LiteralPath `$env:GROW_ANDROID_BACKUP -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -235,6 +252,11 @@ if (`$env:GROW_ANDROID_BACKUP) {
   }
   `$photo = @(`$source.photoData.PSObject.Properties | Where-Object { `$_.Value -eq 'YWJj' })
   if (`$photo.Count -ne 1 -or `$export.photoData.PSObject.Properties[`$photo[0].Name].Value -ne 'YWJj') { throw 'Attachment contents changed' }
+  if (`$source.experiences.Count -ne `$export.experiences.Count) { throw 'Journal count changed' }
+  foreach (`$entry in `$source.experiences) {
+    `$savedNote = GetById `$export.experiences `$entry.id
+    if (`$savedNote.body -cne `$entry.body) { throw 'Journal text changed' }
+  }
   `$repeat = InspectBackupFile `$env:GROW_ANDROID_BACKUP
   if (`$repeat.newTasks.Count -ne 0 -or `$repeat.skipTasks -ne `$stored.Count -or `$repeat.newExps.Count -ne 0) { throw 'Repeat import produced duplicates' }
   [void](CommitBackupImport `$repeat)

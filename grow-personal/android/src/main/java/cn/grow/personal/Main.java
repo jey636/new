@@ -78,7 +78,10 @@ public class Main extends Activity {
 
     ScrollView activeScroll = null;
     int lastScrollTab = 0;
-    int lastScrollY = 0;
+    FrameLayout shell;
+    LinearLayout dockWrap;
+    View scrim;
+    String shellStyle = "", quickNote = "";
     AlertDialog activeDialog = null;
 
     static String time(long ms) { return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date(ms)); }
@@ -262,6 +265,7 @@ public class Main extends Activity {
     void showCrashScreen(String heading, final String trace, boolean fromPreviousCrash) {
         try {
             showingCrashReport = true;
+            shell = null;
             ScrollView sv = new ScrollView(this);
             sv.setBackgroundColor(0xFFF3F6FC);
             LinearLayout box = new LinearLayout(this);
@@ -442,33 +446,45 @@ public class Main extends Activity {
     void homeInner() {
         if (tab != 4) stopSoundPreview();
         boolean tabChanged = (lastScrollTab != tab);
-        if (activeScroll != null && !tabChanged) lastScrollY = activeScroll.getScrollY();
-        else lastScrollY = 0;
-        final int restoreY = lastScrollY;
         lastScrollTab = tab;
+        if (shell == null) {
+            shell = new FrameLayout(this);
+            activeScroll = new ScrollView(this);
+            activeScroll.setFillViewport(true);
+            activeScroll.setClipToPadding(false);
+            page = new LinearLayout(this);
+            page.setOrientation(LinearLayout.VERTICAL);
+            page.setPadding(dp(18), dp(12), dp(18), dp(108));
+            activeScroll.addView(page, new FrameLayout.LayoutParams(-1, -2));
+            shell.addView(activeScroll, new FrameLayout.LayoutParams(-1, -1));
+            scrim = new View(this);
+            shell.addView(scrim, new FrameLayout.LayoutParams(-1, dp(82), Gravity.BOTTOM));
+            dockWrap = new LinearLayout(this);
+            shell.addView(dockWrap);
+            shellStyle = "";
+            setContentView(shell);
+        }
+        String style = th.key + ":" + ACCENT + ":" + bgStyle + ":" + liquidGlass + ":" + fontScale
+            + ":" + Store.getGlassOpacityPct(this) + ":" + Store.dockSummaryLabel(this);
+        for (int i = 0; i < 5; i++) style += ":" + Store.getDockIconVariant(this, i);
+        if (tabChanged || !style.equals(shellStyle)) {
+            shellStyle = style;
+            updateChrome(shell, activeScroll);
+        }
+        if (tabChanged) activeScroll.scrollTo(0, 0);
+        page.removeAllViews();
+        if (tab == 0) TabTodo.renderTodoTab(this);
+        else if (tab == 1) TabTodo.renderSetsTab(this);
+        else if (tab == 2) TabAnalytics.renderStatsTab(this);
+        else if (tab == 3) TabAnalytics.renderJournalTab(this);
+        else TabProfile.renderProfileTab(this);
+    }
 
-        FrameLayout root = new FrameLayout(this);
+    private void updateChrome(FrameLayout root, ScrollView scroll) {
         root.setBackground(new CraftViews.AuroraBgDrawable(th, "aurora".equals(bgStyle)));
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setClipToPadding(false);
-        scroll.setFillViewport(true);
-        activeScroll = scroll;
-
-        page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(18), dp(12), dp(18), dp(108));
-        scroll.addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        // Soft 82dp Bottom Gradient Scrim
-        View scrim = new View(this);
         scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             new int[]{CANVAS & 0x00FFFFFF, CraftViews.withAlpha(CANVAS, 225), CANVAS}));
-        root.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(82), Gravity.BOTTOM));
-
-        // Floating Liquid Glass 5-Tab Pill Dock (Screenshot 1 + Video fusion!)
-        LinearLayout dockWrap = new LinearLayout(this);
+        dockWrap.removeAllViews();
         dockWrap.setOrientation(LinearLayout.HORIZONTAL);
         dockWrap.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable dockBg = CraftViews.glassCardBg(this, th, liquidGlass, 31);
@@ -487,7 +503,7 @@ public class Main extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         dockLp.setMargins(dp(16), 0, dp(16), dp(14));
         dockWrap.setMinimumHeight(dp(dockLayout == 2 ? 56 : 62));
-        root.addView(dockWrap, dockLp);
+        dockWrap.setLayoutParams(dockLp);
 
         String[] dockLabels = {"待办", "待办集", "统计", "手记", "我的"};
         for (int i = 0; i < 5; i++) {
@@ -514,6 +530,7 @@ public class Main extends Activity {
             item.setOnClickListener(v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 if (tab != idx) {
+                    if (idx != 0) { filterSetId = ""; justCompleted = null; }
                     tab = idx;
                     home();
                 }
@@ -573,22 +590,7 @@ public class Main extends Activity {
             return in;
         });
 
-        setContentView(root);
-        root.post(this::styleSystemBars);
         root.requestApplyInsets();
-
-        if (tab == 0) TabTodo.renderTodoTab(this);
-        else if (tab == 1) TabTodo.renderSetsTab(this);
-        else if (tab == 2) TabAnalytics.renderStatsTab(this);
-        else if (tab == 3) TabAnalytics.renderJournalTab(this);
-        else TabProfile.renderProfileTab(this);
-
-        if (restoreY > 0) scroll.post(() -> scroll.scrollTo(0, restoreY));
-        else if (tabChanged) {
-            page.setAlpha(0f);
-            page.setTranslationY(dp(8));
-            page.animate().alpha(1f).translationY(0f).setDuration(150).start();
-        }
     }
 
     // ---- Tasks & Reminders ----

@@ -5,6 +5,7 @@ import re
 import subprocess
 import time
 import uuid
+import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -178,6 +179,10 @@ def test_form(apk):
     device("wm", "dismiss-keyguard")
     device("am", "start", "-W", "-n", PACKAGE + "/cn.grow.personal.Main")
 
+    if Path("legacy.apk").is_file():
+        subprocess.run([sys.executable, str(Path(__file__).with_name("test-android-csv.py")), "--migration"], check=True)
+        device("am", "force-stop", PACKAGE)
+        device("am", "start", "-W", "-n", PACKAGE + "/cn.grow.personal.Main")
     test_music()
     title = "Reading-" + uuid.uuid4().hex[:6]
     press(**row("新建待办"))

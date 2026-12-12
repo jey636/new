@@ -227,7 +227,6 @@ public class TabProfile {
         for (int i = 0; i < minVals.length; i++) if (minVals[i] == defMins) { minSel = i; break; }
         addInlinePillStrip(m, grpFocus, minLabels, minSel, idx -> {
             Store.setDefaultFocusMins(m, minVals[idx]);
-            m.home();
         });
         addIndentedDivider(m, grpFocus);
 
@@ -264,7 +263,6 @@ public class TabProfile {
         addInlineHeader(m, grpFocus, 0xFF5C6CE6, "home", "启动首屏", "下次打开应用时默认进入");
         addInlinePillStrip(m, grpFocus, new String[]{"待办", "待办集", "统计", "手记"}, stTab, idx -> {
             Store.setStartupTab(m, idx);
-            m.home();
         });
         addIndentedDivider(m, grpFocus);
 
@@ -340,10 +338,20 @@ public class TabProfile {
             boolean on = i == selected;
             TextView pill = m.text(row, labels[i], 11.5f, on ? m.ON_ACCENT : m.SUB, on);
             pill.setGravity(Gravity.CENTER);
+            pill.setSelected(on);
             pill.setBackground(m.round(on ? m.ACCENT : m.RECESSED, 0, 11));
             pill.setPadding(m.dp(11), m.dp(6), m.dp(11), m.dp(6));
             pill.setOnClickListener(v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if (pill.isSelected()) return;
+                for (int j = 0; j < row.getChildCount(); j++) {
+                    TextView option = (TextView) row.getChildAt(j);
+                    boolean active = j == idx;
+                    option.setSelected(active);
+                    option.setTextColor(active ? m.ON_ACCENT : m.SUB);
+                    option.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                    option.setBackground(m.round(active ? m.ACCENT : m.RECESSED, 0, 11));
+                }
                 if (cb != null) cb.onPick(idx);
             });
             CraftViews.attachPressScale(pill);
@@ -464,7 +472,16 @@ public class TabProfile {
         box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(18));
         sv.addView(box);
 
-        final AlertDialog[] holder = new AlertDialog[1];
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
+        fillThemeStudio(m, box, d);
+        d.setOnDismissListener(dialog -> {
+            if (!m.isFinishing() && !m.isDestroyed()) m.home();
+        });
+        m.trackDialog(d);
+        d.show();
+    }
+
+    private static void fillThemeStudio(Main m, LinearLayout box, AlertDialog d) {
         m.text(box, "外观主题工作台", 18, m.INK, true);
         m.text(box, "实时调整深浅模式、纸本/流光材质、强调色与毛玻璃浓度", 12, m.MUTED, false)
             .setPadding(0, m.dp(4), 0, m.dp(12));
@@ -489,9 +506,9 @@ public class TabProfile {
         pBadge.setPadding(m.dp(12), m.dp(7), m.dp(12), m.dp(7));
 
         Runnable reopenStudio = () -> {
-            if (holder[0] != null) holder[0].dismiss();
-            m.home();
-            showThemeStudioSheet(m);
+            box.removeAllViews();
+            box.setBackgroundColor(m.ELEVATED);
+            fillThemeStudio(m, box, d);
         };
 
         // 1. 深浅跟随模式
@@ -596,7 +613,7 @@ public class TabProfile {
                 }
             }
             @Override public void onStartTrackingTouch(SeekBar s) {}
-            @Override public void onStopTrackingTouch(SeekBar s) { m.home(); }
+            @Override public void onStopTrackingTouch(SeekBar s) {}
         });
         box.addView(sbGlass, m.vParams(0, 14));
 
@@ -613,22 +630,17 @@ public class TabProfile {
             m.liquidGlass = true;
             Store.setLiquidGlass(m, true);
             m.applyTheme("aurora", true);
-            if (holder[0] != null) holder[0].dismiss();
-            m.home();
+            d.dismiss();
             m.note("已恢复流光默认外观");
         });
         LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         rLp.setMargins(0, 0, m.dp(10), 0);
         resetBtn.setLayoutParams(rLp);
 
-        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
-        holder[0] = d;
         Button okBtn = m.styledButton(foot, "完成", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 10, v -> d.dismiss());
         okBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
         CraftViews.attachPressScale(okBtn);
 
-        m.trackDialog(d);
-        d.show();
     }
 
     static int detectActiveDockPack(Main m) {
@@ -648,7 +660,16 @@ public class TabProfile {
         box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(18));
         sv.addView(box);
 
-        final AlertDialog[] holder = new AlertDialog[1];
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
+        fillDockCustomizer(m, box, d);
+        d.setOnDismissListener(dialog -> {
+            if (!m.isFinishing() && !m.isDestroyed()) m.home();
+        });
+        m.trackDialog(d);
+        d.show();
+    }
+
+    private static void fillDockCustomizer(Main m, LinearLayout box, AlertDialog d) {
         m.text(box, "底部导航与图标定制", 18, m.INK, true);
         m.text(box, "自由更换底栏 5 个标签的图标造型、质感与排列方式", 12, m.MUTED, false)
             .setPadding(0, m.dp(4), 0, m.dp(12));
@@ -688,9 +709,9 @@ public class TabProfile {
         }
 
         Runnable reopen = () -> {
-            if (holder[0] != null) holder[0].dismiss();
-            m.home();
-            showDockCustomizerSheet(m);
+            box.removeAllViews();
+            box.setBackgroundColor(m.ELEVATED);
+            fillDockCustomizer(m, box, d);
         };
 
         // 1. Icon Render Texture (极简线性 | 饱满实心 | 双色琉璃)
@@ -797,14 +818,10 @@ public class TabProfile {
         rLp.setMargins(0, 0, m.dp(10), 0);
         resetBtn.setLayoutParams(rLp);
 
-        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
-        holder[0] = d;
         Button okBtn = m.styledButton(foot, "完成", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 10, v -> d.dismiss());
         okBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
         CraftViews.attachPressScale(okBtn);
 
-        m.trackDialog(d);
-        d.show();
     }
 
     static void showMottoDialog(Main m) {

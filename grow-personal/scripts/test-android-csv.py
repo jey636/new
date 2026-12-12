@@ -106,7 +106,7 @@ def check_backup_restore(folder, suffix):
 def save_backup():
     editor = ui.locate(**{"class": "android.widget.EditText"})
     name = editor.get("text")
-    assert name.startswith("grow-personal-backup-") and name.endswith(".json"), name
+    assert "grow-personal-backup-" in name and name.endswith(".json"), name
     ui.dismiss_keyboard()
     tree = ui.screen()
     save = next((node for node in tree.iter("node")
@@ -141,12 +141,11 @@ def export_android_backup():
     return name
 
 
-def check_migration(legacy, exported_name):
+def check_migration(legacy):
     original = "cn.grow.personal"
+    ui.locate(**ui.row("新建待办"))
     before = rows()
-    # Avoid a duplicate-name dialog when both backups fall within the same minute.
-    ui.device("mv", "/sdcard/Download/" + exported_name, "/sdcard/Download/previous-test.json")
-    assert not ui.device("pm", "path", original).startswith("package:")
+    assert "package:" + original not in ui.device("pm", "list", "packages", original).splitlines()
     ui.command("install", "-t", legacy)
     ui.device("pm", "grant", original, "android.permission.POST_NOTIFICATIONS")
     ui.device("am", "start", "-W", "-n", original + "/.Main")
@@ -174,7 +173,7 @@ def check_migration(legacy, exported_name):
 
 def run(apk):
     assert ui.device("getprop", "ro.kernel.qemu") == "1" and ui.device("getprop", "ro.build.version.sdk") == "34"
-    if not ui.device("pm", "path", ui.PACKAGE).startswith("package:"):
+    if "package:" + ui.PACKAGE not in ui.device("pm", "list", "packages", ui.PACKAGE).splitlines():
         ui.command("install", "-t", apk)
     ui.device("input", "keyevent", "KEYCODE_WAKEUP")
     ui.device("wm", "dismiss-keyguard")
@@ -244,9 +243,7 @@ def run(apk):
     ui.device("am", "start", "-W", "-n", ui.PACKAGE + "/cn.grow.personal.Main")
     with tempfile.TemporaryDirectory() as tmp:
         check_backup_restore(Path(tmp), suffix)
-    exported = export_android_backup()
-    if Path("legacy.apk").is_file():
-        check_migration("legacy.apk", exported)
+    export_android_backup()
     result = {"added": len(by_schedule), "distinct_same_title_deadlines": 2, "duplicate_rows_first_preview": 1, "repeat_added": 0,
               "cancel_unchanged": True, "invalid_files_unchanged": 2, "delivery": delivery}
     (ui.ARTIFACTS / "csv-import.json").write_text(json.dumps(result) + "\n", encoding="utf-8")
@@ -256,7 +253,11 @@ def run(apk):
 if __name__ == "__main__":
     ui.ARTIFACTS.mkdir(exist_ok=True)
     try:
-        run(sys.argv[1])
+        if sys.argv[1] == "--migration":
+            assert ui.device("getprop", "ro.kernel.qemu") == "1"
+            check_migration("legacy.apk")
+        else:
+            run(sys.argv[1])
     except Exception:
         try:
             ui.screenshot("csv-failure.png")

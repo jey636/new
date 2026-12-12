@@ -2,9 +2,9 @@ name: Build Grow clients
 on:
   workflow_dispatch:
   push:
-    paths-ignore:
-      - '.github/workflows/release-1-2.yml'
-      - '.github/workflows/grow-clients.yml'
+    paths:
+      - 'grow-personal/**'
+      - 'collab/**'
 permissions:
   contents: read
 jobs:
@@ -148,7 +148,18 @@ jobs:
             };
             fs.writeFileSync("dist-android/version.json", JSON.stringify(data, null, 2));
           '
+      - name: Check whether this version has already been published
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .versionName dist-android/version.json)
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "Release v$version already exists. Keeping its packages."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Check signing identity for upgrades
+        if: steps.version.outputs.published != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -172,6 +183,7 @@ jobs:
             test "$new_cert" = "$(cert previous.apk)" || { echo 'Upgrade signing identity differs. Keeping previous release.'; exit 1; }
           fi
       - name: Publish verified APK, Windows ZIP and update metadata
+        if: steps.version.outputs.published != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

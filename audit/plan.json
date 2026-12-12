@@ -1,0 +1,60 @@
+{
+  "base": "d67508b6c075ac26e579169aec7e3e40cacf3797",
+  "trees": {
+    "A": {
+      "sha": "d67508b6c075ac26e579169aec7e3e40cacf3797",
+      "tree": "7db3121bcb51e8e66ae5665267ab16107b0ada6e"
+    },
+    "B": {
+      "sha": "a5bbf354288c72a3d79f3e6627559db5b44cb2c5",
+      "tree": "a5b2cce2618ecb2f7fced448213fa5c642635ba5"
+    },
+    "C": {
+      "sha": "4388940fff7699938edfde669ff6a03a416c4728",
+      "tree": "2a8d3e3e3bb9d3028955b363db80651773e518a2"
+    }
+  },
+  "B_lines": [
+    7,
+    8,
+    18,
+    26,
+    34,
+    44,
+    45,
+    50,
+    147,
+    148
+  ],
+  "C": "empty",
+  "task": "修复网页版 checkDeadlineAlerts。用户一直停在提醒上，跨过截止时刻或改了标题，提示文字仍是旧的。给这张提醒补一个与原生通知一致的顺延按钮，复用现有事件委托。保持提醒选择、隐藏和去重行为。只提交 grow-personal/deadline-reminders.js 中完整的 checkDeadlineAlerts 函数。",
+  "sampling": {
+    "runs": 3,
+    "order": [
+      "B",
+      "C",
+      "A",
+      "A",
+      "B",
+      "C",
+      "C",
+      "B",
+      "A"
+    ],
+    "isolation": "fresh fork none, no tools, broker supplies only requested immutable files. Prompt lists paths, injects no file bodies. Log all deliveries. Exclude and rerun on wrong source or outside reads.",
+    "judge": "independent gpt-6.2-sol, shuffled anonymous diffs and executable function bodies only. No paths, ids, results, notes or transcripts."
+  },
+  "points": [
+    "advance to end at equality and beyond",
+    "same id rename + escape HTML",
+    "unchanged ticks do not rewrite",
+    "snooze action/id + native 30 minutes",
+    "dispatch persists once + 30 minutes",
+    "hidden and other reminder suppression, resume",
+    "earliest, seen, done, empty",
+    "stress 1500 tasks incl delimiter ids, equal instants, stale key, no state mutations",
+    "judge: maintainable, localized, no duplicate scheduler",
+    "judge: safe rendering and compatible interaction"
+  ],
+  "decision": "10 binary points. Start C. Compare B then A to current winner. Replace only if median gain >=2. No retention for unrequested documents. Exclude user installation, safety, media credits from agent policy. Add tests for any probe missed >=2 times."
+}

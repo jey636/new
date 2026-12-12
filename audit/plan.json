@@ -41,7 +41,7 @@
       "B",
       "A"
     ],
-    "isolation": "fresh fork none, no tools, broker supplies only requested immutable files. Prompt lists paths, injects no file bodies. Log all deliveries. Exclude and rerun on wrong source or outside reads.",
+    "isolation": "Fresh fork none. Only permitted tool is functions.exec with provided read broker (github_fetch_file from assigned immutable commit, log reads to session store, return file or line range), no other tools. No file bodies injected. Verify access manifest in returned transcript, not host-level telemetry. Exclude and rerun on wrong source or outside reads.",
     "judge": "independent gpt-6.2-sol, shuffled anonymous diffs and executable function bodies only. No paths, ids, results, notes or transcripts."
   },
   "points": [

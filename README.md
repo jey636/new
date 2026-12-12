@@ -1,7 +1,7 @@
 # 向内生长 · Grow Personal
 
 [![Build Grow Clients](https://github.com/jey636/new/actions/workflows/grow-clients.yml/badge.svg)](https://github.com/jey636/new/actions/workflows/grow-clients.yml)
-[![Android Latest Release](https://img.shields.io/badge/Android_APK-android--latest-3A7AFE?logo=android&logoColor=white)](https://github.com/jey636/new/releases/tag/android-latest)
+[![Android Latest Release](https://img.shields.io/badge/Android_APK-latest-3A7AFE?logo=android&logoColor=white)](https://github.com/jey636/new/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Android_8%2B_%7C_Windows_10%2F11_%7C_Web-2D6A4F)](#跨端矩阵与目录结构)
 
 > **本地优先 · 安静向内 · 液态流光与东方纸本美学**  
@@ -13,23 +13,32 @@
 
 | 平台 | 直达下载 / 运行方式 | 说明 |
 | :--- | :--- | :--- |
-| **Android 手机端**（Android 8.0 – 16，`targetSdk 35`） | **[👉 点击此处直接下载最新 `grow-android.apk`](https://github.com/jey636/new/releases/download/android-latest/grow-android.apk)**<br>或访问 [Releases 发布页 (`android-latest`)](https://github.com/jey636/new/releases/tag/android-latest) | 免解压 `.zip`，下载后直接安装；后续可在 App **「我的 → 检查更新」** 内免 Token 一键检测并覆盖升级 |
-| **Windows 桌面端**（Windows 10 / 11） | 下载并双击运行 [`grow-personal/windows/Grow.cmd`](grow-personal/windows/Grow.cmd) | 纯系统原生单文件脚本（WinForms + GDI+ 双缓冲抗锯齿），零安装、零运行时依赖，数据存于 `%LOCALAPPDATA%\GrowPersonal` |
+| **Android 手机端**（Android 8.0 – 16，`targetSdk 35`） | **[👉 点击此处直接下载最新 `grow-android.apk`](https://github.com/jey636/new/releases/latest/download/grow-android.apk)**<br>或访问 [Releases 发布页](https://github.com/jey636/new/releases/latest) | 直接安装「向内生长·专注」。从 v1.1 迁移请先看下方步骤。 |
+| **Windows 桌面端**（Windows 10 / 11） | [下载含音乐的 Windows 压缩包](https://github.com/jey636/new/releases/latest/download/Grow-Windows.zip) | 完整解压，双击 `Grow.cmd`。个人数据保存在 `%LOCALAPPDATA%\GrowPersonal`。 |
 | **Web 提醒内核** | [`grow-personal/deadline-reminders.js`](grow-personal/deadline-reminders.js) | 多提前量截止时间调度与顺延算法参考实现 |
 
 ---
+
+**旧版安卓迁移**　新版使用独立的安装标识，保留 [v1.1](https://github.com/jey636/new/releases/tag/android-latest) 和原数据。在旧版「我的 → 备份 | 恢复」导出完整备份。在新版「我的 → 数据导入 → 导入完整备份（JSON）」中预览并确认。核对记录和提醒后停用旧版通知，避免双重提醒。
+
+## 从表格导入安卓任务
+
+将表格导出为 UTF-8 CSV，在「我的 → 数据导入 → 导入任务表格（CSV）」选择文件。表头只需「任务名称」或 `Name`，还可填写「主题」「备注」「截止时间」「提前分钟」。本机时区可写 `2030-12-10 18:00`，多个提前分钟可写 `30;10`。先查看预览，再确认保存。同名且截止时间相同的任务会跳过。
 
 ## ✨ 核心功能一览
 
 ### 1. 风景画卷待办与习惯追踪
 - **6 套手绘级水彩风景卡片**：`晴空蓝`、`薄雾晨`、`青岚风`、`晚霞紫`、`暮雪山`、`松海青`，Bounds 缓存零帧率抖动（适配 120Hz 高刷屏）。
 - **今日专注总览条**：首页直观展示今日专注时长、次数与连续天数，右侧支持 **「⚡ 自由专注」** 免建任务秒进心流。
-- **高效直达交互**：卡片左侧 18dp 圆角方框一触落袋、习惯微光进度底条、多行**可勾选子步骤清单**、顶部实时计数筛选条（`全部 / 习惯 / 提醒`）、色彩编码**待办集**、**灵感微行动待领池**与**未来倒计时**。
+- **待办集**　直接新建任务，或批量选入已有任务。卡片显示进度和下一项，管理菜单可以修改名称和颜色。删除待办集时保留任务。
+- **任务完成**　在卡片点「标记完成」查看当天成果，误触可以撤销。设了提前提醒的任务也会在截止时通知。
 
-### 2. 全屏沉浸专注与 8 种离线合成白噪音
+### 2. 专注计时与离线音乐
 - **单调时钟防漂移计时**：基于 `SystemClock.elapsedRealtime()`，锁屏或切后台绝不丢秒；支持**倒计时 ↔ 心流正计时**无缝切换、计时中 `±5 分钟` 实时调时、专注后 `5 分钟休息` 模式，到点自动响起 **1.8 秒柔和双音颂钵泛音**。
-- **零体积 PCM 实时合成白噪音**：内置 `AudioTrack` 程序化音频合成引擎（**0 KB 音频资源，飞行模式可用**），支持独立背景音量滑块与「我的」页行内一键试听：
-  - `雨声 · 清润` ｜ `篝火噼啪` ｜ `夏日海滩` ｜ `小河流水` ｜ `夏夜虫鸣` ｜ `时钟滴答` ｜ `静心木鱼` ｜ `清风风铃`
+- 安卓在「自由专注 → 音乐」点选曲目，或展开 8 种环境音。「我的 → 专注音乐」可以试听并设置默认曲目。
+- Windows 下载 `Grow-Windows.zip`，完整解压后双击 `Grow.cmd`，在专注栏点「音乐」选曲，也可选择本地音频文件。单独使用脚本时可播放本地文件。
+- 两端都可以离线循环播放肖邦的《a 小调圆舞曲》和《A 大调前奏曲》。[录音由 craftonautJP 以 CC0 公开](https://github.com/craftonautJP/imperfect-piano-performances/tree/39477ee7dd2fe256c0c5547ff95f8083717b52ee)。
+- 《雨中萨克斯》《竹间月》《深空》《日落节拍》分别采用 Saxophone in the Rain、Moon Through Bamboo、Deep Space Loop 和 Sunset Offbeat。四首 AI 生成曲目来自 [Open Lo-Fi（CC0）](https://github.com/btahir/open-lofi)，采用[离线 MP3 版本](https://github.com/MdShahnawazSheikh/thaxas-lofi/tree/acd12b60f1d561b5093097921c6d1de906ed2397)。
 
 ### 3. 准点系统提醒与 4×2 桌面小组件
 - **多节点准点提醒**：每项待办支持最多 8 个自定义提前提醒节点（新建时提供 `+30分 / +1小时 / +2小时 / 今晚20:00 / 明早9:00` 一键预设），基于 `AlarmManager.setExactAndAllowWhileIdle` 穿透省电休眠，开机或升级后自动校验恢复。
@@ -37,13 +46,14 @@
 - **原生桌面小组件（`GrowWidget`）**：在「我的 → 外观 → 桌面小组件」可一键固定到手机主屏幕，实时同步今日专注与首要待办，支持桌面一键开启专注或新建待办。
 
 ### 4. 可视化数据统计、月历手记与里程碑勋章
-- **触控交互图表**：详情页 7 日周热力图、24 小时时段分布柱状图、近 12 日三次贝塞尔平滑趋势曲线、日/周/月专注分布环形图（轻点任意柱体或节点即可查看精确分钟数）。
+- **专注统计**　选今天、近 7 天或近 30 天，查看与前一段时间的差异。点图例查看单项明细，点圆环查看本期全部记录。
+- **长手记**　点「＋ 写手记」进入全屏编辑。标题、正文、主题、照片等自动暂存在本机，返回后点「继续草稿」。未保存的草稿不进入跨设备备份。
 - **月历时间轴与一键快写**：手记页顶部内置「随手记一句此刻心得…」秒记条，支持按月历圆点回溯每日专注记录、主题与关键词检索、本地相册附图预览及 **5 枚专注里程碑勋章**（`初露锋芒` → `静水流深`）。
 
 ### 5. 液态毛玻璃美学、交互调色工作台与自更新
 - **全局 26dp 无边框毛玻璃浮层**：全应用摒弃生硬的原生方框弹窗，统一采用半透明磨砂圆角浮层与弹簧按压微交互。
 - **外观主题工作台**：支持 **跟随系统深浅色** 实时联动、4 套基底材质（`流光白昼 / 宣纸松烟 / 暖阳亚麻 / 静夜炭松`）、**7 色全局强调色盘**，以及 **65%～98% 卡片毛玻璃浓度实时滑块**。
-- **Cookie / 凭证快捷更新与应用内自更新**：支持从系统剪贴板一键识别并更新会话 Cookie 或访问 Token；接入 GitHub Releases 滚动渠道，应用内实时显示下载进度并拉起系统安装器完成覆盖更新。
+- **应用内检查更新**　进入「我的 → 检查更新」获取 GitHub 上的最新发布包，公共仓库无需登录。
 
 ---
 
@@ -53,7 +63,7 @@
 flowchart LR
     subgraph Android["Android 原生端 (Pure SDK Java · 0 第三方库)"]
         UI["5-Tab 液态流光界面 + 4x2 桌面小组件"]
-        Focus["FocusActivity 单调时钟 + PCM 白噪音合成"]
+        Focus["FocusActivity 单调时钟 + 离线音乐与环境音"]
         Alarm["Alarms 精确闹钟 + 通知栏三键直达"]
         StoreA["本地存储 (SharedPreferences + 本地照片库)"]
         Updater["Updater 应用内免 Token 直连自更新"]
@@ -84,7 +94,7 @@ flowchart LR
 ```text
 .
 ├── .github/workflows/
-│   └── grow-clients.yml                 # CI 门禁校验 + Android APK 编译签名缓存 + 自动发布 Release
+│   └── grow-clients.yml                 # CI 门禁校验 + Android APK 升级检查 + 自动发布 Release
 └── grow-personal/
     ├── android/                         # Android 原生客户端 (minSdk 26, targetSdk 35)
     │   └── src/main/

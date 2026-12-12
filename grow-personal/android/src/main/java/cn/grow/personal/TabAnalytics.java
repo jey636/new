@@ -31,52 +31,65 @@ public class TabAnalytics {
         });
         calBtn.setTextSize(12);
 
-        // Card 1: 累计专注 (次数 | 时长 | 日均时长)
-        LinearLayout c1 = frostedCard(m);
-        m.text(c1, "累计专注", 14, m.ACCENT, true);
-        LinearLayout r1 = new LinearLayout(m);
-        r1.setOrientation(LinearLayout.HORIZONTAL);
-        c1.addView(r1, m.vParams(10, 2));
-        statMetric(m, r1, "次数", String.valueOf(g.totalCount), "次");
-        statMetric(m, r1, "时长", formatHmCompact(g.totalMins), "");
-        statMetric(m, r1, "日均时长", formatHmCompact(g.dailyAvgMins), "");
-
-        // Card 2: 当日专注
-        LinearLayout c2 = frostedCard(m);
-        LinearLayout c2h = new LinearLayout(m);
-        c2h.setOrientation(LinearLayout.HORIZONTAL);
-        c2.addView(c2h);
-        TextView t2 = m.text(c2h, "当日专注  " + Store.todayDate(), 14, m.ACCENT, true);
-        t2.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        m.text(c2h, "连续 " + g.streakDays + " 天", 12, m.MUTED, false);
-        LinearLayout r2 = new LinearLayout(m);
-        r2.setOrientation(LinearLayout.HORIZONTAL);
-        c2.addView(r2, m.vParams(10, 2));
-        statMetric(m, r2, "次数", String.valueOf(g.todayCount), "次");
-        statMetric(m, r2, "时长", formatHmCompact(g.todayMins), "");
-
-        // Card 3: 专注时长分布 (日 / 周 / 月 + Donut Chart)
-        LinearLayout c3 = frostedCard(m);
-        m.text(c3, "专注时长分布", 14, m.ACCENT, true);
-        LinearLayout seg = new LinearLayout(m);
+        LinearLayout seg = frostedCard(m);
         seg.setOrientation(LinearLayout.HORIZONTAL);
-        seg.setBackground(m.round(m.RECESSED, 0, 10));
-        seg.setPadding(m.dp(3), m.dp(3), m.dp(3), m.dp(3));
-        c3.addView(seg, m.vParams(10, 12));
-        String[] rangeNames = {"日", "周", "月"};
-        for (int i = 0; i < 3; i++) {
+        seg.setPadding(m.dp(4), m.dp(4), m.dp(4), m.dp(4));
+        LinearLayout report = new LinearLayout(m);
+        report.setOrientation(LinearLayout.VERTICAL);
+        m.page.addView(report, m.vParams(0, 0));
+        String[] ranges = {"今天", "近 7 天", "近 30 天"};
+        java.util.function.Consumer<Store.GlobalStats> render = data -> {
+            for (int i = 0; i < seg.getChildCount(); i++) {
+                Button b = (Button) seg.getChildAt(i);
+                boolean on = i == m.statsRangeMode;
+                b.setSelected(on);
+                b.setTextColor(on ? m.ON_ACCENT : m.SUB);
+                b.setBackground(m.ripple(on ? m.ACCENT : Color.TRANSPARENT, 0, 14, 0x18000000));
+            }
+            report.removeAllViews();
+            renderReport(m, report, data);
+        };
+        for (int i = 0; i < ranges.length; i++) {
             final int idx = i;
-            boolean on = m.statsRangeMode == idx;
-            Button b = m.styledButton(seg, rangeNames[i], on ? m.ELEVATED : Color.TRANSPARENT, on ? m.ACCENT : m.SUB, 0, 8, 8, 5, v -> {
+            Button b = m.styledButton(seg, ranges[i], Color.TRANSPARENT, m.SUB, 0, 14, 6, 12, v -> {
+                if (m.statsRangeMode == idx) return;
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 m.statsRangeMode = idx;
-                m.home();
+                render.accept(Store.computeGlobalStats(m, idx));
             });
-            b.setTextSize(12);
-            CraftViews.attachPressScale(b);
             b.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
+        render.accept(g);
+        // Card 5: 近 12 日专注趋势曲线 (Interactive Smooth Bezier Curve)
+        LinearLayout c5 = frostedCard(m);
+        LinearLayout c5h = new LinearLayout(m);
+        c5h.setOrientation(LinearLayout.HORIZONTAL);
+        c5h.setGravity(Gravity.CENTER_VERTICAL);
+        c5.addView(c5h);
+        TextView t5 = m.text(c5h, "近 12 日趋势", 14, m.ACCENT, true);
+        t5.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView curveHint = m.text(c5h, "轻点节点查看当日", 11.5f, m.MUTED, false);
+        CraftViews.TrendCurveChartView curve = new CraftViews.TrendCurveChartView(m, g.last12DayMins, g.last12DayLabels, m.ACCENT, m.MUTED, m.HAIRLINE);
+        curve.setOnPick(msg -> { curveHint.setText(msg); curveHint.setTextColor(m.ACCENT); });
+        c5.addView(curve, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m.dp(174)));
+    }
 
+    private static void renderReport(Main m, LinearLayout report, Store.GlobalStats g) {
+        LinearLayout hero = frostedCard(m, report);
+        int delta = g.rangeMins - g.previousMins;
+        String comparison = g.rangeLength == 1 ? "比昨天" : "比前 " + g.rangeLength + " 天";
+        String diff = delta == 0 ? "持平" : (delta > 0 ? "多 " : "少 ") + formatHmCompact(Math.abs(delta));
+        m.text(hero, (g.rangeLength == 1 ? Store.todayDate() : g.rangeStart.substring(5) + " — " + Store.todayDate().substring(5))
+                + "    ·    " + comparison + diff, 12, m.SUB, false);
+        TextView metric = m.text(hero, Store.formatDurationCn(g.rangeMins), 29, m.ACCENT, true);
+        metric.setPadding(0, m.dp(7), 0, m.dp(8));
+        metric.setFontFeatureSettings("tnum");
+        m.text(hero, "专注 " + g.rangeSessions.size() + " 次   ·   投入 " + g.rangeDays + " 天   ·   连续 " + g.streakDays + " 天", 13, m.INK, true);
+        if (g.rangeMins > 0) hero.setOnClickListener(v -> showDetail(m, g, null));
+        else m.styledButton(hero, "开始一次专注", m.ACCENT_SOFT, m.ACCENT, 0, 12, 12, 10,
+            v -> m.launchQuickFocus()).setLayoutParams(m.vParams(12, 0));
+        LinearLayout c3 = frostedCard(m, report);
+        m.text(c3, "时间花在哪里", 14, m.INK, true);
         LinearLayout donutRow = new LinearLayout(m);
         donutRow.setOrientation(LinearLayout.HORIZONTAL);
         donutRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -100,7 +113,8 @@ public class TabAnalytics {
                 LinearLayout lr = new LinearLayout(m);
                 lr.setOrientation(LinearLayout.HORIZONTAL);
                 lr.setGravity(Gravity.CENTER_VERTICAL);
-                lr.setPadding(0, m.dp(3), 0, m.dp(3));
+                lr.setPadding(0, m.dp(8), 0, m.dp(8));
+                lr.setOnClickListener(v -> showDetail(m, g, e.getKey()));
                 legend.addView(lr);
                 View dot = new View(m);
                 dot.setBackground(m.round(Themes.SET_COLORS[(i + 1) % Themes.SET_COLORS.length], 0, 5));
@@ -109,14 +123,21 @@ public class TabAnalytics {
                 lr.addView(dot, dLp);
                 TextView lt = m.text(lr, e.getKey(), 12, m.INK, false);
                 lt.setSingleLine(true);
+                lt.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 lt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                TextView lv = m.text(lr, e.getValue() + "m", 12, m.ACCENT, true);
+                TextView lv = m.text(lr, e.getValue() + " 分 ›", 12, m.ACCENT, true);
                 lv.setFontFeatureSettings("tnum");
             }
         }
 
+        if (g.rangeMins > 0) {
+            donut.setContentDescription("查看专注明细");
+            donut.setOnClickListener(v -> showDetail(m, g, null));
+            m.styledButton(c3, "查看全部 " + g.rangeSessions.size() + " 次专注  ›",
+                m.ACCENT_SOFT, m.ACCENT, 0, 12, 12, 10, v -> showDetail(m, g, null)).setLayoutParams(m.vParams(6, 0));
+        }
         // Card 4: 专注时段分布 (Interactive Rounded Vertical Bar Chart)
-        LinearLayout c4 = frostedCard(m);
+        LinearLayout c4 = frostedCard(m, report);
         LinearLayout c4h = new LinearLayout(m);
         c4h.setOrientation(LinearLayout.HORIZONTAL);
         c4h.setGravity(Gravity.CENTER_VERTICAL);
@@ -128,26 +149,52 @@ public class TabAnalytics {
         bars.setOnPick(msg -> { barHint.setText(msg); barHint.setTextColor(m.ACCENT); });
         c4.addView(bars, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m.dp(170)));
 
-        // Card 5: 近 12 日专注趋势曲线 (Interactive Smooth Bezier Curve)
-        LinearLayout c5 = frostedCard(m);
-        LinearLayout c5h = new LinearLayout(m);
-        c5h.setOrientation(LinearLayout.HORIZONTAL);
-        c5h.setGravity(Gravity.CENTER_VERTICAL);
-        c5.addView(c5h);
-        TextView t5 = m.text(c5h, "近期专注趋势", 14, m.ACCENT, true);
-        t5.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView curveHint = m.text(c5h, "轻点节点查看当日", 11.5f, m.MUTED, false);
-        CraftViews.TrendCurveChartView curve = new CraftViews.TrendCurveChartView(m, g.last12DayMins, g.last12DayLabels, m.ACCENT, m.MUTED, m.HAIRLINE);
-        curve.setOnPick(msg -> { curveHint.setText(msg); curveHint.setTextColor(m.ACCENT); });
-        c5.addView(curve, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m.dp(174)));
+        LinearLayout totals = frostedCard(m, report);
+        m.text(totals, "累计专注", 14, m.INK, true);
+        LinearLayout row = new LinearLayout(m);
+        totals.addView(row, m.vParams(10, 2));
+        statMetric(m, row, "次数", String.valueOf(g.totalCount), " 次");
+        statMetric(m, row, "时长", formatHmCompact(g.totalMins), "");
+        statMetric(m, row, "专注日均", formatHmCompact(g.dailyAvgMins), "");
+    }
+
+    private static void showDetail(Main m, Store.GlobalStats g, String title) {
+        ScrollView scroll = new ScrollView(m);
+        LinearLayout list = new LinearLayout(m);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(m.dp(18), m.dp(12), m.dp(18), m.dp(20));
+        scroll.addView(list);
+        AlertDialog sheet = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, scroll, true, true);
+        m.text(list, title == null ? "专注明细" : title, 18, m.INK, true);
+        if (title != null) {
+            int minutes = g.distByTitle.get(title);
+            m.text(list, Store.formatDurationCn(minutes) + "  ·  占本期 " + Math.round(100f * minutes / Math.max(1, g.rangeMins)) + "%", 13, m.ACCENT, true);
+        }
+        for (JSONObject s : g.rangeSessions) {
+            if (title != null && !title.equals(s.optString("taskTitle", "专注"))) continue;
+            String when = Main.shortTime(s.optLong("endMs"));
+            int mins = Math.max(1, Math.round(s.optInt("durationSec", 60) / 60f));
+            TextView item = m.text(list, s.optString("taskTitle", "专注") + "\n" + when + "   ·   " + mins + " 分钟   ·   查看心得 ›", 14, m.INK, false);
+            item.setBackground(m.ripple(m.RECESSED, 0, 14, 0x16000000));
+            item.setPadding(m.dp(12), m.dp(10), m.dp(12), m.dp(10));
+            item.setLayoutParams(m.vParams(10, 0));
+            item.setOnClickListener(v -> { sheet.dismiss(); showSessionReflectionDialog(m, s); });
+        }
+        m.styledButton(list, "关闭", m.ACCENT_SOFT, m.ACCENT, 0, 12, 12, 10, v -> sheet.dismiss()).setLayoutParams(m.vParams(12, 0));
+        m.trackDialog(sheet);
+        sheet.show();
     }
 
     static LinearLayout frostedCard(Main m) {
+        return frostedCard(m, m.page);
+    }
+
+    static LinearLayout frostedCard(Main m, LinearLayout container) {
         LinearLayout c = new LinearLayout(m);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
         c.setPadding(m.dp(16), m.dp(14), m.dp(16), m.dp(14));
-        m.page.addView(c, m.vParams(0, 12));
+        container.addView(c, m.vParams(0, 12));
         return c;
     }
 
@@ -178,7 +225,7 @@ public class TabAnalytics {
         m.page.addView(top, m.vParams(2, 10));
         TextView h1 = m.text(top, "专注手记", 24, m.INK, true);
         h1.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button newBtn = m.styledButton(top, "＋ 完整手记", m.ACCENT_SOFT, m.ACCENT, 0, 14, 12, 7, v -> m.showExpDialog(null));
+        Button newBtn = m.styledButton(top, Store.drafts(m).contains("new") ? "继续草稿" : "＋ 写手记", m.ACCENT_SOFT, m.ACCENT, 0, 14, 12, 7, v -> m.showExpDialog(null));
         newBtn.setTextSize(12);
         CraftViews.attachPressScale(newBtn);
 
@@ -192,6 +239,12 @@ public class TabAnalytics {
 
         EditText quickInput = new EditText(m);
         quickInput.setBackground(null);
+        quickInput.setText(m.quickNote);
+        quickInput.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { m.quickNote = s.toString(); }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
         quickInput.setSingleLine(true);
         quickInput.setHint("随手记一句此刻心得或闪念…");
         quickInput.setHintTextColor(m.MUTED);
@@ -213,13 +266,14 @@ public class TabAnalytics {
                     .put("range", Store.formatRange(15))
                     .put("topic", tp)
                     .put("mood", "平和")
-                    .put("title", txt.length() > 24 ? txt.substring(0, 24) + "…" : txt)
+                    .put("title", Main.headingFor(txt))
                     .put("body", txt)
                     .put("fromTask", "")
                     .put("photos", new JSONArray());
-                Store.saveExperience(m, exp);
+                if (!Store.saveExperience(m, exp)) { m.note("未能保存，请检查存储空间"); return; }
+                m.quickNote = "";
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                m.note("已记入今日手记");
+                m.note("已记入 " + dStr + " 的手记");
                 m.home();
             } catch (Exception ignored) {}
         });
@@ -381,7 +435,16 @@ public class TabAnalytics {
                 TextView tvT = m.text(card, t, 15.5f, m.INK, true);
                 tvT.setPadding(0, m.dp(4), 0, m.dp(2));
             }
-            m.text(card, ex.optString("body"), 13.5f, m.SUB, false).setPadding(0, m.dp(2), 0, 0);
+            String body = ex.optString("body");
+            TextView summary = m.text(card, body, 13.5f, m.SUB, false);
+            summary.setMaxLines(4);
+            summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            summary.setPadding(0, m.dp(2), 0, 0);
+            if (Store.drafts(m).contains("entry:" + ex.optString("id"))) {
+                m.text(card, "有未保存的修改 · 继续编辑 ›", 12, m.ACCENT, true);
+            } else if (body.length() > 80 || body.split("\\n", 5).length >= 5) {
+                m.text(card, body.codePointCount(0, body.length()) + " 字 · 查看全文 ›", 12, m.ACCENT, true);
+            }
             JSONArray phArr = ex.optJSONArray("photos");
             if (phArr != null && phArr.length() > 0) {
                 ArrayList<String> phList = new ArrayList<>();
@@ -408,6 +471,7 @@ public class TabAnalytics {
 
         EditText et = new EditText(m);
         et.setMinLines(3);
+        et.setMaxLines(8);
         et.setGravity(Gravity.TOP | Gravity.START);
         et.setHint("写下这一段专注的收获或状态…");
         et.setText(s.optString("reflection"));
@@ -431,7 +495,7 @@ public class TabAnalytics {
         Button save = m.styledButton(acts, "保存心得", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 10, v -> {
             try {
                 JSONObject updated = new JSONObject(s.toString()).put("reflection", et.getText().toString().trim());
-                Store.saveSession(m, updated);
+                if (!Store.saveSession(m, updated)) { m.note("保存失败，请检查存储空间"); return; }
                 d.dismiss();
                 m.note("已更新本次专注心得");
                 m.home();

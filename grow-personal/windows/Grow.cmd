@@ -101,17 +101,27 @@ function TicksToEpochMs([long]$ticks){
 function EpochMsToTicks([long]$ms){
  return ([long]$ms * 10000L) + 621355968000000000L
 }
+function CopyBackupTaskFields($src,$dest){
+ foreach($key in @('focusMins','isHabit','habitGoalMins','scene','setId','subtasks','createdAt','completedAt')){
+  $property=$src.PSObject.Properties[$key]
+  if($null -ne $property){$dest|Add-Member -NotePropertyName $key -NotePropertyValue $property.Value}
+ }
+}
 function ExportBackupToFile([string]$destPath){
  $tasks=@(Records)
  $exps=@(LoadExperiences)
  $poolItems=@(LoadPool)
  $outTasks=@()
  foreach($t in $tasks){
-  $outTasks+=[pscustomobject]@{
+  $outTask=[pscustomobject]@{
    id=[string]$t.id;title=[string]$t.title;topic=[string]$t.topic;slot=[string]$t.slot;
    focused=[bool]$t.focused;note=[string]$t.note;endMs=(TicksToEpochMs ([long]$t.end));
-   leads=@($t.leads|ForEach-Object {[int]$_});done=[bool]$t.done
+   leads=@($t.leads|ForEach-Object {[int]$_});done=[bool]$t.done;
+   hasDeadline=$(if($t.PSObject.Properties['hasDeadline']){[bool]$t.hasDeadline}else{@($t.leads).Count -gt 0});
+   reminderCount=@($t.leads).Count
   }
+  CopyBackupTaskFields $t $outTask
+  $outTasks+=$outTask
  }
  $outExps=@()
  $photoData=@{}
@@ -152,10 +162,7 @@ function ExportBackupToFile([string]$destPath){
   pool=$outPool
   photoData=$photoData
  }
- $tmp="$destPath.tmp"
- [IO.File]::WriteAllText($tmp,(ConvertTo-Json -InputObject $bundle -Depth 8),[Text.UTF8Encoding]::new($false))
- if(Test-Path -LiteralPath $destPath){Remove-Item -LiteralPath $destPath -Force}
- [IO.File]::Move($tmp,$destPath)
+ WriteAtomicText $destPath (ConvertTo-Json -InputObject $bundle -Depth 8) $null
  return [pscustomobject]@{tasks=$outTasks.Count;experiences=$outExps.Count;pool=$outPool.Count;photos=$photoData.Count}
 }
 function InspectBackupFile([string]$srcPath){
@@ -208,13 +215,16 @@ function InspectBackupFile([string]$srcPath){
    elseif($it.PSObject.Properties['deadline'] -and $null -ne $it.deadline -and $it.deadline.leads){$rawLeads=@($it.deadline.leads)}
    $cleanLeads=@($rawLeads|ForEach-Object {[int]$_}|Where-Object {$_ -ge 1 -and $_ -le 525600}|Sort-Object -Unique)
    $noDeadline=$it.PSObject.Properties['hasDeadline'] -and ($it.hasDeadline -is [bool]) -and (-not $it.hasDeadline)
-   if($cleanLeads.Count -eq 0 -and !$noDeadline){$cleanLeads=@(10)}
+   $explicitZero=$it.PSObject.Properties['reminderCount'] -and $it.reminderCount -isnot [bool] -and $it.reminderCount -is [ValueType] -and $it.reminderCount -eq 0
+   if($cleanLeads.Count -eq 0 -and !$noDeadline -and !$explicitZero){$cleanLeads=@(10)}
    if($cleanLeads.Count -gt 8){$cleanLeads=@($cleanLeads[0..7])}
    $topicVal=if($it.PSObject.Properties['topic'] -and $it.topic){[string]$it.topic}else{'行动'}
    $slotVal=if($it.PSObject.Properties['slot'] -and $it.slot -eq 'evening'){'evening'}else{'day'}
    $noteVal=if($it.PSObject.Properties['note'] -and $it.note){[string]$it.note}else{''}
    $doneVal=if($it.PSObject.Properties['done']){[bool]$it.done}else{$false}
-   $newTasks+=[pscustomobject]@{id=$tid;title=$tt;topic=$topicVal;slot=$slotVal;focused=$false;note=$noteVal;end=(EpochMsToTicks $endMs).ToString();leads=$cleanLeads;done=$doneVal}
+   $task=[pscustomobject]@{id=$tid;title=$tt;topic=$topicVal;slot=$slotVal;focused=$false;note=$noteVal;end=(EpochMsToTicks $endMs).ToString();leads=$cleanLeads;done=$doneVal;hasDeadline=(!$noDeadline)}
+   CopyBackupTaskFields $it $task
+   $newTasks+=$task
   }
  }
  $newExps=@();$skipExps=0;$needPhotos=@{}
@@ -276,6 +286,7 @@ function CommitBackupImport($plan){
  }
  $plannedCount=0;$now=Get-Date
  if($plan.newTasks.Count -gt 0){
+  WriteRecords (@(Records)+@($plan.newTasks))
   foreach($r in $plan.newTasks){
    if(!$r.done){
     $endLocal=[datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime()
@@ -286,7 +297,6 @@ function CommitBackupImport($plan){
     }
    }
   }
-  WriteRecords (@(Records)+@($plan.newTasks))
  }
  if($plan.newExps.Count -gt 0){WriteExperiences (@($plan.newExps)+@(LoadExperiences))}
  if($plan.newPool.Count -gt 0){WritePool (@($plan.newPool)+@(LoadPool))}
@@ -313,8 +323,9 @@ function FmtRange([int]$mins){
 function LoadTasks([string]$path){
  if(!(Test-Path -LiteralPath $path)){return}
  $raw=[IO.File]::ReadAllText($path,[Text.Encoding]::UTF8)
- if(!$raw.Trim()){return}
+ if(!$raw.Trim()){throw '任务数据文件为空'}
  $parsed=$raw|ConvertFrom-Json
+ if($raw.Trim() -match '^\[\s*\]$'){return}
  $rows=@($parsed)
  foreach($r in $rows){
   if($null -eq $r -or !$r.id -or !$r.end -or $null -eq $r.leads){throw '记录缺少必要字段'}
@@ -341,10 +352,18 @@ function Records([switch]$ReadOnly){
  [IO.File]::WriteAllText($db,'[]',[Text.UTF8Encoding]::new($false))
  $script:loadNote='任务数据文件已损坏且没有可用备份，已以空列表启动。'+[Environment]::NewLine+'损坏的文件另存为：'+$saved
 }
+function WriteAtomicText([string]$path,[string]$json,$backup){
+ $tmp=Join-Path ([IO.Path]::GetDirectoryName($path)) ([IO.Path]::GetRandomFileName())
+ try{
+  [IO.File]::WriteAllText($tmp,$json,[Text.UTF8Encoding]::new($false))
+  if([IO.File]::Exists($path)){
+   if($null -eq $backup){[IO.File]::Replace($tmp,$path,[System.Management.Automation.Language.NullString]::Value)}
+   else{[IO.File]::Replace($tmp,$path,$backup)}
+  }else{[IO.File]::Move($tmp,$path)}
+ }finally{if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
+}
 function WriteJsonAtomic([string]$path,$rows){
- $tmp="$path.new"
- [IO.File]::WriteAllText($tmp,(ConvertTo-Json -InputObject @($rows) -Depth 6),[Text.UTF8Encoding]::new($false))
- if(Test-Path -LiteralPath $path){[IO.File]::Replace($tmp,$path,"$path.bak")}else{[IO.File]::Move($tmp,$path)}
+ WriteAtomicText $path (ConvertTo-Json -InputObject @($rows) -Depth 8) "$path.bak"
 }
 function WriteRecords($rows){WriteJsonAtomic $db $rows}
 function LoadArraySafe([string]$path){
@@ -352,10 +371,18 @@ function LoadArraySafe([string]$path){
  try{
   $raw=[IO.File]::ReadAllText($path,[Text.Encoding]::UTF8)
   if(!$raw.Trim()){return @()}
-  return @($raw|ConvertFrom-Json)
+  $items=$raw|ConvertFrom-Json
+  foreach($item in $items){$item}
+  return
  }catch{
   $bak="$path.bak"
-  if(Test-Path -LiteralPath $bak){try{return @([IO.File]::ReadAllText($bak,[Text.Encoding]::UTF8)|ConvertFrom-Json)}catch{}}
+  if(Test-Path -LiteralPath $bak){
+   try{
+    $items=[IO.File]::ReadAllText($bak,[Text.Encoding]::UTF8)|ConvertFrom-Json
+    foreach($item in $items){$item}
+    return
+   }catch{}
+  }
   return @()
  }
 }
@@ -381,6 +408,33 @@ function StyleBtn($b,$bg,$fg,$border){
  $b.FlatStyle='Flat';$b.BackColor=$bg;$b.ForeColor=$fg;$b.Cursor=[Windows.Forms.Cursors]::Hand
  $b.FlatAppearance.BorderSize=if($border){1}else{0}
  if($border){$b.FlatAppearance.BorderColor=$border}
+}
+function FindFocusTracks([string]$launcher){
+ if(!$launcher){return}
+ $root=[IO.Path]::GetDirectoryName($launcher)
+ $music=Join-Path $root 'Music'
+ if(!(Test-Path -LiteralPath $music -PathType Container)){
+  $music=Join-Path $root '..\android\src\main\res\raw'
+ }
+ foreach($track in @(
+  @{name='圆舞曲';file='chopin_waltz.mp3';style='钢琴'},
+  @{name='前奏曲';file='chopin_prelude.mp3';style='钢琴'},
+  @{name='雨中萨克斯';file='rainy_sax.mp3';style='爵士'},
+  @{name='竹间月';file='bamboo_moon.mp3';style='东方'},
+  @{name='深空';file='deep_space.mp3';style='氛围'},
+  @{name='日落节拍';file='sunset_beats.mp3';style='轻节拍'}
+ )){
+  $file=Join-Path $music $track.file
+  if([IO.File]::Exists($file)){
+   [pscustomobject]@{name=$track.name;style=$track.style;path=[IO.Path]::GetFullPath($file)}
+  }
+ }
+}
+function SyncFocusPlayback($player,[bool]$running,[bool]$reset){
+ if(!$player){return}
+ if($reset){$player.Stop()}
+ elseif($running){$player.Play()}
+ else{$player.Pause()}
 }
 # Topmost reminder window. Its own process logs what the user's desktop actually showed.
 function ShowReminder([string]$heading,[string]$detail,[string]$tag,[bool]$late=$false){
@@ -611,22 +665,99 @@ try{
   $g.DrawString($txt,$fRingFont,$brTx,[Drawing.RectangleF]::new(0,0,52,52),$sfC);$brTx.Dispose();$sfC.Dispose()
  })
  $focusKicker=AddCtrl $focusStrip Label '此刻专注锚点' 78 10 140 16;$focusKicker.ForeColor=$C_ACCENT;$focusKicker.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold)
- $focusTitle=AddCtrl $focusStrip Label '在下方选择一件任务设为此刻专注，或直接开启 25 分钟安静专注' 78 28 356 20;$focusTitle.ForeColor=$C_INK;$focusTitle.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Bold)
+ $focusTitle=AddCtrl $focusStrip Label '在下方选择一件任务设为此刻专注，或直接开启 25 分钟安静专注' 78 28 248 20;$focusTitle.AutoEllipsis=$true;$focusTitle.ForeColor=$C_INK;$focusTitle.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Bold)
  $focus15=AddCtrl $focusStrip Button '15m' 442 16 40 26;$focus25=AddCtrl $focusStrip Button '25m' 486 16 40 26;$focus45=AddCtrl $focusStrip Button '45m' 530 16 40 26
  foreach($fb in @($focus15,$focus25,$focus45)){$fb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)}
  $focusToggle=AddCtrl $focusStrip Button '开始专注' 578 15 74 28;StyleBtn $focusToggle $C_ACCENT $C_ON_ACCENT $null;$focusToggle.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
 
- $focusTimer=New-Object Windows.Forms.Timer;$focusTimer.Interval=1000
- $focusTimer.Add_Tick({
-  if($script:focusRemainSec -gt 1){
-   $script:focusRemainSec--
-   $focusRing.Invalidate()
-  }else{
-   $focusTimer.Stop();$script:focusRunning=$false;$script:focusRemainSec=$script:focusTotalSec
-   SyncFocusUI;[Media.SystemSounds]::Asterisk.Play()
-   SetStatus '这一段专注已完成，可在上方「记一笔这一段时间」留下一句感受。'
+ $script:focusPlayer=$null
+ $script:focusTrack=$null
+ $focusMusic=AddCtrl $focusStrip Button '♪ 音乐' 335 15 94 28
+ $focusMusic.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $focusMusicMenu=New-Object Windows.Forms.ContextMenuStrip
+ function CloseFocusMusic {
+  if($script:focusPlayer){$script:focusPlayer.Close()}
+  $script:focusPlayer=$null
+  $script:focusTrack=$null
+  $focusMusic.Text='♪ 音乐'
+ }
+ function SelectFocusMusic($track) {
+  CloseFocusMusic
+  if(!$track){return}
+  try{
+   Add-Type -AssemblyName PresentationCore
+   $script:focusPlayer=New-Object System.Windows.Media.MediaPlayer
+   $script:focusTrack=$track
+   $script:focusPlayer.Volume=0.45
+   $script:focusPlayer.add_MediaEnded({
+    param($source,$eventArgs)
+    if($source -eq $script:focusPlayer){
+     $source.Position=[TimeSpan]::Zero
+     if($script:focusRunning){$source.Play()}
+    }
+   })
+   $script:focusPlayer.add_MediaFailed({
+    param($source,$eventArgs)
+    if($source -eq $script:focusPlayer){
+     CloseFocusMusic
+     SetStatus '音乐文件无法播放，请重新选择。'
+    }
+   })
+   $script:focusPlayer.Open([Uri]::new($track.path))
+   $focusMusic.Text='♪ '+$track.name
+   if($script:focusRunning){$script:focusPlayer.Play()}
+   else{SetStatus ('开始或继续专注时播放《'+$track.name+'》。')}
+  }catch{
+   CloseFocusMusic
+   SetStatus '无法播放音乐，请检查系统媒体组件和音频文件。'
   }
+ }
+ foreach($track in @(FindFocusTracks $env:GROW_LAUNCHER)){
+  $entry=$focusMusicMenu.Items.Add($track.style+' · '+$track.name)
+  $entry.Tag=$track
+  $entry.Add_Click({param($sender,$eventArgs) SelectFocusMusic $sender.Tag})
+ }
+ $chooseMusic=$focusMusicMenu.Items.Add('选择本地音乐…')
+ $chooseMusic.Add_Click({
+  $picker=New-Object Windows.Forms.OpenFileDialog
+  try{
+   $picker.Filter='音乐文件|*.mp3;*.wav;*.m4a;*.wma'
+   if($picker.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){
+    SelectFocusMusic ([pscustomobject]@{name='本地音乐';path=$picker.FileName})
+   }
+  }finally{$picker.Dispose()}
  })
+ $muteMusic=$focusMusicMenu.Items.Add('关闭音乐')
+ $muteMusic.Add_Click({CloseFocusMusic})
+ $focusMusic.Add_Click({
+  foreach($entry in $focusMusicMenu.Items){
+   $entry.Checked=($null -ne $entry.Tag -and $entry.Tag -eq $script:focusTrack)
+  }
+  $muteMusic.Checked=($null -eq $script:focusTrack)
+  $chooseMusic.Checked=($null -ne $script:focusTrack -and $script:focusTrack.name -eq '本地音乐')
+  $focusMusicMenu.Show($focusMusic,0,$focusMusic.Height)
+ })
+ $form.Add_FormClosed({CloseFocusMusic;$focusMusicMenu.Dispose()})
+
+ $focusClock=[Diagnostics.Stopwatch]::new()
+ $focusTimer=New-Object Windows.Forms.Timer
+ $focusTimer.Interval=250
+ function UpdateFocusTime {
+  $remaining=[Math]::Max(0,$script:focusTotalSec-[int][Math]::Floor($focusClock.Elapsed.TotalSeconds))
+  if($remaining -eq $script:focusRemainSec){return}
+  $script:focusRemainSec=$remaining
+  $focusRing.Invalidate()
+  if($remaining -gt 0){return}
+  $focusTimer.Stop()
+  $focusClock.Reset()
+  $script:focusRunning=$false
+  $script:focusRemainSec=$script:focusTotalSec
+  SyncFocusPlayback $script:focusPlayer $false $true
+  SyncFocusUI
+  [Media.SystemSounds]::Asterisk.Play()
+  SetStatus '这一段专注已完成，可在上方记下感受。'
+ }
+ $focusTimer.Add_Tick({UpdateFocusTime})
 
  # 1C. Filter bar + Borderless Task List + Lift-Only-Active Action Strip
  $tFltPanel=New-Object Windows.Forms.Panel;$tFltPanel.SetBounds(32,178,664,28);$tFltPanel.BackColor=$C_CANVAS;$pnlToday.Controls.Add($tFltPanel)
@@ -726,7 +857,8 @@ try{
   $g.SmoothingMode='AntiAlias';$g.TextRenderingHint='ClearTypeGridFit'
   $sel=($e.State -band [Windows.Forms.DrawItemState]::Selected) -ne 0
   $at=[datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime()
-  $overdue=(!$r.done) -and ($at -le (Get-Date))
+  $hasEnd=(!$r.PSObject.Properties['hasDeadline']) -or [bool]$r.hasDeadline
+  $overdue=$hasEnd -and (!$r.done) -and ($at -le (Get-Date))
   $brBg=New-Object Drawing.SolidBrush($C_CANVAS);$g.FillRectangle($brBg,$b);$brBg.Dispose()
   if($sel){
    $gpCard=RoundPath ($b.X+1) ($b.Y+2) ($b.Width-3) ($b.Height-5) 6
@@ -751,12 +883,14 @@ try{
   $brT=New-Object Drawing.SolidBrush($(if($r.done){$C_MUTED}else{$C_INK}))
   $g.DrawString($titleTxt,$tFont,$brT,[Drawing.RectangleF]::new($b.X+38,$b.Y+10,$b.Width-170,22),$sfEll);$brT.Dispose()
   $sfR=New-Object Drawing.StringFormat;$sfR.Alignment='Far';$sfR.FormatFlags=[Drawing.StringFormatFlags]::NoWrap
-  $cdTxt=if($r.done){'已落袋'}else{Countdown $at}
+  $cdTxt=if($r.done){'已落袋'}elseif($hasEnd){Countdown $at}else{''}
   $brCd=New-Object Drawing.SolidBrush($(if($r.done){$C_MUTED}elseif($overdue){$C_URGENT}elseif($r.slot -eq 'evening'){$C_EVE}else{$C_ACCENT}))
   $g.DrawString($cdTxt,$fBadge,$brCd,[Drawing.RectangleF]::new($b.Right-128,$b.Y+12,116,18),$sfR);$brCd.Dispose();$sfR.Dispose()
   $slotTxt=if($r.slot -eq 'evening'){'今晚留白'}else{'今日专注'}
   $leadDesc=(@($r.leads)|ForEach-Object {LeadLabel ([int]$_)}) -join ' / '
-  $subTxt=('{0}  ·  {1}  ·  结束 {2:MM-dd HH:mm}  ·  提前 {3}' -f $r.topic,$slotTxt,$at,$leadDesc)
+  $subTxt=('{0}  ·  {1}' -f $r.topic,$slotTxt)
+  if($hasEnd){$subTxt+=('  ·  结束 {0:MM-dd HH:mm}' -f $at)}
+  if($leadDesc){$subTxt+='  ·  提前 '+$leadDesc}
   $brS=New-Object Drawing.SolidBrush($C_MUTED)
   $g.DrawString($subTxt,$fSub,$brS,[Drawing.RectangleF]::new($b.X+38,$b.Y+33,$b.Width-52,18),$sfEll);$brS.Dispose();$sfEll.Dispose()
   if(!$sel){$pSep=New-Object Drawing.Pen($C_REC,1);$g.DrawLine($pSep,$b.X+38,$b.Bottom-1,$b.Right-10,$b.Bottom-1);$pSep.Dispose()}
@@ -839,10 +973,11 @@ try{
    $focusTitle.Text=[string]$ft.title
   }else{
    $focusKicker.Text=if($script:focusRunning){'正在安静专注'}else{'此刻专注锚点'}
-   $focusTitle.Text='选定一条任务点下方「设为专注」，或直接开始计时'
+   $focusTitle.Text='选定一条待办，或直接开始计时'
   }
   $focusRing.Invalidate()
-  $focusToggle.Text=if($script:focusRunning){'先停一下'}else{'开始专注'}
+  StyleBtn $focusMusic $C_CARD $C_ACCENT $C_LINE
+  $focusToggle.Text=if($script:focusRunning){'暂停'}elseif($focusClock.ElapsedTicks -gt 0){'继续'}else{'开始专注'}
   StyleBtn $focusToggle $(if($script:focusRunning){$C_CARD}else{$C_ACCENT}) $(if($script:focusRunning){$C_ACCENT}else{$C_ON_ACCENT}) $(if($script:focusRunning){$C_LINE}else{$null})
   foreach($pair in @(@($focus15,15),@($focus25,25),@($focus45,45))){
    $on=($script:focusTotalSec -eq ($pair[1]*60))
@@ -1162,12 +1297,34 @@ try{
   $capInput.Text='';$script:capFromTask='';$script:capPhotos=@();SetCaptureOpen $false;RefreshNav
   SetStatus "已记入 $range 时间段与经历手记。"
  })
- $focus15.Add_Click({$focusTimer.Stop();$script:focusRunning=$false;$script:focusTotalSec=15*60;$script:focusRemainSec=15*60;SyncFocusUI})
- $focus25.Add_Click({$focusTimer.Stop();$script:focusRunning=$false;$script:focusTotalSec=25*60;$script:focusRemainSec=25*60;SyncFocusUI})
- $focus45.Add_Click({$focusTimer.Stop();$script:focusRunning=$false;$script:focusTotalSec=45*60;$script:focusRemainSec=45*60;SyncFocusUI})
+ foreach($duration in @($focus15,$focus25,$focus45)){
+  $duration.Tag=[int]$duration.Text.TrimEnd('m')
+  $duration.Add_Click({
+   param($sender,$eventArgs)
+   $focusTimer.Stop()
+   $focusClock.Reset()
+   $script:focusRunning=$false
+   $script:focusTotalSec=([int]$sender.Tag) * 60
+   $script:focusRemainSec=$script:focusTotalSec
+   SyncFocusPlayback $script:focusPlayer $false $true
+   SyncFocusUI
+  })
+ }
  $focusToggle.Add_Click({
-  if($script:focusRunning){$focusTimer.Stop();$script:focusRunning=$false;SetStatus '已暂停专注计时。'}
-  else{$script:focusRunning=$true;$focusTimer.Start();SetStatus '正在安静专注…'}
+  if($script:focusRunning){
+   $focusClock.Stop()
+   $focusTimer.Stop()
+   UpdateFocusTime
+   if(!$script:focusRunning){return}
+   $script:focusRunning=$false
+   SetStatus '已暂停专注计时。'
+  }else{
+   $script:focusRunning=$true
+   $focusClock.Start()
+   $focusTimer.Start()
+   SetStatus '正在专注…'
+  }
+  SyncFocusPlayback $script:focusPlayer $script:focusRunning $false
   SyncFocusUI
  })
  $focusRing.Add_Click({$focusToggle.PerformClick()})

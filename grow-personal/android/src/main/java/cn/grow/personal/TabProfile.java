@@ -11,6 +11,13 @@ import java.util.*;
  */
 public class TabProfile {
 
+    private static void chooseSound(Main m, int index) {
+        String key = AmbientAudio.SOUNDS[index][0];
+        Store.setAmbientSound(m, key);
+        if (m.soundPreview != null) m.previewSound(key);
+        m.home();
+    }
+
     static void renderProfileTab(Main m) {
         Store.GlobalStats g = Store.computeGlobalStats(m, 2);
 
@@ -58,36 +65,6 @@ public class TabProfile {
         tvMotto.setPadding(0, m.dp(12), 0, 0);
         tvMotto.setOnClickListener(v -> showMottoDialog(m));
 
-        // Dedicated Interactive Cookie & Credential Quick Card (Screenshot 1 top card!)
-        LinearLayout cookieCard = new LinearLayout(m);
-        cookieCard.setOrientation(LinearLayout.HORIZONTAL);
-        cookieCard.setGravity(Gravity.CENTER_VERTICAL);
-        cookieCard.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 22));
-        cookieCard.setPadding(m.dp(16), m.dp(13), m.dp(14), m.dp(13));
-        cookieCard.setOnClickListener(v -> Updater.showCredentialSheet(m));
-        CraftViews.attachPressScale(cookieCard);
-        m.page.addView(cookieCard, m.vParams(0, 12));
-
-        CraftViews.SquircleIconView ckIcon = new CraftViews.SquircleIconView(m, 0xFFF5A623, "key");
-        LinearLayout.LayoutParams ckIcLp = new LinearLayout.LayoutParams(m.dp(38), m.dp(38));
-        ckIcLp.setMargins(0, 0, m.dp(13), 0);
-        cookieCard.addView(ckIcon, ckIcLp);
-
-        LinearLayout ckMid = new LinearLayout(m);
-        ckMid.setOrientation(LinearLayout.VERTICAL);
-        cookieCard.addView(ckMid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        m.text(ckMid, "更新 Cookie 与访问凭证", 15, m.INK, true);
-        m.text(ckMid, Updater.cookieSummary(m), 11.5f, m.MUTED, false).setPadding(0, m.dp(2), 0, 0);
-
-        TextView btnOneTapPaste = m.text(cookieCard, "粘贴更新", 11.5f, m.ACCENT, true);
-        btnOneTapPaste.setBackground(m.round(m.ACCENT_SOFT, 0, 11));
-        btnOneTapPaste.setPadding(m.dp(11), m.dp(6), m.dp(11), m.dp(6));
-        btnOneTapPaste.setOnClickListener(v -> {
-            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            if (Updater.pasteCredentialFromClipboard(m)) m.home();
-        });
-        CraftViews.attachPressScale(btnOneTapPaste);
-
         // 3-Column Quick Strip (未来倒计时 | 专注历史 | 备份恢复)
         LinearLayout quickCard = new LinearLayout(m);
         quickCard.setOrientation(LinearLayout.HORIZONTAL);
@@ -97,7 +74,7 @@ public class TabProfile {
 
         TabTodo.addQuickTile(m, quickCard, 0xFF34C759, "clock", "未来倒计时", v -> TabTodo.showCountdownsDialog(m));
         TabTodo.addQuickTile(m, quickCard, 0xFF3E7BFA, "chart", "专注历史记录", v -> { m.tab = 3; m.home(); });
-        TabTodo.addQuickTile(m, quickCard, 0xFF5856D6, "backup", "备份 | 恢复", v -> m.showBackupMenu());
+        TabTodo.addQuickTile(m, quickCard, 0xFF5856D6, "backup", "数据导入", v -> m.showBackupMenu());
 
         // ---- GROUP 1: 外观 (Screenshot 1 Glass Group + 1-Tap Direct Inline Selectors) ----
         groupTitle(m, "外观");
@@ -250,40 +227,34 @@ public class TabProfile {
         for (int i = 0; i < minVals.length; i++) if (minVals[i] == defMins) { minSel = i; break; }
         addInlinePillStrip(m, grpFocus, minLabels, minSel, idx -> {
             Store.setDefaultFocusMins(m, minVals[idx]);
-            m.home();
         });
         addIndentedDivider(m, grpFocus);
 
-        // 2.2 默认白噪音 (Direct 1-Tap 6-Sound Strip + Inline Preview/Stop Pill!)
         final String curSound = Store.getAmbientSound(m);
-        LinearLayout sndHead = addInlineHeader(m, grpFocus, 0xFFED9A3B, "sound", "默认离线白噪音", AmbientAudio.labelOf(curSound));
-        TextView previewBtn = m.text(sndHead, m.soundPreviewing ? "■ 停止" : "▶ 试听", 11.5f, m.soundPreviewing ? m.ON_ACCENT : m.ACCENT, true);
-        previewBtn.setBackground(m.round(m.soundPreviewing ? m.ACCENT : m.ACCENT_SOFT, 0, 12));
+        LinearLayout sndHead = addInlineHeader(m, grpFocus, 0xFFED9A3B, "sound", "专注音乐", AmbientAudio.labelOf(curSound) + "  ·  换曲 ›");
+        TextView previewBtn = m.text(sndHead, m.soundPreview != null ? "■ 停止" : "▶ 试听", 11.5f, m.soundPreview != null ? m.ON_ACCENT : m.ACCENT, true);
+        previewBtn.setBackground(m.round(m.soundPreview != null ? m.ACCENT : m.ACCENT_SOFT, 0, 12));
         previewBtn.setPadding(m.dp(11), m.dp(5), m.dp(11), m.dp(5));
         previewBtn.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            if (m.soundPreviewing) {
-                AmbientAudio.stop();
-                m.soundPreviewing = false;
-            } else {
-                AmbientAudio.start(curSound);
-                m.soundPreviewing = true;
-            }
+            if (m.soundPreview != null) m.stopSoundPreview();
+            else m.previewSound(curSound);
             m.home();
         });
         CraftViews.attachPressScale(previewBtn);
 
-        String[] sndLabels = new String[AmbientAudio.SOUNDS.length];
-        int sndSel = 0;
-        for (int i = 0; i < AmbientAudio.SOUNDS.length; i++) {
-            sndLabels[i] = AmbientAudio.SOUNDS[i][1];
-            if (AmbientAudio.SOUNDS[i][0].equals(curSound)) sndSel = i;
-        }
-        addInlinePillStrip(m, grpFocus, sndLabels, sndSel, idx -> {
-            String key = AmbientAudio.SOUNDS[idx][0];
-            Store.setAmbientSound(m, key);
-            if (m.soundPreviewing) AmbientAudio.start(key);
-            m.home();
+        sndHead.setOnClickListener(v -> {
+            String[] labels = new String[AmbientAudio.SOUNDS.length];
+            int selected = -1;
+            for (int i = 0; i < labels.length; i++) {
+                String[] sound = AmbientAudio.SOUNDS[i];
+                labels[i] = sound[1] + "   ·   " + sound[2];
+                if (sound[0].equals(curSound)) selected = i;
+            }
+            AlertDialog dialog = CraftViews.createGlassMenu(m, m.th, m.liquidGlass, "设置默认曲目", labels,
+                selected, pick -> chooseSound(m, pick));
+            m.trackDialog(dialog);
+            dialog.show();
         });
         addIndentedDivider(m, grpFocus);
 
@@ -292,7 +263,6 @@ public class TabProfile {
         addInlineHeader(m, grpFocus, 0xFF5C6CE6, "home", "启动首屏", "下次打开应用时默认进入");
         addInlinePillStrip(m, grpFocus, new String[]{"待办", "待办集", "统计", "手记"}, stTab, idx -> {
             Store.setStartupTab(m, idx);
-            m.home();
         });
         addIndentedDivider(m, grpFocus);
 
@@ -306,7 +276,7 @@ public class TabProfile {
 
         String verStr = Updater.currentVersionName(m);
         addSettingRow(m, grpApp, 0xFF2F80ED, "update", "检查更新", "当前 v" + verStr + " · 点此检测并应用内直接安装", true, v -> Updater.showUpdateSheet(m));
-        addSettingRow(m, grpApp, 0xFF5856D6, "backup", "导出与恢复备份", "兼容 Windows 桌面端 JSON 备份", true, v -> m.showBackupMenu());
+        addSettingRow(m, grpApp, 0xFF5856D6, "backup", "数据导入与备份", "CSV 任务表格 · 跨端 JSON 备份", true, v -> m.showBackupMenu());
         addSettingRow(m, grpApp, 0xFF6E7B8B, "info", "关于向内生长", "当前 v" + verStr + " · 纯本地数据 · 手动按需更新", false, v -> showAboutSheet(m));
     }
 
@@ -368,10 +338,20 @@ public class TabProfile {
             boolean on = i == selected;
             TextView pill = m.text(row, labels[i], 11.5f, on ? m.ON_ACCENT : m.SUB, on);
             pill.setGravity(Gravity.CENTER);
+            pill.setSelected(on);
             pill.setBackground(m.round(on ? m.ACCENT : m.RECESSED, 0, 11));
             pill.setPadding(m.dp(11), m.dp(6), m.dp(11), m.dp(6));
             pill.setOnClickListener(v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if (pill.isSelected()) return;
+                for (int j = 0; j < row.getChildCount(); j++) {
+                    TextView option = (TextView) row.getChildAt(j);
+                    boolean active = j == idx;
+                    option.setSelected(active);
+                    option.setTextColor(active ? m.ON_ACCENT : m.SUB);
+                    option.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                    option.setBackground(m.round(active ? m.ACCENT : m.RECESSED, 0, 11));
+                }
                 if (cb != null) cb.onPick(idx);
             });
             CraftViews.attachPressScale(pill);
@@ -492,7 +472,16 @@ public class TabProfile {
         box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(18));
         sv.addView(box);
 
-        final AlertDialog[] holder = new AlertDialog[1];
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
+        fillThemeStudio(m, box, d);
+        d.setOnDismissListener(dialog -> {
+            if (!m.isFinishing() && !m.isDestroyed()) m.home();
+        });
+        m.trackDialog(d);
+        d.show();
+    }
+
+    private static void fillThemeStudio(Main m, LinearLayout box, AlertDialog d) {
         m.text(box, "外观主题工作台", 18, m.INK, true);
         m.text(box, "实时调整深浅模式、纸本/流光材质、强调色与毛玻璃浓度", 12, m.MUTED, false)
             .setPadding(0, m.dp(4), 0, m.dp(12));
@@ -517,9 +506,9 @@ public class TabProfile {
         pBadge.setPadding(m.dp(12), m.dp(7), m.dp(12), m.dp(7));
 
         Runnable reopenStudio = () -> {
-            if (holder[0] != null) holder[0].dismiss();
-            m.home();
-            showThemeStudioSheet(m);
+            box.removeAllViews();
+            box.setBackgroundColor(m.ELEVATED);
+            fillThemeStudio(m, box, d);
         };
 
         // 1. 深浅跟随模式
@@ -624,7 +613,7 @@ public class TabProfile {
                 }
             }
             @Override public void onStartTrackingTouch(SeekBar s) {}
-            @Override public void onStopTrackingTouch(SeekBar s) { m.home(); }
+            @Override public void onStopTrackingTouch(SeekBar s) {}
         });
         box.addView(sbGlass, m.vParams(0, 14));
 
@@ -641,22 +630,17 @@ public class TabProfile {
             m.liquidGlass = true;
             Store.setLiquidGlass(m, true);
             m.applyTheme("aurora", true);
-            if (holder[0] != null) holder[0].dismiss();
-            m.home();
+            d.dismiss();
             m.note("已恢复流光默认外观");
         });
         LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         rLp.setMargins(0, 0, m.dp(10), 0);
         resetBtn.setLayoutParams(rLp);
 
-        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
-        holder[0] = d;
         Button okBtn = m.styledButton(foot, "完成", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 10, v -> d.dismiss());
         okBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
         CraftViews.attachPressScale(okBtn);
 
-        m.trackDialog(d);
-        d.show();
     }
 
     static int detectActiveDockPack(Main m) {
@@ -676,7 +660,16 @@ public class TabProfile {
         box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(18));
         sv.addView(box);
 
-        final AlertDialog[] holder = new AlertDialog[1];
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
+        fillDockCustomizer(m, box, d);
+        d.setOnDismissListener(dialog -> {
+            if (!m.isFinishing() && !m.isDestroyed()) m.home();
+        });
+        m.trackDialog(d);
+        d.show();
+    }
+
+    private static void fillDockCustomizer(Main m, LinearLayout box, AlertDialog d) {
         m.text(box, "底部导航与图标定制", 18, m.INK, true);
         m.text(box, "自由更换底栏 5 个标签的图标造型、质感与排列方式", 12, m.MUTED, false)
             .setPadding(0, m.dp(4), 0, m.dp(12));
@@ -716,9 +709,9 @@ public class TabProfile {
         }
 
         Runnable reopen = () -> {
-            if (holder[0] != null) holder[0].dismiss();
-            m.home();
-            showDockCustomizerSheet(m);
+            box.removeAllViews();
+            box.setBackgroundColor(m.ELEVATED);
+            fillDockCustomizer(m, box, d);
         };
 
         // 1. Icon Render Texture (极简线性 | 饱满实心 | 双色琉璃)
@@ -825,14 +818,10 @@ public class TabProfile {
         rLp.setMargins(0, 0, m.dp(10), 0);
         resetBtn.setLayoutParams(rLp);
 
-        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
-        holder[0] = d;
         Button okBtn = m.styledButton(foot, "完成", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 10, v -> d.dismiss());
         okBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
         CraftViews.attachPressScale(okBtn);
 
-        m.trackDialog(d);
-        d.show();
     }
 
     static void showMottoDialog(Main m) {
@@ -882,7 +871,7 @@ public class TabProfile {
 
         String ver = Updater.currentVersionName(m);
         m.text(box, "关于向内生长 v" + ver, 17.5f, m.INK, true);
-        m.text(box, "本地优先的个人专注、习惯与准点提醒工具。\n\n• 专注、任务与手记 100% 存储在手机本地，无需注册登录\n• 支持跨设备导出/导入 JSON 备份（与 Windows 桌面端完全互通）\n• 离线实时合成 6 种白噪音，飞行模式也能安心专注\n• 联网权限仅在手动点击「检查更新」时访问 GitHub Releases", 13.5f, m.SUB, false)
+        m.text(box, "本地优先的个人专注、习惯与准点提醒工具。\n\n• 专注、任务与手记 100% 存储在手机本地，无需注册登录\n• 支持跨设备导出/导入 JSON 备份（与 Windows 桌面端完全互通）\n• 6 首离线曲目来自 craftonautJP 和 Open Lo-Fi（CC0），另有 8 种环境音\n• 联网权限仅在手动点击「检查更新」时访问 GitHub Releases", 13.5f, m.SUB, false)
             .setPadding(0, m.dp(10), 0, m.dp(16));
 
         final AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);

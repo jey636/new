@@ -13,6 +13,7 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public class Store {
+    static SharedPreferences drafts(Context c) { return c.getSharedPreferences("journal_drafts", 0); }
     static SharedPreferences expDb(Context c) { return c.getSharedPreferences("experiences", 0); }
     static SharedPreferences poolDb(Context c) { return c.getSharedPreferences("pool", 0); }
     static SharedPreferences settingsDb(Context c) { return c.getSharedPreferences("settings", 0); }
@@ -124,7 +125,7 @@ public class Store {
     static void setKeepScreenOn(Context c, boolean on) { settingsDb(c).edit().putBoolean("keepScreenOn", on).apply(); }
 
     static String getAmbientSound(Context c) {
-        try { return settingsDb(c).getString("ambientSound", "rain"); } catch (Exception e) { return "rain"; }
+        try { return settingsDb(c).getString("ambientSound", AmbientAudio.DEFAULT_KEY); } catch (Exception e) { return AmbientAudio.DEFAULT_KEY; }
     }
     static void setAmbientSound(Context c, String s) { settingsDb(c).edit().putString("ambientSound", s).apply(); }
 
@@ -228,7 +229,9 @@ public class Store {
     static void cleanupUnusedPhotos(Context c) {
         try {
             HashSet<String> used = new HashSet<>();
-            for (JSONObject ex : loadExperiences(c)) {
+            ArrayList<JSONObject> entries = loadExperiences(c);
+            for (Object raw : drafts(c).getAll().values()) entries.add(new JSONObject(raw.toString()));
+            for (JSONObject ex : entries) {
                 JSONArray ph = ex.optJSONArray("photos");
                 if (ph != null) {
                     for (int i = 0; i < ph.length(); i++) {
@@ -295,7 +298,7 @@ public class Store {
     static JSONObject recordFocusSession(Context c, String taskId, String taskTitle, String topic,
                                          long startMs, long endMs, int durationSec, String reflection) {
         try {
-            int safeSec = Math.max(10, durationSec);
+            int safeSec = Math.max(1, durationSec);
             Calendar cal = Calendar.getInstance();
             cal.setTimeInMillis(endMs);
             String id = "fs_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
@@ -310,7 +313,7 @@ public class Store {
                 .put("durationSec", safeSec)
                 .put("hour", cal.get(Calendar.HOUR_OF_DAY))
                 .put("reflection", reflection == null ? "" : reflection.trim());
-            saveSession(c, s);
+            if (!saveSession(c, s)) return null;
             if (reflection != null && !reflection.trim().isEmpty()) {
                 SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.US);
                 String range = hm.format(new Date(startMs)) + "-" + hm.format(new Date(endMs));
@@ -419,6 +422,9 @@ public class Store {
         int todayMins;
         int totalFocusDays;
         int streakDays;
+        int rangeMins, previousMins, rangeDays, rangeLength;
+        String rangeStart;
+        final ArrayList<JSONObject> rangeSessions = new ArrayList<>();
         final int[] hourlyMins = new int[24];
         final int[] last12DayMins = new int[12];
         final String[] last12DayLabels = new String[12];
@@ -429,8 +435,13 @@ public class Store {
         // distRangeMode: 0=day, 1=week, 2=month
         GlobalStats g = new GlobalStats();
         String today = todayDate();
-        long now = System.currentTimeMillis();
-        long rangeCutoff = distRangeMode == 0 ? 0L : (distRangeMode == 1 ? now - 7L * 86400000L : now - 30L * 86400000L);
+        g.rangeLength = distRangeMode == 0 ? 1 : distRangeMode == 1 ? 7 : 30;
+        Calendar boundary = Calendar.getInstance();
+        boundary.add(Calendar.DAY_OF_MONTH, 1 - g.rangeLength);
+        g.rangeStart = dateOf(boundary.getTimeInMillis());
+        boundary.add(Calendar.DAY_OF_MONTH, -g.rangeLength);
+        String previousStart = dateOf(boundary.getTimeInMillis());
+        HashSet<String> rangeDates = new HashSet<>();
 
         HashMap<String, Integer> dayMap = new HashMap<>();
         String[] d12 = new String[12];
@@ -446,7 +457,7 @@ public class Store {
         for (JSONObject s : loadSessions(c)) {
             int mins = Math.max(1, Math.round(s.optInt("durationSec", 60) / 60f));
             String dt = s.optString("date");
-            long endMs = s.optLong("endMs", 0L);
+            if (dt.isEmpty() && s.optLong("endMs") > 0) dt = dateOf(s.optLong("endMs"));
             g.totalCount++;
             g.totalMins += mins;
             if (!dt.isEmpty()) {
@@ -457,15 +468,18 @@ public class Store {
                 g.todayCount++;
                 g.todayMins += mins;
             }
-            int hr = s.optInt("hour", -1);
-            if (hr >= 0 && hr < 24) g.hourlyMins[hr] += mins;
-
-            boolean inDist = (distRangeMode == 0 && today.equals(dt)) || (distRangeMode > 0 && endMs >= rangeCutoff);
-            if (inDist) {
+            if (dt.compareTo(previousStart) >= 0 && dt.compareTo(g.rangeStart) < 0) g.previousMins += mins;
+            if (dt.compareTo(g.rangeStart) >= 0 && dt.compareTo(today) <= 0) {
+                rangeDates.add(dt);
+                g.rangeSessions.add(s);
+                g.rangeMins += mins;
+                int hr = s.optInt("hour", -1);
+                if (hr >= 0 && hr < 24) g.hourlyMins[hr] += mins;
                 String k = s.optString("taskTitle", "专注");
                 g.distByTitle.put(k, (g.distByTitle.containsKey(k) ? g.distByTitle.get(k) : 0) + mins);
             }
         }
+        g.rangeDays = rangeDates.size();
         g.totalFocusDays = allDays.size();
         g.dailyAvgMins = g.totalFocusDays > 0 ? Math.round((float) g.totalMins / g.totalFocusDays) : 0;
         g.streakDays = computeStreak(allDays);
@@ -513,7 +527,15 @@ public class Store {
     }
 
     static boolean deleteSet(Context c, String id) {
-        return setsDb(c).edit().remove(id).commit();
+        if (id.isEmpty()) return false;
+        SharedPreferences.Editor edit = Alarms.db(c).edit();
+        for (Map.Entry<String, ?> entry : Alarms.db(c).getAll().entrySet()) {
+            try {
+                JSONObject task = new JSONObject(entry.getValue().toString());
+                if (id.equals(task.optString("setId"))) edit.putString(entry.getKey(), task.put("setId", "").toString());
+            } catch (JSONException e) { return false; }
+        }
+        return edit.commit() && setsDb(c).edit().remove(id).commit();
     }
 
     // ---- Future Countdowns (未来倒计时) ----
@@ -645,7 +667,9 @@ public class Store {
                     .put("note", t.optString("note", ""))
                     .put("endMs", t.optLong("end", 0L))
                     .put("leads", t.optJSONArray("leads") != null ? t.optJSONArray("leads") : new JSONArray())
+                    .put("reminderCount", t.optJSONArray("leads") == null ? 0 : t.optJSONArray("leads").length())
                     .put("done", t.optBoolean("done", false))
+                    .put("completedAt", t.optLong("completedAt"))
                     .put("focusMins", t.optInt("focusMins", 25))
                     .put("isHabit", t.optBoolean("isHabit", false))
                     .put("habitGoalMins", t.optInt("habitGoalMins", 0))
@@ -784,6 +808,7 @@ public class Store {
                     .put("note", it.optString("note", ""))
                     .put("end", endMs)
                     .put("done", it.optBoolean("done", false))
+                    .put("completedAt", it.optLong("completedAt"))
                     .put("leads", leadsOut)
                     .put("focusMins", Math.max(1, it.optInt("focusMins", 25)))
                     .put("isHabit", it.optBoolean("isHabit", false))
@@ -918,35 +943,47 @@ public class Store {
         return plan;
     }
 
-    static int commitBackupImport(Context c, BackupPlan plan) {
+    private static void requireSaved(boolean saved, String section) throws IOException {
+        if (!saved) throw new IOException(section + "写入失败，请检查存储空间并重新导入。");
+    }
+
+    static int commitBackupImport(Context c, BackupPlan plan) throws IOException {
         File dir = attDir(c);
         for (Map.Entry<String, byte[]> entry : plan.photoBytes.entrySet()) {
             File out = new File(dir, entry.getKey());
+            if (out.exists() && !out.isFile()) throw new IOException("附件位置不可写：" + out.getName());
             if (!out.exists()) {
-                try (FileOutputStream fos = new FileOutputStream(out)) {
-                    fos.write(entry.getValue());
-                } catch (IOException ignored) {}
+                File temp = File.createTempFile("restore-", ".tmp", dir);
+                try {
+                    try (FileOutputStream fos = new FileOutputStream(temp)) {
+                        fos.write(entry.getValue());
+                        fos.getFD().sync();
+                    }
+                    if (!temp.renameTo(out)) throw new IOException("无法恢复附件：" + out.getName());
+                } finally {
+                    if (temp.exists()) temp.delete();
+                }
             }
         }
         int scheduled = 0;
         if (!plan.newTasks.isEmpty()) {
             SharedPreferences.Editor ed = Alarms.db(c).edit();
             for (JSONObject r : plan.newTasks) ed.putString(r.optString("id"), r.toString());
-            ed.commit();
+            requireSaved(ed.commit(), "任务");
             for (JSONObject r : plan.newTasks) {
                 if (!r.optBoolean("done") && r.optJSONArray("leads") != null && r.optJSONArray("leads").length() > 0) {
                     try { Alarms.plan(c, r, false); scheduled++; } catch (Exception ignored) {}
                 }
             }
         }
-        for (JSONObject ex : plan.newExps) saveExperience(c, ex);
-        for (JSONObject s : plan.newSessions) saveSession(c, s);
-        for (JSONObject s : plan.newSets) saveSet(c, s);
-        for (JSONObject cd : plan.newCountdowns) saveCountdown(c, cd);
+        for (JSONObject ex : plan.newExps) requireSaved(saveExperience(c, ex), "经历");
+        for (JSONObject s : plan.newSessions) requireSaved(saveSession(c, s), "专注记录");
+        for (JSONObject s : plan.newSets) requireSaved(saveSet(c, s), "待办集");
+        for (JSONObject cd : plan.newCountdowns) requireSaved(saveCountdown(c, cd), "倒计时");
         if (!plan.newPool.isEmpty()) {
             ArrayList<JSONObject> merged = new ArrayList<>(plan.newPool);
             merged.addAll(loadPool(c));
-            savePool(c, merged);
+            requireSaved(savePool(c, merged), "待领池");
         }
         return scheduled;
     }

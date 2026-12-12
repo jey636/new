@@ -13,7 +13,7 @@ import java.util.*;
 /**
  * Full-Screen Immersive Focus Timer Activity (Video 00:29-00:41):
  * Scenic sky backdrop + daily calm quote + giant 230dp luminous ring +
- * offline synthesized white noise sheet + early finish / reflection capture.
+ * offline music and soundscapes + early finish / reflection capture.
  */
 public class FocusActivity extends Activity {
     static final String[] QUOTES = {
@@ -39,8 +39,13 @@ public class FocusActivity extends Activity {
     boolean finished = false;
     boolean keepOn = true;
     boolean soundOn = false;
-    String soundKey = "rain";
-    String savedSessionId = null;
+    String soundKey;
+    FocusAudio focusAudio;
+    Runnable refreshSoundSheet;
+    JSONObject savedSession;
+    PendingIntent backgroundAlert;
+    boolean away;
+    String completionSummary;
 
     FrameLayout root;
     CraftViews.ImmersiveRingView ring;
@@ -73,9 +78,11 @@ public class FocusActivity extends Activity {
             remainSec = 0;
             if (restMode) {
                 pauseTimer();
+                focusAudio.stop();
+                soundOn = false;
                 restMode = false;
                 finished = true;
-                AmbientAudio.playCompletionBell();
+                if (!away) AmbientAudio.playCompletionBell();
                 if (ring != null) ring.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                 Toast.makeText(this, "休息结束，神清气爽", Toast.LENGTH_SHORT).show();
                 syncUI();
@@ -108,6 +115,11 @@ public class FocusActivity extends Activity {
         remainSec = totalSec;
         keepOn = Store.isKeepScreenOn(this);
         soundKey = Store.getAmbientSound(this);
+        focusAudio = new FocusAudio(this, () -> {
+            soundOn = false;
+            syncUI();
+            if (refreshSoundSheet != null) refreshSoundSheet.run();
+        });
         quoteIdx = Math.abs((int) (System.currentTimeMillis() / 60000L)) % QUOTES.length;
 
         if (keepOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -225,6 +237,8 @@ public class FocusActivity extends Activity {
 
         tvTitle = new TextView(this);
         tvTitle.setText(taskTitle);
+        tvTitle.setMaxLines(2);
+        tvTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         tvTitle.setTextSize(18);
         tvTitle.setTextColor(Color.WHITE);
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
@@ -313,7 +327,7 @@ public class FocusActivity extends Activity {
         });
 
         icSound = new CraftViews.ActionGlyphView(this, "sound", Color.WHITE);
-        btnSound = dockIconAction(bar, icSound, "白噪音", v -> showAmbientSoundSheet());
+        btnSound = dockIconAction(bar, icSound, "音乐", v -> showAmbientSoundSheet());
 
         icPlay = new CraftViews.ActionGlyphView(this, "pause", Color.WHITE);
         btnPlay = dockIconAction(bar, icPlay, "暂停", v -> {
@@ -325,7 +339,9 @@ public class FocusActivity extends Activity {
         dockIconAction(bar, new CraftViews.ActionGlyphView(this, "reset", Color.WHITE), "重置", v -> {
             finished = false;
             restMode = false;
-            savedSessionId = null;
+            savedSession = null;
+            tvQuote.setText(QUOTES[quoteIdx]);
+            ring.setContentDescription(null);
             sessionStartMs = 0L;
             pauseTimer();
             totalSec = focusMins * 60;
@@ -408,6 +424,7 @@ public class FocusActivity extends Activity {
     void adjustCountdownMinutes(int deltaMins) {
         if (finished || countUpMode || restMode) return;
         if (running) syncClockFromElapsed();
+        if (finished) return;
         int nextRemain = Math.max(60, Math.min(180 * 60, remainSec + deltaMins * 60));
         int appliedDelta = nextRemain - remainSec;
         remainSec = nextRemain;
@@ -436,6 +453,7 @@ public class FocusActivity extends Activity {
             targetEndElapsedMs = SystemClock.elapsedRealtime() + remainSec * 1000L;
         }
         running = true;
+        if (soundOn) focusAudio.play(soundKey);
         if (ring != null) ring.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         if (handler != null) {
             handler.removeCallbacks(tick);
@@ -454,13 +472,34 @@ public class FocusActivity extends Activity {
             }
         }
         running = false;
+        focusAudio.pause();
         if (ring != null) ring.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         if (handler != null) handler.removeCallbacks(tick);
         syncUI();
     }
 
+    @Override protected void onStop() {
+        super.onStop();
+        away = true;
+        if (!isFinishing() && running && !finished && (!countUpMode || restMode)) {
+            backgroundAlert = Alarms.scheduleFocusEnd(this, targetEndElapsedMs, taskTitle, restMode);
+        }
+    }
+
+    private void cancelBackgroundAlert() {
+        if (backgroundAlert == null) return;
+        AlarmManager alarms = getSystemService(AlarmManager.class);
+        if (alarms != null) alarms.cancel(backgroundAlert);
+        backgroundAlert.cancel();
+        backgroundAlert = null;
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (away && nm != null) nm.cancel("focus", 5);
+        cancelBackgroundAlert();
+        away = false;
         if (running && !finished) {
             syncClockFromElapsed();
             if (running && handler != null) {
@@ -477,7 +516,8 @@ public class FocusActivity extends Activity {
         if (restRow != null) restRow.setVisibility(finished ? View.VISIBLE : View.GONE);
         if (finished) {
             ring.setState(1f, "已完成", "点击此处填写心得");
-            tvStatus.setText("太棒了 · 本次专注已记入统计与日历");
+            ring.setContentDescription("专注完成");
+            tvStatus.setText(savedSession != null ? completionSummary : "专注记录保存失败，请检查存储空间");
             btnPlay.setText("写心得");
             if (icPlay != null) icPlay.update("pen", Color.WHITE);
         } else if (restMode) {
@@ -499,9 +539,13 @@ public class FocusActivity extends Activity {
             btnPlay.setText(running ? "暂停" : "继续");
             if (icPlay != null) icPlay.update(running ? "pause" : "play", Color.WHITE);
         }
-        int sndColor = soundOn ? 0xFFA6F5C4 : Color.WHITE;
-        btnSound.setText(soundOn ? AmbientAudio.labelOf(soundKey).split(" ")[0] : "白噪音");
+        if (finished && refreshSoundSheet != null && activeDialog != null) activeDialog.dismiss();
+        ((View) btnSound.getParent()).setEnabled(!finished);
+        ((View) btnSound.getParent()).setAlpha(finished ? 0.5f : 1f);
+        int sndColor = soundOn && running ? 0xFFA6F5C4 : Color.WHITE;
+        btnSound.setText(soundOn ? (running ? "播放中" : "已选曲") : "音乐");
         btnSound.setTextColor(sndColor);
+        ((View) btnSound.getParent()).setContentDescription(soundOn ? "专注音乐 · " + AmbientAudio.labelOf(soundKey) : "选择专注音乐");
         if (icSound != null) icSound.update("sound", sndColor);
     }
 
@@ -525,22 +569,46 @@ public class FocusActivity extends Activity {
     }
 
     void completeSession(int elapsedSec) {
+        if (finished) return;
+        if (activeDialog != null && activeDialog.isShowing()) activeDialog.dismiss();
+        long overrun = !countUpMode && running ? Math.max(0L, SystemClock.elapsedRealtime() - targetEndElapsedMs) : 0;
         pauseTimer();
-        AmbientAudio.stop();
+        focusAudio.stop();
         soundOn = false;
         finished = true;
-        AmbientAudio.playCompletionBell();
+        if (!away) AmbientAudio.playCompletionBell();
         if (ring != null) ring.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-        long endMs = System.currentTimeMillis();
+        long endMs = System.currentTimeMillis() - overrun;
         long startMs = sessionStartMs > 0 ? sessionStartMs : (endMs - elapsedSec * 1000L);
-        JSONObject saved = Store.recordFocusSession(this, taskId, taskTitle, taskTopic, startMs, endMs, Math.max(60, elapsedSec), "");
-        if (saved != null) savedSessionId = saved.optString("id");
+        JSONObject saved = Store.recordFocusSession(this, taskId, taskTitle, taskTopic, startMs, endMs, elapsedSec, "");
+        savedSession = saved;
+        Store.GlobalStats stats = Store.computeGlobalStats(this, 0);
+        String duration = elapsedSec < 60 ? elapsedSec + " 秒" : Store.formatDurationCn(Math.round(elapsedSec / 60f));
+        completionSummary = "本次 " + duration + "  ·  今天第 " + stats.todayCount + " 次  ·  连续 " + stats.streakDays + " 天";
+        if (saved != null && !Store.todayDate().equals(saved.optString("date"))) completionSummary = "本次 " + duration + "  ·  " + saved.optString("date");
         GrowWidget.refreshAll(this);
         syncUI();
+        if (saved != null) {
+            tvQuote.setText("完成了一段专注。今天已累计 " + Store.formatDurationCn(stats.todayMins) + "。");
+            if (!away) {
+                tvStatus.announceForAccessibility("专注完成。" + completionSummary);
+                tvStatus.setScaleX(0.93f);
+                tvStatus.setScaleY(0.93f);
+                tvStatus.animate().scaleX(1f).scaleY(1f).setDuration(280).start();
+            }
+        }
+    }
+
+    void setSoundEnabled(boolean enabled) {
+        soundOn = enabled && !finished;
+        if (!soundOn) focusAudio.stop();
+        else if (running) focusAudio.play(soundKey);
+        syncUI();
+        if (refreshSoundSheet != null) refreshSoundSheet.run();
     }
 
     void showAmbientSoundSheet() {
-        if (isFinishing() || isDestroyed()) return;
+        if (isFinishing() || isDestroyed() || finished) return;
         Themes th = Themes.byKey(Store.getThemeKey(this));
         boolean lg = Store.isLiquidGlass(this);
         ScrollView sv = new ScrollView(this);
@@ -549,80 +617,104 @@ public class FocusActivity extends Activity {
         box.setPadding(dp(20), dp(10), dp(20), dp(18));
         sv.addView(box);
 
-        // Header switch row (Video 00:35 "开启背景音")
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         box.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView hTitle = new TextView(this);
-        hTitle.setText("离线白噪音");
+        hTitle.setText("专注音乐");
         hTitle.setTextSize(17);
         hTitle.setTextColor(th.ink);
         hTitle.setTypeface(Typeface.DEFAULT_BOLD);
         head.addView(hTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        CraftViews.GlassSwitchView sw = new CraftViews.GlassSwitchView(this, soundOn, 0xFF4CD964, th.hairline);
+        CraftViews.GlassSwitchView sw = new CraftViews.GlassSwitchView(this, soundOn, th.accent, th.hairline);
         LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(48), dp(28));
         head.addView(sw, swLp);
-        sw.setOnClickListener(v -> {
-            soundOn = !soundOn;
-            sw.setChecked(soundOn);
-            if (soundOn) AmbientAudio.start(soundKey);
-            else AmbientAudio.stop();
-            syncUI();
-        });
-
         TextView hint = new TextView(this);
-        hint.setText("纯本地实时合成，飞行模式也可安静播放");
         hint.setTextSize(12);
         hint.setTextColor(th.muted);
-        hint.setPadding(0, dp(4), 0, dp(12));
+        hint.setPadding(0, dp(4), 0, dp(14));
         box.addView(hint);
 
-        final TextView[] tiles = new TextView[AmbientAudio.SOUNDS.length];
-        Runnable syncTiles = () -> {
-            for (int i = 0; i < AmbientAudio.SOUNDS.length; i++) {
-                boolean sel = AmbientAudio.SOUNDS[i][0].equals(soundKey) && soundOn;
-                GradientDrawable bg = new GradientDrawable();
-                bg.setCornerRadius(dp(14));
-                bg.setColor(sel ? th.accentSoft : th.recessed);
-                if (sel) bg.setStroke(dp(1.5f), th.accent);
-                tiles[i].setBackground(bg);
-                tiles[i].setTextColor(sel ? th.accent : th.ink);
-            }
-        };
-
-        for (int rowIdx = 0; rowIdx < AmbientAudio.SOUNDS.length; rowIdx += 2) {
+        LinearLayout nature = new LinearLayout(this);
+        nature.setOrientation(LinearLayout.VERTICAL);
+        TextView expand = new TextView(this);
+        expand.setTextSize(14);
+        expand.setTextColor(th.sub);
+        expand.setGravity(Gravity.CENTER_VERTICAL);
+        expand.setMinHeight(dp(46));
+        expand.setOnClickListener(v -> {
+            nature.setVisibility(nature.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+            boolean visible = nature.getVisibility() == View.VISIBLE;
+            expand.setText(visible ? "收起环境音  −" : "更多环境音  ＋");
+            expand.setContentDescription(visible ? "收起环境音" : "展开环境音");
+        });
+        TextView[] tiles = new TextView[AmbientAudio.SOUNDS.length];
+        for (int i = 0; i < tiles.length; i += 2) {
             LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rLp.setMargins(0, 0, 0, dp(8));
-            box.addView(row, rLp);
-            for (int c = 0; c < 2 && rowIdx + c < AmbientAudio.SOUNDS.length; c++) {
-                final int idx = rowIdx + c;
+            LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, -2);
+            rowLayout.bottomMargin = dp(8);
+            (i < AmbientAudio.RECORDINGS.length ? box : nature).addView(row, rowLayout);
+            for (int column = 0; column < 2 && i + column < tiles.length; column++) {
+                String[] sound = AmbientAudio.SOUNDS[i + column];
                 TextView tile = new TextView(this);
-                tile.setText(AmbientAudio.SOUNDS[idx][1] + "\n" + AmbientAudio.SOUNDS[idx][2]);
-                tile.setTextSize(13);
-                tile.setPadding(dp(14), dp(12), dp(14), dp(12));
+                tiles[i + column] = tile;
+                if (i < AmbientAudio.RECORDINGS.length) {
+                    String detail = sound[2] + "   " + sound[3];
+                    android.text.SpannableString title = new android.text.SpannableString(sound[1] + "\n" + detail);
+                    int start = sound[1].length() + 1;
+                    title.setSpan(new android.text.style.RelativeSizeSpan(0.8f), start, title.length(), 0);
+                    title.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, start - 1, 0);
+                    tile.setText(title);
+                } else tile.setText(sound[1]);
+                tile.setContentDescription(sound[1]);
+                tile.setTextSize(14);
+                tile.setGravity(Gravity.CENTER);
+                tile.setMinHeight(dp(46));
+                tile.setLineSpacing(dp(4), 1f);
+                tile.setPadding(dp(8), dp(12), dp(8), dp(12));
                 tile.setOnClickListener(v -> {
+                    if (finished) return;
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    soundKey = AmbientAudio.SOUNDS[idx][0];
+                    boolean turnOff = soundOn && soundKey.equals(sound[0]);
+                    soundKey = sound[0];
                     Store.setAmbientSound(this, soundKey);
-                    soundOn = true;
-                    sw.setChecked(true);
-                    AmbientAudio.start(soundKey);
-                    syncTiles.run();
-                    syncUI();
+                    setSoundEnabled(!turnOff);
                 });
                 CraftViews.attachPressScale(tile);
-                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (c == 0) tLp.setMargins(0, 0, dp(8), 0);
-                row.addView(tile, tLp);
-                tiles[idx] = tile;
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+                if (column == 0) lp.rightMargin = dp(8);
+                row.addView(tile, lp);
             }
         }
-        syncTiles.run();
+        box.addView(expand);
+        box.addView(nature);
+        boolean recorded = AmbientAudio.recordingOf(soundKey) != 0;
+        nature.setVisibility(recorded ? View.GONE : View.VISIBLE);
+        expand.setText(recorded ? "更多环境音  ＋" : "收起环境音  −");
+        expand.setContentDescription(recorded ? "展开环境音" : "收起环境音");
+        sw.setOnClickListener(v -> setSoundEnabled(!soundOn));
+        refreshSoundSheet = () -> {
+            sw.setChecked(soundOn);
+            sw.setContentDescription(soundOn ? "关闭音乐" : "开启音乐");
+            String status = running ? "正在播放" : "继续计时后播放";
+            hint.setText(soundOn ? status + " · " + AmbientAudio.labelOf(soundKey) : (running ? "点选曲目，即可循环播放" : "选好曲目，继续计时后播放"));
+            for (int i = 0; i < tiles.length; i++) {
+                boolean selected = soundOn && soundKey.equals(AmbientAudio.SOUNDS[i][0]);
+                TextView tile = tiles[i];
+                if (tile.getBackground() != null && tile.isSelected() == selected) continue;
+                tile.setSelected(selected);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(dp(14));
+                bg.setColor(selected ? th.accentSoft : th.recessed);
+                if (selected) bg.setStroke(dp(1.5f), th.accent);
+                tile.setBackground(bg);
+                tile.setTextColor(selected ? th.accent : th.ink);
+            }
+        };
+        refreshSoundSheet.run();
 
         // Ambient sound independent volume slider
         LinearLayout volRow = new LinearLayout(this);
@@ -633,17 +725,25 @@ public class FocusActivity extends Activity {
         box.addView(volRow, vLp);
 
         TextView volLbl = new TextView(this);
-        volLbl.setText("背景音量");
+        volLbl.setText("音量  " + focusAudio.volumePercent() + "%");
+        volLbl.setMinWidth(dp(72));
         volLbl.setTextSize(12.5f);
         volLbl.setTextColor(th.sub);
         volRow.addView(volLbl);
 
         SeekBar sb = new SeekBar(this);
-        sb.setMax(90);
-        sb.setProgress(Math.max(0, Math.min(90, Math.round((AmbientAudio.getGain() - 0.05f) * 100f))));
+        sb.setContentDescription("音乐音量");
+        sb.setMinimumHeight(dp(44));
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(th.accent));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(th.accent));
+        sb.setMax(100);
+        sb.setProgress(focusAudio.volumePercent());
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
-                if (fromUser) AmbientAudio.setGain(0.05f + progress / 100f);
+                if (!fromUser) return;
+                focusAudio.setVolume(progress);
+                volLbl.setText("音量  " + progress + "%");
+                Store.settingsDb(FocusActivity.this).edit().putInt("focusVolume", progress).apply();
             }
             @Override public void onStartTrackingTouch(SeekBar s) {}
             @Override public void onStopTrackingTouch(SeekBar s) {}
@@ -654,6 +754,7 @@ public class FocusActivity extends Activity {
 
         final AlertDialog d = CraftViews.createGlassSheet(this, th, lg, sv, true, true);
         TextView doneBtn = new TextView(this);
+        d.setOnDismissListener(dialog -> refreshSoundSheet = null);
         doneBtn.setText("收起");
         doneBtn.setTextSize(14);
         doneBtn.setTextColor(th.onAccent);
@@ -680,6 +781,8 @@ public class FocusActivity extends Activity {
             AlertDialog d = CraftViews.createGlassMenu(this, th, lg, "正在休息中", new String[]{"跳过当前休息计时", "继续休息"}, -1, which -> {
                 if (which == 0) {
                     pauseTimer();
+                    focusAudio.stop();
+                    soundOn = false;
                     restMode = false;
                     finished = true;
                     syncUI();
@@ -690,14 +793,17 @@ public class FocusActivity extends Activity {
             return;
         }
         if (running) syncClockFromElapsed();
-        int elapsed = countUpMode ? elapsedCountUpSec : Math.max(0, totalSec - remainSec);
+        if (finished) return;
         String[] opts = {"提前完成计时（记入本次专注）", "放弃当前计时", "继续专注"};
         AlertDialog d = CraftViews.createGlassMenu(this, th, lg, "结束本次专注？", opts, -1, which -> {
+            if (running) syncClockFromElapsed();
+            if (finished) return;
             if (which == 0) {
-                completeSession(Math.max(60, elapsed));
+                int elapsed = countUpMode ? elapsedCountUpSec : Math.max(0, totalSec - remainSec);
+                completeSession(Math.max(1, elapsed));
             } else if (which == 1) {
                 pauseTimer();
-                AmbientAudio.stop();
+                focusAudio.stop();
                 finish();
             }
         });
@@ -729,6 +835,7 @@ public class FocusActivity extends Activity {
 
         EditText et = new EditText(this);
         et.setMinLines(3);
+        et.setMaxLines(7);
         et.setGravity(Gravity.TOP | Gravity.START);
         et.setHint("例如：前十分钟略微浮躁，进入状态后非常顺畅…");
         et.setTextColor(th.ink);
@@ -777,29 +884,35 @@ public class FocusActivity extends Activity {
         save.setPadding(dp(14), dp(11), dp(14), dp(11));
         save.setOnClickListener(v -> {
             String txt = et.getText().toString().trim();
-            if (!txt.isEmpty()) {
-                try {
-                    if (savedSessionId != null) {
-                        String raw = Store.sessionsDb(this).getString(savedSessionId, null);
-                        if (raw != null) {
-                            JSONObject s = new JSONObject(raw).put("reflection", txt);
-                            Store.saveSession(this, s);
-                        }
-                    }
-                    JSONObject exp = new JSONObject()
-                        .put("id", UUID.randomUUID().toString())
-                        .put("createdAt", System.currentTimeMillis())
-                        .put("date", Store.todayDate())
-                        .put("range", Store.formatRange(Math.max(1, (totalSec - remainSec) / 60)))
-                        .put("topic", taskTopic)
-                        .put("mood", "笃定")
-                        .put("title", txt.length() > 24 ? txt.substring(0, 24) + "…" : txt)
-                        .put("body", txt)
-                        .put("fromTask", taskTitle)
-                        .put("photos", new org.json.JSONArray());
-                    Store.saveExperience(this, exp);
-                    Toast.makeText(this, "心得已记入专注历史与经历手记", Toast.LENGTH_SHORT).show();
-                } catch (Throwable ignored) {}
+            if (txt.isEmpty()) {
+                et.setError("请先写下心得");
+                return;
+            }
+            try {
+                long end = savedSession == null ? System.currentTimeMillis() : savedSession.getLong("endMs");
+                long start = savedSession == null ? sessionStartMs : savedSession.getLong("startMs");
+                if (savedSession != null) {
+                    savedSession.put("reflection", txt);
+                    if (!Store.saveSession(this, savedSession)) throw new java.io.IOException();
+                }
+                java.text.SimpleDateFormat hm = new java.text.SimpleDateFormat("HH:mm", Locale.US);
+                String range = hm.format(new Date(start)) + "-" + hm.format(new Date(end));
+                JSONObject exp = new JSONObject()
+                    .put("id", UUID.randomUUID().toString())
+                    .put("createdAt", end)
+                    .put("date", Store.dateOf(end))
+                    .put("range", range)
+                    .put("topic", taskTopic)
+                    .put("mood", "笃定")
+                    .put("title", txt.length() > 24 ? txt.substring(0, 24) + "…" : txt)
+                    .put("body", txt)
+                    .put("fromTask", taskTitle)
+                    .put("photos", new org.json.JSONArray());
+                if (!Store.saveExperience(this, exp)) throw new java.io.IOException();
+                Toast.makeText(this, "心得已保存到经历手记", Toast.LENGTH_SHORT).show();
+            } catch (org.json.JSONException | java.io.IOException error) {
+                et.setError("保存失败，请检查存储空间后重试");
+                return;
             }
             d.dismiss();
             finish();
@@ -812,8 +925,8 @@ public class FocusActivity extends Activity {
     }
 
     void handleExitRequest() {
-        if (finished || !running) {
-            AmbientAudio.stop();
+        if (finished) {
+            focusAudio.stop();
             finish();
         } else {
             showStopOptionsDialog();
@@ -823,8 +936,9 @@ public class FocusActivity extends Activity {
     @Override public void onBackPressed() { handleExitRequest(); }
 
     @Override protected void onDestroy() {
+        if (isFinishing()) cancelBackgroundAlert();
         if (handler != null) handler.removeCallbacks(tick);
-        AmbientAudio.stop();
+        if (focusAudio != null) focusAudio.stop();
         if (activeDialog != null && activeDialog.isShowing()) {
             try { activeDialog.dismiss(); } catch (Throwable ignored) {}
         }

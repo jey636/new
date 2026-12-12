@@ -9,6 +9,7 @@ import java.util.*;
 
 public class Alarms extends BroadcastReceiver {
     static final String FIRE = "cn.grow.personal.FIRE", CHANNEL = "deadlines";
+    static final String FOCUS_END = "cn.grow.personal.FOCUS_END";
     static final String ACT_DONE = "cn.grow.personal.ACT_DONE";
     static final String ACT_SNOOZE = "cn.grow.personal.ACT_SNOOZE";
     static final long LATE_LIMIT = 24L * 60 * 60 * 1000;
@@ -48,11 +49,12 @@ public class Alarms extends BroadcastReceiver {
         AlarmManager am = c.getSystemService(AlarmManager.class);
         if (am == null) return;
         JSONArray leads = t.optJSONArray("leads");
-        if (leads == null) return;
-        for (int j = 0; j < leads.length(); j++) {
-            int n = leads.getInt(j); long at = t.getLong("end") - 60000L * n;
+        if (leads == null || leads.length() == 0) return;
+        // Include the deadline without mutating the selected offsets.
+        for (int j = -1; j < leads.length(); j++) {
+            int n = j < 0 ? 0 : leads.getInt(j); long at = t.getLong("end") - 60000L * n;
             PendingIntent p = alarm(c, t, n);
-            if (cancel || t.optBoolean("done")) { am.cancel(p); continue; }
+            if (cancel || t.optBoolean("done") || !t.optBoolean("hasDeadline", true)) { am.cancel(p); p.cancel(); continue; }
             if (at <= System.currentTimeMillis()) continue;
             if (exact(c)) {
                 try { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p); continue; } catch (SecurityException ignored) {}
@@ -84,7 +86,7 @@ public class Alarms extends BroadcastReceiver {
         if (nm != null) nm.createNotificationChannel(new NotificationChannel(CHANNEL, "任务结束提醒", NotificationManager.IMPORTANCE_HIGH));
     }
 
-    private static void cancelTaskNotifications(Context c, String id, JSONObject t) {
+    static void cancelTaskNotifications(Context c, String id, JSONObject t) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
         nm.cancel(id, 0);
@@ -94,9 +96,41 @@ public class Alarms extends BroadcastReceiver {
         }
     }
 
+    static PendingIntent scheduleFocusEnd(Context c, long target, String title, boolean rest) {
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        if (am == null) return null;
+        Intent end = new Intent(c, Alarms.class).setAction(FOCUS_END)
+            .putExtra("title", title).putExtra("rest", rest).putExtra("target", target);
+        PendingIntent alarm = PendingIntent.getBroadcast(c, 0, end, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_CANCEL_CURRENT);
+        if (exact(c)) {
+            try {
+                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, target, alarm);
+                return alarm;
+            } catch (SecurityException ignored) {}
+        }
+        am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, target, alarm);
+        return alarm;
+    }
+
+    private static void focusFinished(Context c, Intent i) {
+        if (android.os.SystemClock.elapsedRealtime() - i.getLongExtra("target", 0L) > LATE_LIMIT) return;
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null || !nm.areNotificationsEnabled()) return;
+        String channel = "focus_end";
+        nm.createNotificationChannel(new NotificationChannel(channel, "专注与休息结束", NotificationManager.IMPORTANCE_HIGH));
+        Intent launch = new Intent(c, Main.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent open = PendingIntent.getActivity(c, 5, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification notice = new Notification.Builder(c, channel)
+            .setSmallIcon(R.drawable.ic_notify_sprout).setContentIntent(open).setAutoCancel(true)
+            .setContentTitle(i.getBooleanExtra("rest", false) ? "休息结束" : "专注时间到")
+            .setContentText(i.getStringExtra("title")).build();
+        try { nm.notify("focus", 5, notice); } catch (SecurityException ignored) {}
+    }
+
     @Override public void onReceive(Context c, Intent i) {
         if (i == null) return;
         String act = i.getAction();
+        if (FOCUS_END.equals(act)) { focusFinished(c, i); return; }
         if (ACT_DONE.equals(act)) {
             try {
                 String id = i.getStringExtra("id");
@@ -104,9 +138,10 @@ public class Alarms extends BroadcastReceiver {
                 String raw = db(c).getString(id, null);
                 if (raw == null) return;
                 JSONObject t = new JSONObject(raw);
+                if (t.optBoolean("done")) return;
+                JSONObject copy = new JSONObject(t.toString()).put("done", true).put("completedAt", System.currentTimeMillis());
+                if (!db(c).edit().putString(id, copy.toString()).commit()) return;
                 plan(c, t, true);
-                JSONObject copy = new JSONObject(t.toString()).put("done", true);
-                db(c).edit().putString(id, copy.toString()).commit();
                 cancelTaskNotifications(c, id, t);
                 GrowWidget.refreshAll(c);
             } catch (Exception ignored) {}
@@ -119,6 +154,7 @@ public class Alarms extends BroadcastReceiver {
                 String raw = db(c).getString(id, null);
                 if (raw == null) return;
                 JSONObject old = new JSONObject(raw);
+                if (old.optBoolean("done")) return;
                 long now = System.currentTimeMillis();
                 long target = Math.max(now, old.optLong("end", now)) + 30 * 60000L;
                 JSONArray oldLeads = old.optJSONArray("leads");
@@ -150,10 +186,12 @@ public class Alarms extends BroadcastReceiver {
             long end = t.getLong("end"), now = System.currentTimeMillis(); int lead = i.getIntExtra("lead", -1);
             // Inexact or Doze-deferred alarms can arrive after the deadline: still tell the user, but not days later.
             if (t.optBoolean("done") || end != i.getLongExtra("end", 0) || now - end > LATE_LIMIT) return;
-            JSONArray ls = t.getJSONArray("leads"); boolean enabled = false;
+            if (!t.optBoolean("hasDeadline", true)) return;
+            JSONArray ls = t.getJSONArray("leads"); boolean enabled = lead == 0 && ls.length() > 0;
             for (int j = 0; j < ls.length(); j++) enabled |= ls.getInt(j) == lead;
             if (!enabled) return;
-            boolean late = now >= end;
+            boolean late = now >= end || lead == 0;
+            if (late && lead != 0 && registered(c, t, 0)) return;
             int notifyId = late ? 0 : lead;
             channel(c);
 
@@ -181,14 +219,16 @@ public class Alarms extends BroadcastReceiver {
                 .setData(Uri.parse("grow://snooze/" + id)).putExtra("id", id);
             PendingIntent piSnooze = PendingIntent.getBroadcast(c, 3, snzIn, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
-            String text = late ? "已过结束时间 " + Main.time(end) + " · 提醒延后送达" : "结束时间 " + Main.time(end) + " · 提前 " + leadLabel(lead);
+            String text = late ? (now - end < 60000L ? "已到结束时间，完成后点「标记完成」" : "已过结束时间 " + Main.time(end))
+                               : "结束时间 " + Main.time(end) + " · 提前 " + leadLabel(lead);
+            if (late) cancelTaskNotifications(c, id, t);
             Notification notice = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notify_sprout)
                 .setColor(0xFF3A7AFE)
                 .setContentTitle(t.getString("title"))
                 .setContentText(text)
                 .addAction(new Notification.Action.Builder(null, "开始专注", piFocus).build())
-                .addAction(new Notification.Action.Builder(null, "落袋完成", piDone).build())
+                .addAction(new Notification.Action.Builder(null, "标记完成", piDone).build())
                 .addAction(new Notification.Action.Builder(null, "顺延30分", piSnooze).build())
                 .setAutoCancel(true)
                 .setContentIntent(open)

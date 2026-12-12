@@ -9,12 +9,8 @@ import android.provider.OpenableColumns;
 import java.io.File;
 import java.io.FileNotFoundException;
 
-/**
- * Pure-SDK read-only ContentProvider serving only the downloaded self-update APK
- * (content://cn.grow.personal.apk/grow-android.apk) for Android system PackageInstaller.
- */
+/** Serves only the cached update to Android's installer. */
 public class ApkProvider extends ContentProvider {
-    static final String AUTHORITY = "cn.grow.personal.apk";
     static final String APK_NAME = "grow-android.apk";
     static final String MIME_APK = "application/vnd.android.package-archive";
 
@@ -24,8 +20,8 @@ public class ApkProvider extends ContentProvider {
         return new File(dir, APK_NAME);
     }
 
-    static Uri apkUri() {
-        return new Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(APK_NAME).build();
+    static Uri apkUri(Context c) {
+        return new Uri.Builder().scheme("content").authority(c.getPackageName() + ".apk").appendPath(APK_NAME).build();
     }
 
     private File resolveApk(Uri uri) throws FileNotFoundException {

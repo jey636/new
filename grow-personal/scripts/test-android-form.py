@@ -1,0 +1,369 @@
+"""Check the compact reminder form on a fresh Android 14 CI emulator."""
+import argparse
+import json
+import re
+import subprocess
+import time
+import uuid
+import sys
+from pathlib import Path
+from xml.etree import ElementTree
+
+PACKAGE = "cn.grow.personal.focus"
+ARTIFACTS = Path("form-evidence")
+DEVICE_XML = "/data/local/tmp/grow-form.xml"
+
+
+def command(*args):
+    return subprocess.check_output(["adb", *map(str, args)], timeout=45)
+
+
+def device(*args):
+    return command("shell", *args).decode("utf-8").strip()
+
+
+def screen():
+    deadline = time.monotonic() + 30
+    diagnostic = ""
+    while time.monotonic() < deadline:
+        device("rm", "-f", DEVICE_XML)
+        try:
+            diagnostic = device("uiautomator", "dump", DEVICE_XML)
+            if "dumped to" in diagnostic:
+                root = ElementTree.fromstring(command("exec-out", "cat", DEVICE_XML))
+                if root.find("node") is not None:
+                    return root
+        except (subprocess.SubprocessError, ElementTree.ParseError) as error:
+            diagnostic = str(error)
+        time.sleep(0.4)
+    raise AssertionError(f"Accessibility window did not become available: {diagnostic}")
+
+
+def find(root, **attributes):
+    return next((element for element in root.iter("node")
+                 if all(element.get(key) == value for key, value in attributes.items())), None)
+
+
+def locate(**attributes):
+    timeout = time.monotonic() + 15
+    while True:
+        root = screen()
+        result = find(root, **attributes)
+        if result is not None:
+            return result
+        if time.monotonic() > timeout:
+            labels = [n.get("text") or n.get("content-desc") for n in root.iter("node")]
+            raise AssertionError(f"Missing {attributes}; visible controls: {list(filter(None, labels))}")
+        time.sleep(0.2)
+
+
+def press(**attributes):
+    node = locate(**attributes)
+    assert node.get("enabled") == "true", f"Disabled control: {attributes}"
+    left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
+    device("input", "tap", (left + right) // 2, (top + bottom) // 2)
+
+
+def row(name):
+    return {"content-desc": name}
+
+
+def dismiss_keyboard():
+    if re.search(r"\bmInputShown=true\b", device("dumpsys", "input_method")):
+        device("input", "keyevent", "KEYCODE_BACK")
+
+
+def screenshot(name):
+    (ARTIFACTS / name).write_bytes(command("exec-out", "screencap", "-p"))
+
+
+def closed_app_delivery(task):
+    device("input", "keyevent", "KEYCODE_HOME")
+    for _ in range(10):
+        device("am", "kill", PACKAGE)
+        if not subprocess.run(["adb", "shell", "pidof", PACKAGE], capture_output=True, timeout=10).stdout.strip():
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError("Application still running before delivery check")
+    deadline = task["end"] // 1000
+    due_times = {lead: deadline - lead * 60 for lead in task["leads"]}
+    due_times[0] = deadline
+    assert int(device("date", "+%s")) < min(due_times.values()), "Alarm elapsed before app closed"
+    seen = {}
+    while len(seen) < len(due_times):
+        notifications = device("cmd", "notification", "list").splitlines()
+        observed = int(device("date", "+%s"))
+        for line in notifications:
+            parts = line.strip().split("|")
+            if len(parts) < 4 or parts[1] != PACKAGE or parts[3] != task["id"]:
+                continue
+            lead = int(parts[2])
+            assert lead in due_times, line
+            if lead not in seen:
+                assert due_times[lead] - 1 <= observed <= due_times[lead] + 45, (lead, observed, due_times)
+                seen[lead] = observed
+        for lead in due_times.keys() - seen.keys():
+            assert observed < due_times[lead] + 45, f"Missing reminder {lead}"
+        if len(seen) < len(due_times):
+            time.sleep(2)
+    return {"deadline": deadline, "expected": due_times, "observed": seen, "app_closed_before_first": True}
+
+
+def wait_for_music(expected):
+    # Only active player records count. The audio service also prints historical events.
+    pid = device("pidof", PACKAGE)
+    assert pid, "App process exited"
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        dump = device("dumpsys", "audio")
+        players = [line for line in dump.splitlines()
+                   if f"/{pid} " in line and "MediaPlayer" in line and "state:" in line]
+        if any("state:started" in line.replace(" ", "") for line in players) == expected:
+            return
+        time.sleep(0.4)
+    raise AssertionError(f"Expected music playing={expected}, found {players}")
+
+
+def test_music():
+    press(text="自由专注")
+    press(**row("选择专注音乐"))
+    locate(text="专注音乐")
+    press(**row("圆舞曲"))
+    wait_for_music(True)
+    assert locate(**row("圆舞曲")).get("selected") == "true"
+    press(**row("音乐音量"))
+    screenshot("focus-music.png")
+    for title in ("雨中萨克斯", "竹间月", "深空", "日落节拍"):
+        press(**row(title))
+        wait_for_music(True)
+        assert locate(**row(title)).get("selected") == "true"
+    press(**row("前奏曲"))
+    wait_for_music(True)
+    assert locate(**row("前奏曲")).get("selected") == "true"
+    press(text="收起")
+    press(text="暂停")
+    wait_for_music(False)
+    press(text="继续")
+    wait_for_music(True)
+    press(**row("专注音乐 · 前奏曲"))
+    settings = ElementTree.fromstring(command("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/settings.xml"))
+    volume = next(int(x.get("value")) for x in settings.findall("int") if x.get("name") == "focusVolume")
+    assert 47 <= volume <= 53, volume
+    locate(text=f"音量  {volume}%")
+    press(**row("关闭音乐"))
+    wait_for_music(False)
+    assert locate(**row("前奏曲")).get("selected") == "false"
+    press(**row("展开环境音"))
+    press(**row("雨声 · 清润"))
+    press(**row("圆舞曲"))
+    wait_for_music(True)
+    press(text="收起")
+    press(text="结束")
+    press(text="放弃当前计时")
+    locate(**row("新建待办"))
+    wait_for_music(False)
+    print("FOCUS_MUSIC recordings=6 pause_resume=ok stop=ok switch=ok exit=ok", flush=True)
+
+
+def test_experience():
+    press(text="我的")
+    press(text="纸本")
+    locate(text="素雅极简纸本")
+    press(text="调色台 ›")
+    locate(text="外观主题工作台")
+    press(text="深色静夜")
+    locate(text="外观主题工作台")
+    press(text="手动浅色")
+    press(text="完成")
+    locate(text="素雅极简纸本")
+    print("UX_CHECK settings=ok", flush=True)
+
+    press(text="手记")
+    press(text="＋ 写手记")
+    press(**row("手记正文"))
+    paragraph = "LongFormJournal2026" * 22
+    device("input", "text", paragraph)
+    device("input", "keyevent", "KEYCODE_ENTER")
+    device("input", "text", "LastLine")
+    dismiss_keyboard()
+    locate(text="本地草稿")
+    screenshot("long-journal.png")
+    press(text="‹ 返回")
+    locate(text="继续草稿")
+    device("am", "force-stop", PACKAGE)
+    device("am", "start", "-W", "-n", PACKAGE + "/cn.grow.personal.Main")
+    press(text="手记")
+    press(text="继续草稿")
+    locate(text="已恢复草稿")
+    assert locate(**row("手记正文")).get("text") == paragraph + "\nLastLine"
+    press(text="日期 · 主题 · 照片")
+    press(text="#阅读")
+    press(text="返回正文")
+    press(text="保存手记")
+    locate(text="＋ 写手记")
+    entries = ElementTree.fromstring(command("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/experiences.xml"))
+    assert any(json.loads(entry.text).get("body") == paragraph + "\nLastLine" and
+               json.loads(entry.text).get("topic") == "阅读" for entry in entries.findall("string"))
+    print("UX_CHECK draft=restart_ok journal=multiline_ok", flush=True)
+
+    press(text="待办集")
+    press(text="＋ 新建待办集")
+    press(**{"class": "android.widget.EditText"})
+    device("input", "text", "ReadingPlan")
+    dismiss_keyboard()
+    press(text="确定创建")
+    press(text="选择已有任务")
+    press(text="LegacyReading")
+    press(text="保存归类")
+    locate(**row("完成进度 0/1"))
+    press(text="＋ 新建任务")
+    press(**{"class": "android.widget.EditText"})
+    device("input", "text", "ExtraChapter")
+    dismiss_keyboard()
+    press(text="创建待办")
+    press(**row("标记完成 ExtraChapter"))
+    locate(text="撤销")
+    screenshot("achievement.png")
+    press(text="撤销")
+    press(**row("标记完成 ExtraChapter"))
+    press(text="待办集")
+    locate(**row("完成进度 1/2"))
+    screenshot("sets.png")
+    print("UX_CHECK membership=ok create_in_set=ok complete_undo=ok", flush=True)
+
+    press(text="待办")
+    press(text="自由专注")
+    press(text="结束")
+    press(text="提前完成计时（记入本次专注）")
+    locate(text="写心得")
+    press(text="结束")
+    press(text="统计")
+    for label in ("近 7 天", "近 30 天", "今天"):
+        press(text=label)
+        assert locate(text=label).get("selected") == "true"
+    screenshot("statistics.png")
+    press(**row("查看专注明细"))
+    locate(text="专注明细")
+    press(text="关闭")
+    press(text="待办")
+    locate(**row("快捷菜单"))
+    print("UX_CHECK focus_complete=ok stats_ranges=ok drilldown=ok", flush=True)
+
+
+def test_form(apk):
+    if device("getprop", "ro.kernel.qemu") != "1" or device("getprop", "ro.build.version.sdk") != "34":
+        raise RuntimeError("Use a disposable API 34 emulator for this test")
+    if device("pm", "list", "packages", PACKAGE).splitlines().count("package:" + PACKAGE):
+        raise RuntimeError("Start with a fresh emulator so existing tasks remain untouched")
+    command("install", "-t", apk)
+    device("pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+    device("cmd", "appops", "set", PACKAGE, "SCHEDULE_EXACT_ALARM", "allow")
+    device("wm", "size", "1080x2400")
+    device("wm", "density", "340")
+    device("input", "keyevent", "KEYCODE_WAKEUP")
+    device("wm", "dismiss-keyguard")
+    device("am", "start", "-W", "-n", PACKAGE + "/cn.grow.personal.Main")
+
+    if Path("legacy.apk").is_file():
+        subprocess.run([sys.executable, str(Path(__file__).with_name("test-android-csv.py")), "--migration"], check=True)
+        device("am", "force-stop", PACKAGE)
+        device("am", "start", "-W", "-n", PACKAGE + "/cn.grow.personal.Main")
+    test_music()
+    if Path("legacy.apk").is_file():
+        test_experience()
+    title = "Reading-" + uuid.uuid4().hex[:6]
+    press(**row("新建待办"))
+    locate(text="新建待办 / 习惯")
+    initial = screen()
+    assert find(initial, **row("结束时间")) is None and find(initial, **row("提前提醒")) is None
+    assert find(initial, text="子步骤清单（每行一条，可选）") is None
+    press(**{"class": "android.widget.EditText"})
+    device("input", "text", title)
+    dismiss_keyboard()
+    press(**row("更多设置"))
+    locate(text="子步骤清单（每行一条，可选）")
+    press(**row("更多设置"))
+    assert find(screen(), text="子步骤清单（每行一条，可选）") is None
+
+    press(**row("定时提醒"))
+    # A deliberately selected long lead stays editable after shortening the deadline.
+    press(**row("提前提醒"))
+    press(text="30 分钟")
+    press(text="确定")
+    press(**row("结束时间"))
+    press(text="+5分钟")
+    press(**row("提前提醒"))
+    assert locate(text="30 分钟").get("checked") == "true"
+    press(text="30 分钟")
+    assert find(screen(), text="30 分钟") is None
+    press(text="取消")
+    assert "30 分钟" in locate(**row("提前提醒")).get("text", "")
+    press(text="取消")
+
+    press(**row("新建待办"))
+    press(**{"class": "android.widget.EditText"})
+    device("input", "text", title)
+    dismiss_keyboard()
+    press(**row("定时提醒"))
+    press(**row("结束时间"))
+    before = int(device("date", "+%s"))
+    press(text="+5分钟")
+    after = int(device("date", "+%s"))
+    first = locate(**row("提前提醒")).get("text", "")
+    assert "1 分钟" in first and "10 分钟" not in first and "已错过" not in first, first
+    screenshot("task-form.png")
+
+    press(**row("提前提醒"))
+    assert locate(text="1 分钟").get("checked") == "true"
+    available = screen()
+    assert find(available, text="3 分钟") is not None
+    for label in ("10 分钟", "30 分钟", "1 小时", "1 天", "已错过"):
+        assert find(available, text=label) is None, label
+    press(**{"class": "android.widget.EditText"})
+    device("input", "text", "2")
+    dismiss_keyboard()
+    press(text="添加")
+    assert locate(text="2 分钟").get("checked") == "true"
+    screenshot("reminder-picker.png")
+    press(text="确定")
+    accepted = locate(**row("提前提醒")).get("text", "")
+    assert "2 分钟" in accepted and "1 分钟" in accepted, accepted
+
+    press(**row("提前提醒"))
+    press(text="1 分钟")
+    assert locate(text="1 分钟").get("checked") == "false"
+    press(text="取消")
+    assert locate(**row("提前提醒")).get("text", "") == accepted
+    press(text="创建待办")
+    locate(**row("新建待办"))
+
+    raw = command("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/tasks.xml")
+    records = [json.loads(element.text) for element in ElementTree.fromstring(raw).findall("string")]
+    matches = [record for record in records if record.get("title") == title]
+    assert len(matches) == 1, matches
+    task = matches[0]
+    assert task["hasDeadline"] is True and sorted(task["leads"]) == [1, 2], task
+    lower = (before // 60 + 5) * 60000
+    upper = (after // 60 + 5) * 60000
+    assert lower <= task["end"] <= upper and task["end"] % 60000 == 0, (lower, task["end"], upper)
+    result = closed_app_delivery(task)
+    (ARTIFACTS / "delivery.json").write_text(json.dumps(result) + "\n", encoding="utf-8")
+    print("FORM_DELIVERY " + json.dumps(result), flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("apk", type=Path)
+    ARTIFACTS.mkdir(exist_ok=True)
+    try:
+        test_form(parser.parse_args().apk)
+    except Exception:
+        try:
+            screenshot("failure.png")
+            failure = screen()
+            (ARTIFACTS / "failure-ui.xml").write_bytes(ElementTree.tostring(failure, encoding="utf-8"))
+            print("VISIBLE_CONTROLS", [(n.get("text", "")[:40], n.get("content-desc")) for n in failure.iter("node") if n.get("text") or n.get("content-desc")][:40])
+        except (subprocess.SubprocessError, ElementTree.ParseError, AssertionError):
+            pass
+        raise

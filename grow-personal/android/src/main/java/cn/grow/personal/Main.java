@@ -1401,16 +1401,19 @@ public class Main extends Activity {
             Store.cleanupUnusedPhotos(this);
         };
         styledButton(form, "放弃本次草稿", RECESSED, SUB, 0, 12, 10, 10, v ->
-            new AlertDialog.Builder(this).setMessage("放弃本次未保存的修改？").setNegativeButton("继续写", null)
-                .setPositiveButton("放弃草稿", (d, which) -> clearDraft.run()).show()).setLayoutParams(vParams(8, 8));
+            CraftViews.createGlassMenu(this, th, liquidGlass, "放弃本次未保存的修改？",
+                new String[]{"放弃草稿", "继续写"}, -1, choice -> { if (choice == 0) clearDraft.run(); }).show()
+        ).setLayoutParams(vParams(8, 8));
         if (isRealEdit) {
             styledButton(form, "删除手记", URGENT_BG, URGENT, 0, 12, 10, 10, v ->
-                new AlertDialog.Builder(this).setMessage("删除这篇手记和它的草稿？").setNegativeButton("取消", null)
-                    .setPositiveButton("确认删除", (d, which) -> {
+                CraftViews.createGlassMenu(this, th, liquidGlass, "删除这篇手记和它的草稿？",
+                    new String[]{"确认删除", "取消"}, -1, choice -> {
+                        if (choice != 0) return;
                         if (!Store.deleteExperience(this, entryId)) { note("删除失败"); return; }
                         clearDraft.run();
                         note("已删除手记");
-                    }).show()).setLayoutParams(vParams(0, 8));
+                    }).show()
+            ).setLayoutParams(vParams(0, 8));
         }
         saveBtn.setOnClickListener(v -> {
             String bd = etBody.getText().toString().trim();

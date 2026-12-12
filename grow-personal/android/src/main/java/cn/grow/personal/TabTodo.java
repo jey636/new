@@ -977,14 +977,13 @@ public class TabTodo {
                 if (which == 0) openSet(m, id);
                 else if (which == 1) editSet(m, group);
                 else {
-                    AlertDialog confirm = new AlertDialog.Builder(m).setTitle("删除这个待办集？")
-                        .setMessage("保留所有任务、专注记录和提醒。")
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton("删除待办集", (d, w) -> {
+                    AlertDialog confirm = CraftViews.createGlassMenu(m, m.th, m.liquidGlass,
+                        "保留所有任务、专注记录和提醒，删除这个待办集？", new String[]{"删除待办集", "取消"}, -1, w -> {
+                            if (w != 0) return;
                             if (!Store.deleteSet(m, id)) { m.note("未能删除，请重试"); return; }
                             if (id.equals(m.filterSetId)) m.filterSetId = "";
                             m.home();
-                        }).create();
+                        });
                     m.trackDialog(confirm);
                     confirm.show();
                 }
@@ -1009,10 +1008,28 @@ public class TabTodo {
                 + (task.optBoolean("hasDeadline") ? " · " + Main.shortTime(task.optLong("end")) : "")
                 + (!checked[i] && groups.containsKey(owner) ? "（从「" + groups.get(owner) + "」移入）" : "");
         }
-        AlertDialog d = new AlertDialog.Builder(m).setTitle("选择任务 · " + group.optString("name"))
-            .setMultiChoiceItems(labels, checked, (dialog, i, selected) -> checked[i] = selected)
-            .setNegativeButton("取消", null).setPositiveButton("保存归类", null).create();
-        d.setOnShowListener(dialog -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        LinearLayout box = new LinearLayout(m);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(m.dp(16), m.dp(10), m.dp(16), m.dp(14));
+        m.text(box, "选择任务 · " + group.optString("name"), 17, m.INK, true);
+        ScrollView scroller = new ScrollView(m);
+        LinearLayout list = new LinearLayout(m);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroller.addView(list);
+        box.addView(scroller, new LinearLayout.LayoutParams(-1, Math.min(m.dp(360), m.getResources().getDisplayMetrics().heightPixels / 2)));
+        for (int i = 0; i < tasks.size(); i++) {
+            final int idx = i;
+            CheckBox item = new CheckBox(m);
+            item.setText(labels[i]);
+            item.setTextColor(m.INK);
+            item.setChecked(checked[i]);
+            item.setButtonTintList(android.content.res.ColorStateList.valueOf(m.ACCENT));
+            item.setMinimumHeight(m.dp(48));
+            item.setOnCheckedChangeListener((v, value) -> checked[idx] = value);
+            list.addView(item, m.vParams(3, 3));
+        }
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);
+        m.styledButton(box, "保存归类", m.ACCENT, m.ON_ACCENT, 0, 12, 10, 12, v -> {
             try {
                 android.content.SharedPreferences db = Alarms.db(m);
                 android.content.SharedPreferences.Editor edit = db.edit();
@@ -1029,7 +1046,7 @@ public class TabTodo {
                 d.dismiss();
                 m.home();
             } catch (JSONException err) { m.note("任务数据无法读取"); }
-        }));
+        }).setLayoutParams(m.vParams(8, 0));
         m.trackDialog(d);
         d.show();
     }

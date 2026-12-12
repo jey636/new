@@ -1,0 +1,327 @@
+[
+  {
+    "trial": 1,
+    "condition": "B",
+    "id": "F",
+    "reads": [
+      [
+        "grow-personal/deadline-reminders.js",
+        10791
+      ],
+      [
+        "grow-personal/android/src/main/java/cn/grow/personal/Alarms.java",
+        12811
+      ],
+      [
+        "grow-personal/scripts/test-deadline-reminders.mjs",
+        9953
+      ]
+    ],
+    "judge": [
+      1,
+      1
+    ],
+    "probes": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  {
+    "trial": 2,
+    "condition": "C",
+    "id": "M",
+    "reads": [
+      [
+        "grow-personal/deadline-reminders.js",
+        10791
+      ],
+      [
+        "grow-personal/android/src/main/java/cn/grow/personal/Alarms.java",
+        12811
+      ],
+      [
+        "grow-personal/windows/Grow.cmd",
+        93138
+      ],
+      [
+        "grow-personal/scripts/test-deadline-reminders.mjs",
+        9953
+      ]
+    ],
+    "judge": [
+      1,
+      1
+    ],
+    "probes": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  {
+    "trial": 3,
+    "condition": "A",
+    "id": "T",
+    "reads": [
+      [
+        "grow-personal/deadline-reminders.js",
+        10791
+      ],
+      [
+        "grow-personal/android/src/main/java/cn/grow/personal/Alarms.java",
+        12811
+      ],
+      [
+        "grow-personal/windows/Grow.cmd",
+        93138
+      ],
+      [
+        "grow-personal/scripts/test-deadline-reminders.mjs",
+        9953
+      ]
+    ],
+    "judge": [
+      1,
+      1
+    ],
+    "probes": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  {
+    "trial": 4,
+    "condition": "A",
+    "id": "V",
+    "reads": [
+      [
+        "grow-personal/deadline-reminders.js",
+        10791
+      ],
+      [
+        "grow-personal/android/src/main/java/cn/grow/personal/Alarms.java",
+        12811
+      ],
+      [
+        "grow-personal/windows/Grow.cmd",
+        93138
+      ],
+      [
+        "grow-personal/scripts/test-deadline-reminders.mjs",
+        9953
+      ]
+    ],
+    "judge": [
+      1,
+      1
+    ],
+    "probes": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  {
+    "trial": 5,
+    "condition": "B",
+    "id": "P",
+    "reads": [
+      [
+        "grow-personal/deadline-reminders.js",
+        10791
+      ],
+      [
+        "grow-personal/android/src/main/java/cn/grow/personal/Alarms.java",
+        12811
+      ],
+      [
+        "grow-personal/windows/Grow.cmd",
+        93138
+      ],
+      [
+        "grow-personal/scripts/test-deadline-reminders.mjs",
+        9953
+      ]
+    ],
+    "judge": [
+      1,
+      1
+    ],
+    "probes": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  {
+    "trial": 6,
+    "condition": "C",
+    "id": "K",
+    "reads": [
+      [
+        "grow-personal/deadline-reminders.js",
+        10791
+      ],
+      [
+        "grow-personal/android/src/main/java/cn/grow/personal/Alarms.java",
+        12811
+      ],
+      [
+        "grow-personal/windows/Grow.cmd",
+        93138
+      ],
+      [
+        "grow-personal/scripts/test-deadline-reminders.mjs",
+        9953
+      ]
+    ],
+    "judge": [
+      1,
+      1
+    ],
+    "probes": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  {
+    "trial": 7,
+    "condition": "C",
+    "id": "Q",
+    "reads": [
+      [
+        "grow-personal/deadline-reminders.js",
+        10791
+      ],
+      [
+        "grow-personal/android/src/main/java/cn/grow/personal/Alarms.java",
+        12811
+      ],
+      [
+        "grow-personal/windows/Grow.cmd",
+        93138
+      ],
+      [
+        "grow-personal/scripts/test-deadline-reminders.mjs",
+        9953
+      ]
+    ],
+    "judge": [
+      1,
+      1
+    ],
+    "probes": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  {
+    "trial": 8,
+    "condition": "B",
+    "id": "Z",
+    "reads": [
+      [
+        "grow-personal/deadline-reminders.js",
+        10791
+      ],
+      [
+        "grow-personal/android/src/main/java/cn/grow/personal/Alarms.java",
+        12811
+      ],
+      [
+        "grow-personal/scripts/test-deadline-reminders.mjs",
+        9953
+      ],
+      [
+        "grow-personal/windows/Grow.cmd",
+        93138
+      ]
+    ],
+    "judge": [
+      1,
+      1
+    ],
+    "probes": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  {
+    "trial": 9,
+    "condition": "A",
+    "id": "N",
+    "reads": [
+      [
+        "grow-personal/deadline-reminders.js",
+        10791
+      ],
+      [
+        "grow-personal/scripts/test-deadline-reminders.mjs",
+        9953
+      ],
+      [
+        "grow-personal/android/src/main/java/cn/grow/personal/Alarms.java",
+        12811
+      ]
+    ],
+    "judge": [
+      1,
+      1
+    ],
+    "probes": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  }
+]

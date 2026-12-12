@@ -401,6 +401,29 @@ function StyleBtn($b,$bg,$fg,$border){
  $b.FlatAppearance.BorderSize=if($border){1}else{0}
  if($border){$b.FlatAppearance.BorderColor=$border}
 }
+function FindFocusTracks([string]$launcher){
+ if(!$launcher){return}
+ $root=[IO.Path]::GetDirectoryName($launcher)
+ $music=Join-Path $root 'Music'
+ if(!(Test-Path -LiteralPath $music -PathType Container)){
+  $music=Join-Path $root '..\android\src\main\res\raw'
+ }
+ foreach($track in @(
+  @{name='圆舞曲';file='chopin_waltz.mp3'},
+  @{name='前奏曲';file='chopin_prelude.mp3'}
+ )){
+  $file=Join-Path $music $track.file
+  if([IO.File]::Exists($file)){
+   [pscustomobject]@{name=$track.name;path=[IO.Path]::GetFullPath($file)}
+  }
+ }
+}
+function SyncFocusPlayback($player,[bool]$running,[bool]$reset){
+ if(!$player){return}
+ if($reset){$player.Stop()}
+ elseif($running){$player.Play()}
+ else{$player.Pause()}
+}
 # Topmost reminder window. Its own process logs what the user's desktop actually showed.
 function ShowReminder([string]$heading,[string]$detail,[string]$tag,[bool]$late=$false){
  Add-Type -Namespace GrowNative -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h,int i); [DllImport("user32.dll")] public static extern bool FlashWindow(IntPtr h,bool invert);'
@@ -630,10 +653,79 @@ try{
   $g.DrawString($txt,$fRingFont,$brTx,[Drawing.RectangleF]::new(0,0,52,52),$sfC);$brTx.Dispose();$sfC.Dispose()
  })
  $focusKicker=AddCtrl $focusStrip Label '此刻专注锚点' 78 10 140 16;$focusKicker.ForeColor=$C_ACCENT;$focusKicker.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold)
- $focusTitle=AddCtrl $focusStrip Label '在下方选择一件任务设为此刻专注，或直接开启 25 分钟安静专注' 78 28 356 20;$focusTitle.ForeColor=$C_INK;$focusTitle.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Bold)
+ $focusTitle=AddCtrl $focusStrip Label '在下方选择一件任务设为此刻专注，或直接开启 25 分钟安静专注' 78 28 248 20;$focusTitle.AutoEllipsis=$true;$focusTitle.ForeColor=$C_INK;$focusTitle.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Bold)
  $focus15=AddCtrl $focusStrip Button '15m' 442 16 40 26;$focus25=AddCtrl $focusStrip Button '25m' 486 16 40 26;$focus45=AddCtrl $focusStrip Button '45m' 530 16 40 26
  foreach($fb in @($focus15,$focus25,$focus45)){$fb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)}
  $focusToggle=AddCtrl $focusStrip Button '开始专注' 578 15 74 28;StyleBtn $focusToggle $C_ACCENT $C_ON_ACCENT $null;$focusToggle.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+
+ $script:focusPlayer=$null
+ $script:focusTrack=$null
+ $focusMusic=AddCtrl $focusStrip Button '♪ 音乐' 335 15 94 28
+ $focusMusic.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $focusMusicMenu=New-Object Windows.Forms.ContextMenuStrip
+ function CloseFocusMusic {
+  if($script:focusPlayer){$script:focusPlayer.Close()}
+  $script:focusPlayer=$null
+  $script:focusTrack=$null
+  $focusMusic.Text='♪ 音乐'
+ }
+ function SelectFocusMusic($track) {
+  CloseFocusMusic
+  if(!$track){return}
+  try{
+   Add-Type -AssemblyName PresentationCore
+   $script:focusPlayer=New-Object System.Windows.Media.MediaPlayer
+   $script:focusTrack=$track
+   $script:focusPlayer.Volume=0.45
+   $script:focusPlayer.add_MediaEnded({
+    param($source,$eventArgs)
+    if($source -eq $script:focusPlayer){
+     $source.Position=[TimeSpan]::Zero
+     if($script:focusRunning){$source.Play()}
+    }
+   })
+   $script:focusPlayer.add_MediaFailed({
+    param($source,$eventArgs)
+    if($source -eq $script:focusPlayer){
+     CloseFocusMusic
+     SetStatus '音乐文件无法播放，请重新选择。'
+    }
+   })
+   $script:focusPlayer.Open([Uri]::new($track.path))
+   $focusMusic.Text='♪ '+$track.name
+   if($script:focusRunning){$script:focusPlayer.Play()}
+   else{SetStatus ('开始或继续专注时播放《'+$track.name+'》。')}
+  }catch{
+   CloseFocusMusic
+   SetStatus '无法播放音乐，请检查系统媒体组件和音频文件。'
+  }
+ }
+ foreach($track in @(FindFocusTracks $env:GROW_LAUNCHER)){
+  $entry=$focusMusicMenu.Items.Add('肖邦 · '+$track.name)
+  $entry.Tag=$track
+  $entry.Add_Click({param($sender,$eventArgs) SelectFocusMusic $sender.Tag})
+ }
+ $chooseMusic=$focusMusicMenu.Items.Add('选择本地音乐…')
+ $chooseMusic.Add_Click({
+  $picker=New-Object Windows.Forms.OpenFileDialog
+  try{
+   $picker.Filter='音乐文件|*.mp3;*.wav;*.m4a;*.wma'
+   if($picker.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){
+    SelectFocusMusic ([pscustomobject]@{name='本地音乐';path=$picker.FileName})
+   }
+  }finally{$picker.Dispose()}
+ })
+ $muteMusic=$focusMusicMenu.Items.Add('关闭音乐')
+ $muteMusic.Add_Click({CloseFocusMusic})
+ $focusMusic.Add_Click({
+  foreach($entry in $focusMusicMenu.Items){
+   $entry.Checked=($null -ne $entry.Tag -and $entry.Tag -eq $script:focusTrack)
+  }
+  $muteMusic.Checked=($null -eq $script:focusTrack)
+  $chooseMusic.Checked=($null -ne $script:focusTrack -and $script:focusTrack.name -eq '本地音乐')
+  $focusMusicMenu.Show($focusMusic,0,$focusMusic.Height)
+ })
+ $form.Add_FormClosed({CloseFocusMusic;$focusMusicMenu.Dispose()})
 
  $focusTimer=New-Object Windows.Forms.Timer;$focusTimer.Interval=1000
  $focusTimer.Add_Tick({
@@ -642,6 +734,7 @@ try{
    $focusRing.Invalidate()
   }else{
    $focusTimer.Stop();$script:focusRunning=$false;$script:focusRemainSec=$script:focusTotalSec
+   SyncFocusPlayback $script:focusPlayer $false $true
    SyncFocusUI;[Media.SystemSounds]::Asterisk.Play()
    SetStatus '这一段专注已完成，可在上方「记一笔这一段时间」留下一句感受。'
   }
@@ -861,10 +954,11 @@ try{
    $focusTitle.Text=[string]$ft.title
   }else{
    $focusKicker.Text=if($script:focusRunning){'正在安静专注'}else{'此刻专注锚点'}
-   $focusTitle.Text='选定一条任务点下方「设为专注」，或直接开始计时'
+   $focusTitle.Text='选定一条待办，或直接开始计时'
   }
   $focusRing.Invalidate()
-  $focusToggle.Text=if($script:focusRunning){'先停一下'}else{'开始专注'}
+  StyleBtn $focusMusic $C_CARD $C_ACCENT $C_LINE
+  $focusToggle.Text=if($script:focusRunning){'暂停'}elseif($script:focusRemainSec -lt $script:focusTotalSec){'继续'}else{'开始专注'}
   StyleBtn $focusToggle $(if($script:focusRunning){$C_CARD}else{$C_ACCENT}) $(if($script:focusRunning){$C_ACCENT}else{$C_ON_ACCENT}) $(if($script:focusRunning){$C_LINE}else{$null})
   foreach($pair in @(@($focus15,15),@($focus25,25),@($focus45,45))){
    $on=($script:focusTotalSec -eq ($pair[1]*60))
@@ -1184,12 +1278,22 @@ try{
   $capInput.Text='';$script:capFromTask='';$script:capPhotos=@();SetCaptureOpen $false;RefreshNav
   SetStatus "已记入 $range 时间段与经历手记。"
  })
- $focus15.Add_Click({$focusTimer.Stop();$script:focusRunning=$false;$script:focusTotalSec=15*60;$script:focusRemainSec=15*60;SyncFocusUI})
- $focus25.Add_Click({$focusTimer.Stop();$script:focusRunning=$false;$script:focusTotalSec=25*60;$script:focusRemainSec=25*60;SyncFocusUI})
- $focus45.Add_Click({$focusTimer.Stop();$script:focusRunning=$false;$script:focusTotalSec=45*60;$script:focusRemainSec=45*60;SyncFocusUI})
+ foreach($duration in @($focus15,$focus25,$focus45)){
+  $duration.Tag=[int]$duration.Text.TrimEnd('m')
+  $duration.Add_Click({
+   param($sender,$eventArgs)
+   $focusTimer.Stop()
+   $script:focusRunning=$false
+   $script:focusTotalSec=([int]$sender.Tag) * 60
+   $script:focusRemainSec=$script:focusTotalSec
+   SyncFocusPlayback $script:focusPlayer $false $true
+   SyncFocusUI
+  })
+ }
  $focusToggle.Add_Click({
   if($script:focusRunning){$focusTimer.Stop();$script:focusRunning=$false;SetStatus '已暂停专注计时。'}
   else{$script:focusRunning=$true;$focusTimer.Start();SetStatus '正在安静专注…'}
+  SyncFocusPlayback $script:focusPlayer $script:focusRunning $false
   SyncFocusUI
  })
  $focusRing.Add_Click({$focusToggle.PerformClick()})

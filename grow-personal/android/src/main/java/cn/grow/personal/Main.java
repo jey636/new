@@ -55,7 +55,22 @@ public class Main extends Activity {
     float fontScale = 1.0f;
     boolean liquidGlass = true;
     boolean predictiveBack = true;
-    boolean soundPreviewing = false;
+    FocusAudio soundPreview;
+
+    void stopSoundPreview() {
+        if (soundPreview != null) soundPreview.stop();
+        soundPreview = null;
+    }
+
+    void previewSound(String key) {
+        if (soundPreview == null) {
+            soundPreview = new FocusAudio(this, () -> {
+                soundPreview = null;
+                if (!isFinishing() && !isDestroyed()) home();
+            });
+        }
+        soundPreview.play(key);
+    }
 
     ArrayList<String> dlgPhotos = null;
     Runnable dlgPhotoRefresh = null;
@@ -385,18 +400,12 @@ public class Main extends Activity {
     }
 
     @Override protected void onPause() {
-        if (soundPreviewing) {
-            AmbientAudio.stop();
-            soundPreviewing = false;
-        }
+        stopSoundPreview();
         super.onPause();
     }
 
     @Override protected void onDestroy() {
-        if (soundPreviewing) {
-            AmbientAudio.stop();
-            soundPreviewing = false;
-        }
+        stopSoundPreview();
         if (activeDialog != null && activeDialog.isShowing()) {
             try { activeDialog.dismiss(); } catch (Throwable ignored) {}
         }
@@ -431,6 +440,7 @@ public class Main extends Activity {
     }
 
     void homeInner() {
+        if (tab != 4) stopSoundPreview();
         boolean tabChanged = (lastScrollTab != tab);
         if (activeScroll != null && !tabChanged) lastScrollY = activeScroll.getScrollY();
         else lastScrollY = 0;
@@ -485,6 +495,8 @@ public class Main extends Activity {
             boolean on = (tab == idx);
             boolean horizActive = (dockLayout == 1 && on);
             LinearLayout item = new LinearLayout(this);
+            if (dockLayout == 2 || (dockLayout == 1 && !on)) item.setContentDescription(dockLabels[idx]);
+            item.setSelected(on);
             item.setOrientation(horizActive ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
             if (dockLayout == 2) item.setPadding(dp(4), dp(11), dp(4), dp(11));

@@ -13,7 +13,7 @@ import java.util.*;
 /**
  * Full-Screen Immersive Focus Timer Activity (Video 00:29-00:41):
  * Scenic sky backdrop + daily calm quote + giant 230dp luminous ring +
- * offline synthesized white noise sheet + early finish / reflection capture.
+ * offline piano and soundscapes + early finish / reflection capture.
  */
 public class FocusActivity extends Activity {
     static final String[] QUOTES = {
@@ -39,7 +39,9 @@ public class FocusActivity extends Activity {
     boolean finished = false;
     boolean keepOn = true;
     boolean soundOn = false;
-    String soundKey = "rain";
+    String soundKey;
+    FocusAudio focusAudio;
+    Runnable refreshSoundSheet;
     String savedSessionId = null;
 
     FrameLayout root;
@@ -73,6 +75,8 @@ public class FocusActivity extends Activity {
             remainSec = 0;
             if (restMode) {
                 pauseTimer();
+                focusAudio.stop();
+                soundOn = false;
                 restMode = false;
                 finished = true;
                 AmbientAudio.playCompletionBell();
@@ -108,6 +112,11 @@ public class FocusActivity extends Activity {
         remainSec = totalSec;
         keepOn = Store.isKeepScreenOn(this);
         soundKey = Store.getAmbientSound(this);
+        focusAudio = new FocusAudio(this, () -> {
+            soundOn = false;
+            syncUI();
+            if (refreshSoundSheet != null) refreshSoundSheet.run();
+        });
         quoteIdx = Math.abs((int) (System.currentTimeMillis() / 60000L)) % QUOTES.length;
 
         if (keepOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -313,7 +322,7 @@ public class FocusActivity extends Activity {
         });
 
         icSound = new CraftViews.ActionGlyphView(this, "sound", Color.WHITE);
-        btnSound = dockIconAction(bar, icSound, "白噪音", v -> showAmbientSoundSheet());
+        btnSound = dockIconAction(bar, icSound, "音乐", v -> showAmbientSoundSheet());
 
         icPlay = new CraftViews.ActionGlyphView(this, "pause", Color.WHITE);
         btnPlay = dockIconAction(bar, icPlay, "暂停", v -> {
@@ -436,6 +445,7 @@ public class FocusActivity extends Activity {
             targetEndElapsedMs = SystemClock.elapsedRealtime() + remainSec * 1000L;
         }
         running = true;
+        if (soundOn) focusAudio.play(soundKey);
         if (ring != null) ring.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         if (handler != null) {
             handler.removeCallbacks(tick);
@@ -454,6 +464,7 @@ public class FocusActivity extends Activity {
             }
         }
         running = false;
+        focusAudio.pause();
         if (ring != null) ring.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         if (handler != null) handler.removeCallbacks(tick);
         syncUI();
@@ -499,8 +510,11 @@ public class FocusActivity extends Activity {
             btnPlay.setText(running ? "暂停" : "继续");
             if (icPlay != null) icPlay.update(running ? "pause" : "play", Color.WHITE);
         }
-        int sndColor = soundOn ? 0xFFA6F5C4 : Color.WHITE;
-        btnSound.setText(soundOn ? AmbientAudio.labelOf(soundKey).split(" ")[0] : "白噪音");
+        if (finished && refreshSoundSheet != null && activeDialog != null) activeDialog.dismiss();
+        ((View) btnSound.getParent()).setEnabled(!finished);
+        ((View) btnSound.getParent()).setAlpha(finished ? 0.5f : 1f);
+        int sndColor = soundOn && running ? 0xFFA6F5C4 : Color.WHITE;
+        btnSound.setText(soundOn ? AmbientAudio.labelOf(soundKey).split(" ")[0] : "音乐");
         btnSound.setTextColor(sndColor);
         if (icSound != null) icSound.update("sound", sndColor);
     }
@@ -526,7 +540,7 @@ public class FocusActivity extends Activity {
 
     void completeSession(int elapsedSec) {
         pauseTimer();
-        AmbientAudio.stop();
+        focusAudio.stop();
         soundOn = false;
         finished = true;
         AmbientAudio.playCompletionBell();
@@ -539,8 +553,16 @@ public class FocusActivity extends Activity {
         syncUI();
     }
 
+    void setSoundEnabled(boolean enabled) {
+        soundOn = enabled && !finished;
+        if (!soundOn) focusAudio.stop();
+        else if (running) focusAudio.play(soundKey);
+        syncUI();
+        if (refreshSoundSheet != null) refreshSoundSheet.run();
+    }
+
     void showAmbientSoundSheet() {
-        if (isFinishing() || isDestroyed()) return;
+        if (isFinishing() || isDestroyed() || finished) return;
         Themes th = Themes.byKey(Store.getThemeKey(this));
         boolean lg = Store.isLiquidGlass(this);
         ScrollView sv = new ScrollView(this);
@@ -549,80 +571,104 @@ public class FocusActivity extends Activity {
         box.setPadding(dp(20), dp(10), dp(20), dp(18));
         sv.addView(box);
 
-        // Header switch row (Video 00:35 "开启背景音")
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         box.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView hTitle = new TextView(this);
-        hTitle.setText("离线白噪音");
+        hTitle.setText("专注音乐");
         hTitle.setTextSize(17);
         hTitle.setTextColor(th.ink);
         hTitle.setTypeface(Typeface.DEFAULT_BOLD);
         head.addView(hTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        CraftViews.GlassSwitchView sw = new CraftViews.GlassSwitchView(this, soundOn, 0xFF4CD964, th.hairline);
+        CraftViews.GlassSwitchView sw = new CraftViews.GlassSwitchView(this, soundOn, th.accent, th.hairline);
         LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(48), dp(28));
         head.addView(sw, swLp);
-        sw.setOnClickListener(v -> {
-            soundOn = !soundOn;
-            sw.setChecked(soundOn);
-            if (soundOn) AmbientAudio.start(soundKey);
-            else AmbientAudio.stop();
-            syncUI();
-        });
-
         TextView hint = new TextView(this);
-        hint.setText("纯本地实时合成，飞行模式也可安静播放");
         hint.setTextSize(12);
         hint.setTextColor(th.muted);
-        hint.setPadding(0, dp(4), 0, dp(12));
+        hint.setPadding(0, dp(4), 0, dp(14));
         box.addView(hint);
 
-        final TextView[] tiles = new TextView[AmbientAudio.SOUNDS.length];
-        Runnable syncTiles = () -> {
-            for (int i = 0; i < AmbientAudio.SOUNDS.length; i++) {
-                boolean sel = AmbientAudio.SOUNDS[i][0].equals(soundKey) && soundOn;
-                GradientDrawable bg = new GradientDrawable();
-                bg.setCornerRadius(dp(14));
-                bg.setColor(sel ? th.accentSoft : th.recessed);
-                if (sel) bg.setStroke(dp(1.5f), th.accent);
-                tiles[i].setBackground(bg);
-                tiles[i].setTextColor(sel ? th.accent : th.ink);
-            }
-        };
-
-        for (int rowIdx = 0; rowIdx < AmbientAudio.SOUNDS.length; rowIdx += 2) {
+        LinearLayout nature = new LinearLayout(this);
+        nature.setOrientation(LinearLayout.VERTICAL);
+        TextView expand = new TextView(this);
+        expand.setTextSize(14);
+        expand.setTextColor(th.sub);
+        expand.setGravity(Gravity.CENTER_VERTICAL);
+        expand.setMinHeight(dp(46));
+        expand.setOnClickListener(v -> {
+            nature.setVisibility(nature.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+            boolean visible = nature.getVisibility() == View.VISIBLE;
+            expand.setText(visible ? "收起环境音  −" : "更多环境音  ＋");
+            expand.setContentDescription(visible ? "收起环境音" : "展开环境音");
+        });
+        TextView[] tiles = new TextView[AmbientAudio.SOUNDS.length];
+        for (int i = 0; i < tiles.length; i += 2) {
             LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rLp.setMargins(0, 0, 0, dp(8));
-            box.addView(row, rLp);
-            for (int c = 0; c < 2 && rowIdx + c < AmbientAudio.SOUNDS.length; c++) {
-                final int idx = rowIdx + c;
+            LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, -2);
+            rowLayout.bottomMargin = dp(8);
+            (i == 0 ? box : nature).addView(row, rowLayout);
+            for (int column = 0; column < 2 && i + column < tiles.length; column++) {
+                String[] sound = AmbientAudio.SOUNDS[i + column];
                 TextView tile = new TextView(this);
-                tile.setText(AmbientAudio.SOUNDS[idx][1] + "\n" + AmbientAudio.SOUNDS[idx][2]);
-                tile.setTextSize(13);
-                tile.setPadding(dp(14), dp(12), dp(14), dp(12));
+                tiles[i + column] = tile;
+                if (i == 0) {
+                    String detail = sound[2] + (column == 0 ? "  ·  2:44" : "  ·  1:19");
+                    android.text.SpannableString title = new android.text.SpannableString(sound[1] + "\n" + detail);
+                    int start = sound[1].length() + 1;
+                    title.setSpan(new android.text.style.RelativeSizeSpan(0.8f), start, title.length(), 0);
+                    title.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, start - 1, 0);
+                    tile.setText(title);
+                } else tile.setText(sound[1]);
+                tile.setContentDescription(sound[1]);
+                tile.setTextSize(14);
+                tile.setGravity(Gravity.CENTER);
+                tile.setMinHeight(dp(46));
+                tile.setLineSpacing(dp(4), 1f);
+                tile.setPadding(dp(8), dp(12), dp(8), dp(12));
                 tile.setOnClickListener(v -> {
+                    if (finished) return;
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    soundKey = AmbientAudio.SOUNDS[idx][0];
+                    boolean turnOff = soundOn && soundKey.equals(sound[0]);
+                    soundKey = sound[0];
                     Store.setAmbientSound(this, soundKey);
-                    soundOn = true;
-                    sw.setChecked(true);
-                    AmbientAudio.start(soundKey);
-                    syncTiles.run();
-                    syncUI();
+                    setSoundEnabled(!turnOff);
                 });
                 CraftViews.attachPressScale(tile);
-                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (c == 0) tLp.setMargins(0, 0, dp(8), 0);
-                row.addView(tile, tLp);
-                tiles[idx] = tile;
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+                if (column == 0) lp.rightMargin = dp(8);
+                row.addView(tile, lp);
             }
         }
-        syncTiles.run();
+        box.addView(expand);
+        box.addView(nature);
+        boolean piano = soundKey.equals(AmbientAudio.SOUNDS[0][0]) || soundKey.equals(AmbientAudio.SOUNDS[1][0]);
+        nature.setVisibility(piano ? View.GONE : View.VISIBLE);
+        expand.setText(piano ? "更多环境音  ＋" : "收起环境音  −");
+        expand.setContentDescription(piano ? "展开环境音" : "收起环境音");
+        sw.setOnClickListener(v -> setSoundEnabled(!soundOn));
+        refreshSoundSheet = () -> {
+            sw.setChecked(soundOn);
+            sw.setContentDescription(soundOn ? "关闭音乐" : "开启音乐");
+            String status = running ? "正在播放" : "继续计时后播放";
+            hint.setText(soundOn ? status + " · " + AmbientAudio.labelOf(soundKey) : (running ? "点选曲目，即可循环播放" : "选好曲目，继续计时后播放"));
+            for (int i = 0; i < tiles.length; i++) {
+                boolean selected = soundOn && soundKey.equals(AmbientAudio.SOUNDS[i][0]);
+                TextView tile = tiles[i];
+                if (tile.getBackground() != null && tile.isSelected() == selected) continue;
+                tile.setSelected(selected);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(dp(14));
+                bg.setColor(selected ? th.accentSoft : th.recessed);
+                if (selected) bg.setStroke(dp(1.5f), th.accent);
+                tile.setBackground(bg);
+                tile.setTextColor(selected ? th.accent : th.ink);
+            }
+        };
+        refreshSoundSheet.run();
 
         // Ambient sound independent volume slider
         LinearLayout volRow = new LinearLayout(this);
@@ -633,17 +679,25 @@ public class FocusActivity extends Activity {
         box.addView(volRow, vLp);
 
         TextView volLbl = new TextView(this);
-        volLbl.setText("背景音量");
+        volLbl.setText("音量  " + focusAudio.volumePercent() + "%");
+        volLbl.setMinWidth(dp(72));
         volLbl.setTextSize(12.5f);
         volLbl.setTextColor(th.sub);
         volRow.addView(volLbl);
 
         SeekBar sb = new SeekBar(this);
-        sb.setMax(90);
-        sb.setProgress(Math.max(0, Math.min(90, Math.round((AmbientAudio.getGain() - 0.05f) * 100f))));
+        sb.setContentDescription("音乐音量");
+        sb.setMinimumHeight(dp(44));
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(th.accent));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(th.accent));
+        sb.setMax(100);
+        sb.setProgress(focusAudio.volumePercent());
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
-                if (fromUser) AmbientAudio.setGain(0.05f + progress / 100f);
+                if (!fromUser) return;
+                focusAudio.setVolume(progress);
+                volLbl.setText("音量  " + progress + "%");
+                Store.settingsDb(FocusActivity.this).edit().putInt("focusVolume", progress).apply();
             }
             @Override public void onStartTrackingTouch(SeekBar s) {}
             @Override public void onStopTrackingTouch(SeekBar s) {}
@@ -654,6 +708,7 @@ public class FocusActivity extends Activity {
 
         final AlertDialog d = CraftViews.createGlassSheet(this, th, lg, sv, true, true);
         TextView doneBtn = new TextView(this);
+        d.setOnDismissListener(dialog -> refreshSoundSheet = null);
         doneBtn.setText("收起");
         doneBtn.setTextSize(14);
         doneBtn.setTextColor(th.onAccent);
@@ -680,6 +735,8 @@ public class FocusActivity extends Activity {
             AlertDialog d = CraftViews.createGlassMenu(this, th, lg, "正在休息中", new String[]{"跳过当前休息计时", "继续休息"}, -1, which -> {
                 if (which == 0) {
                     pauseTimer();
+                    focusAudio.stop();
+                    soundOn = false;
                     restMode = false;
                     finished = true;
                     syncUI();
@@ -697,7 +754,7 @@ public class FocusActivity extends Activity {
                 completeSession(Math.max(60, elapsed));
             } else if (which == 1) {
                 pauseTimer();
-                AmbientAudio.stop();
+                focusAudio.stop();
                 finish();
             }
         });
@@ -813,7 +870,7 @@ public class FocusActivity extends Activity {
 
     void handleExitRequest() {
         if (finished || !running) {
-            AmbientAudio.stop();
+            focusAudio.stop();
             finish();
         } else {
             showStopOptionsDialog();
@@ -824,7 +881,7 @@ public class FocusActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (handler != null) handler.removeCallbacks(tick);
-        AmbientAudio.stop();
+        if (focusAudio != null) focusAudio.stop();
         if (activeDialog != null && activeDialog.isShowing()) {
             try { activeDialog.dismiss(); } catch (Throwable ignored) {}
         }

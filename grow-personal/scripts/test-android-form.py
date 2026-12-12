@@ -108,6 +108,53 @@ def closed_app_delivery(task):
     return {"deadline": deadline, "expected": due_times, "observed": seen, "app_closed_before_first": True}
 
 
+def wait_for_music(expected):
+    # Only active player records count. The audio service also prints historical events.
+    pid = device("pidof", PACKAGE)
+    assert pid, "App process exited"
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        dump = device("dumpsys", "audio")
+        players = [line for line in dump.splitlines()
+                   if f"/{pid} " in line and "MediaPlayer" in line and "state:" in line]
+        if any("state:started" in line.replace(" ", "") for line in players) == expected:
+            return
+        time.sleep(0.4)
+    raise AssertionError(f"Expected music playing={expected}, found {players}")
+
+
+def test_music():
+    press(text="自由专注")
+    press(text="音乐")
+    locate(text="专注音乐")
+    press(**row("圆舞曲"))
+    wait_for_music(True)
+    assert locate(**row("圆舞曲")).get("selected") == "true"
+    screenshot("focus-piano.png")
+    press(**row("前奏曲"))
+    wait_for_music(True)
+    assert locate(**row("前奏曲")).get("selected") == "true"
+    press(text="收起")
+    press(text="暂停")
+    wait_for_music(False)
+    press(text="继续")
+    wait_for_music(True)
+    press(text="前奏曲")
+    press(**row("关闭音乐"))
+    wait_for_music(False)
+    assert locate(**row("前奏曲")).get("selected") == "false"
+    press(**row("展开环境音"))
+    press(**row("雨声 · 清润"))
+    press(**row("圆舞曲"))
+    wait_for_music(True)
+    press(text="收起")
+    press(text="结束")
+    press(text="放弃当前计时")
+    locate(**row("新建待办"))
+    wait_for_music(False)
+    print("FOCUS_MUSIC piano=2 pause_resume=ok stop=ok switch=ok exit=ok", flush=True)
+
+
 def test_form(apk):
     if device("getprop", "ro.kernel.qemu") != "1" or device("getprop", "ro.build.version.sdk") != "34":
         raise RuntimeError("Use a disposable API 34 emulator for this test")
@@ -122,6 +169,7 @@ def test_form(apk):
     device("wm", "dismiss-keyguard")
     device("am", "start", "-W", "-n", PACKAGE + "/.Main")
 
+    test_music()
     title = "Reading-" + uuid.uuid4().hex[:6]
     press(**row("新建待办"))
     locate(text="新建待办 / 习惯")

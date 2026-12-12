@@ -65,6 +65,20 @@ Add-Type -AssemblyName System.Drawing
 `$logFile = Join-Path `$dir 'notify.log'
 New-Item -ItemType Directory -Path `$attDir -Force | Out-Null
 $pureLib
+`$tracks = @(FindFocusTracks '$($cmdPath.Replace("'","''"))')
+if (`$tracks.Count -ne 2 -or `$tracks[0].path -eq `$tracks[1].path) { throw 'Missing bundled music' }
+foreach (`$track in `$tracks) {
+  if ((Get-Item -LiteralPath `$track.path).Length -lt 1000000) { throw 'Truncated audio' }
+}
+`$player = [pscustomobject]@{ history = '' }
+`$player | Add-Member ScriptMethod Play { `$this.history += 'play ' }
+`$player | Add-Member ScriptMethod Pause { `$this.history += 'pause ' }
+`$player | Add-Member ScriptMethod Stop { `$this.history += 'stop ' }
+SyncFocusPlayback `$player `$true `$false
+SyncFocusPlayback `$player `$false `$false
+SyncFocusPlayback `$player `$true `$false
+SyncFocusPlayback `$player `$false `$true
+if (`$player.history -ne 'play pause play stop ') { throw 'Music did not follow the timer' }
 # Test A: 3 Oriental paper themes
 foreach (`$k in @('xuan','linen','night')) {
   SetPalette `$k

@@ -49,7 +49,7 @@ jobs:
           if-no-files-found: error
       - name: Allow emulator acceleration
         run: sudo setfacl -m u:"$(id -un)":rw /dev/kvm
-      - name: Verify the task form, closed-app reminders and CSV imports on Android 14
+      - name: Verify focus music, task forms, closed-app reminders and imports on Android 14
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -118,10 +118,18 @@ jobs:
       - name: Run Windows unit and contract tests
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File grow-personal/scripts/test-windows-unit.ps1
+      - name: Bundle the offline piano recordings beside Grow.cmd
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Path dist-windows/Music | Out-Null
+          Copy-Item grow-personal/windows/Grow.cmd dist-windows/
+          Copy-Item grow-personal/android/src/main/res/raw/chopin_*.mp3 dist-windows/Music/
+          if ((Get-ChildItem dist-windows/Music/*.mp3).Count -ne 2) { throw 'Expected two piano tracks' }
       - uses: actions/upload-artifact@v4
         with:
           name: Grow-Windows
-          path: grow-personal/windows/Grow.cmd
+          path: dist-windows/
+          if-no-files-found: error
   backup-roundtrip:
     needs: android
     runs-on: windows-latest

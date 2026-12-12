@@ -5,12 +5,12 @@ import android.media.AudioFormat;
 import android.media.AudioTrack;
 import java.util.Random;
 
-/**
- * Pure offline procedural ambient white-noise synthesizer (0 KB assets, zero network/permissions).
- * Supports 6 calm soundscapes: rain, tick, ocean, stream, woodfish, chime.
- */
+/** Built-in focus sounds and the offline soundscape renderer. */
 public class AmbientAudio {
+    static final String DEFAULT_KEY = "waltz";
     static final String[][] SOUNDS = {
+        {DEFAULT_KEY, "圆舞曲", "肖邦 · a 小调"},
+        {"prelude", "前奏曲", "肖邦 · A 大调"},
         {"rain", "雨声 · 清润", "自然音"},
         {"fire", "篝火噼啪", "暖夜音"},
         {"ocean", "夏日海滩", "自然音"},
@@ -18,43 +18,31 @@ public class AmbientAudio {
         {"night", "夏夜虫鸣", "静谧音"},
         {"tick", "时钟滴答", "节律音"},
         {"woodfish", "静心木鱼", "氛围音"},
-        {"chime", "清风风铃", "轻音乐"}
+        {"chime", "清风风铃", "环境音"}
     };
 
-    private static volatile boolean running = false;
-    private static volatile String currentKey = "rain";
-    private static volatile float gain = 0.45f;
-    private static Thread worker = null;
+    private volatile Thread worker;
+    private volatile float gain = 0.45f;
 
-    static synchronized boolean isPlaying() { return running; }
-    static synchronized String getSoundKey() { return currentKey; }
-    static float getGain() { return gain; }
-    static void setGain(float v) { gain = Math.max(0.05f, Math.min(0.95f, v)); }
     static String labelOf(String key) {
-        for (String[] s : SOUNDS) if (s[0].equals(key)) return s[1];
-        return "雨声 · 清润";
+        for (String[] sound : SOUNDS) if (sound[0].equals(key)) return sound[1];
+        return SOUNDS[0][1];
     }
 
-    static synchronized void setSound(String key) {
-        if (key != null && !key.isEmpty()) currentKey = key;
+    void setGain(float value) { gain = value; }
+
+    void start(String key) {
+        stop();
+        Thread next = new Thread(() -> loop(key), "GrowAmbientAudio");
+        next.setDaemon(true);
+        worker = next;
+        next.start();
     }
 
-    static synchronized void start(String key) {
-        if (key != null && !key.isEmpty()) currentKey = key;
-        if (running && worker != null && worker.isAlive()) return;
-        running = true;
-        worker = new Thread(AmbientAudio::loop, "GrowAmbientAudio");
-        worker.setDaemon(true);
-        worker.start();
-    }
-
-    static synchronized void stop() {
-        running = false;
-        Thread t = worker;
+    void stop() {
+        Thread previous = worker;
         worker = null;
-        if (t != null) {
-            try { t.interrupt(); } catch (Throwable ignored) {}
-        }
+        if (previous != null) previous.interrupt();
     }
 
     /** Plays a gentle 1.8s offline synthesized singing-bowl chime when focus or rest completes. */
@@ -105,7 +93,7 @@ public class AmbientAudio {
         bell.start();
     }
 
-    private static void loop() {
+    private void loop(String mode) {
         final int sr = 22050;
         AudioTrack track = null;
         try {
@@ -133,8 +121,7 @@ public class AmbientAudio {
             double chimePhase = 0, chimeFreq = 523.25, chimeEnv = 0;
             double[] pentatonic = {523.25, 587.33, 659.25, 783.99, 880.00, 1046.50};
 
-            while (running && !Thread.currentThread().isInterrupted()) {
-                String mode = currentKey;
+            while (worker == Thread.currentThread()) {
                 for (int i = 0; i < pcm.length; i++, sampleIdx++) {
                     double t = (double) sampleIdx / sr;
                     double white = rng.nextDouble() * 2.0 - 1.0;
@@ -225,7 +212,7 @@ public class AmbientAudio {
                     double scaled = Math.max(-0.98, Math.min(0.98, out * gain));
                     pcm[i] = (short) (scaled * 32767.0);
                 }
-                if (running) track.write(pcm, 0, pcm.length);
+                if (worker == Thread.currentThread()) track.write(pcm, 0, pcm.length);
             }
         } catch (Throwable ignored) {
         } finally {
@@ -233,7 +220,6 @@ public class AmbientAudio {
                 try { track.stop(); } catch (Throwable ignored) {}
                 try { track.release(); } catch (Throwable ignored) {}
             }
-            running = false;
         }
     }
 }

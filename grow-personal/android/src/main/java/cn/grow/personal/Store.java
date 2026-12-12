@@ -124,7 +124,7 @@ public class Store {
     static void setKeepScreenOn(Context c, boolean on) { settingsDb(c).edit().putBoolean("keepScreenOn", on).apply(); }
 
     static String getAmbientSound(Context c) {
-        try { return settingsDb(c).getString("ambientSound", "rain"); } catch (Exception e) { return "rain"; }
+        try { return settingsDb(c).getString("ambientSound", AmbientAudio.DEFAULT_KEY); } catch (Exception e) { return AmbientAudio.DEFAULT_KEY; }
     }
     static void setAmbientSound(Context c, String s) { settingsDb(c).edit().putString("ambientSound", s).apply(); }
 

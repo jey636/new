@@ -123,6 +123,7 @@ check(/R\.drawable\.ic_notify_sprout/.test(alarmsClean), 'Alarms.java must use c
 const mainClean = cleanSources['Main.java'] || '';
 check(/installUncaughtCrashHandler/.test(mainClean) && /showCrashScreen/.test(mainClean), 'Main.java must preserve uncaught crash handler & crash screen');
 check(/trackDialog/.test(mainClean) && /onDestroy/.test(mainClean), 'Main.java must track dialogs and dismiss on destroy');
+check(/setIncludeFontPadding\(\s*false\s*\)/.test(mainClean), 'Main.java must disable default CJK font padding to keep text optically aligned with icons');
 
 // Android performance & timer accuracy contracts
 const focusClean = cleanSources['FocusActivity.java'] || '';

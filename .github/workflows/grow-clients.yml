@@ -131,7 +131,7 @@ jobs:
           cp "$APK_SRC" dist-android/grow-android.apk
           export VCODE=$(grep -oE 'versionCode\s+[0-9]+' grow-personal/android/build.gradle | awk '{print $2}' | head -n 1)
           export VNAME=$(grep -oE "versionName\s+'[^']+'" grow-personal/android/build.gradle | sed -E "s/versionName\s+'([^']+)'/\1/" | head -n 1)
-          export NOTES='新增 6 首离线专注音乐，支持暂停续播、CSV 任务导入和跨端备份恢复。'
+          export NOTES='新增 6 首离线专注音乐，支持暂停续播和跨端备份。安卓端新增长手记草稿、分组进度、统计明细和到点提醒。'
           export UPDATED=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           node -e '
             const fs = require("fs");
@@ -145,6 +145,24 @@ jobs:
             };
             fs.writeFileSync("dist-android/version.json", JSON.stringify(data, null, 2));
           '
+      - name: Check signing identity for upgrades
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          cert() { "$tools/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
+          package_id() { "$tools/aapt" dump badging "$1" | awk -F"'" '/^package: name=/{print $2}'; }
+          gh release download "$(gh release view --json tagName -q .tagName)" -p grow-android.apk -O previous.apk
+          test "$(package_id dist-android/grow-android.apk)" = cn.grow.personal.focus
+          new_cert=$(cert dist-android/grow-android.apk)
+          test -n "$new_cert"
+          if [ "$(package_id previous.apk)" = cn.grow.personal ]; then
+            echo '280f7478a4c323e22be89a49a336c2724411c7541bde08ec8ef7ce62dc66fad3  previous.apk' | sha256sum -c -
+          else
+            test "$(package_id previous.apk)" = cn.grow.personal.focus
+            test "$new_cert" = "$(cert previous.apk)" || { echo 'Upgrade signing identity differs. Keeping previous release.'; exit 1; }
+          fi
       - name: Publish verified APK, Windows ZIP and update metadata
         env:
           GH_TOKEN: ${{ github.token }}

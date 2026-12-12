@@ -166,6 +166,91 @@ def test_music():
     print("FOCUS_MUSIC recordings=6 pause_resume=ok stop=ok switch=ok exit=ok", flush=True)
 
 
+def test_experience():
+    press(text="我的")
+    press(text="纸本")
+    locate(text="素雅极简纸本")
+    press(text="调色台 ›")
+    locate(text="外观主题工作台")
+    press(text="深色静夜")
+    locate(text="外观主题工作台")
+    press(text="手动浅色")
+    press(text="完成")
+    locate(text="素雅极简纸本")
+    print("UX_CHECK settings=ok", flush=True)
+
+    press(text="手记")
+    press(text="＋ 写手记")
+    press(**row("手记正文"))
+    paragraph = "LongFormJournal2026" * 22
+    device("input", "text", paragraph)
+    device("input", "keyevent", "KEYCODE_ENTER")
+    device("input", "text", "LastLine")
+    dismiss_keyboard()
+    locate(text="本地草稿")
+    screenshot("long-journal.png")
+    press(text="‹ 返回")
+    locate(text="继续草稿")
+    device("am", "force-stop", PACKAGE)
+    device("am", "start", "-W", "-n", PACKAGE + "/cn.grow.personal.Main")
+    press(text="手记")
+    press(text="继续草稿")
+    locate(text="已恢复草稿")
+    assert locate(**row("手记正文")).get("text") == paragraph + "\nLastLine"
+    press(text="日期 · 主题 · 照片")
+    press(text="#阅读")
+    press(text="返回正文")
+    press(text="保存手记")
+    locate(text="＋ 写手记")
+    entries = ElementTree.fromstring(command("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/experiences.xml"))
+    assert any(json.loads(entry.text).get("body") == paragraph + "\nLastLine" and
+               json.loads(entry.text).get("topic") == "阅读" for entry in entries.findall("string"))
+    print("UX_CHECK draft=restart_ok journal=multiline_ok", flush=True)
+
+    press(text="待办集")
+    press(text="＋ 新建待办集")
+    press(**{"class": "android.widget.EditText"})
+    device("input", "text", "ReadingPlan")
+    dismiss_keyboard()
+    press(text="确定创建")
+    press(text="选择已有任务")
+    press(text="LegacyReading")
+    press(text="保存归类")
+    locate(**row("完成进度 0/1"))
+    press(text="＋ 新建任务")
+    press(**{"class": "android.widget.EditText"})
+    device("input", "text", "ExtraChapter")
+    dismiss_keyboard()
+    press(text="创建待办")
+    press(**row("标记完成 ExtraChapter"))
+    locate(text="撤销")
+    screenshot("achievement.png")
+    press(text="撤销")
+    press(**row("标记完成 ExtraChapter"))
+    press(text="待办集")
+    locate(**row("完成进度 1/2"))
+    screenshot("sets.png")
+    print("UX_CHECK membership=ok create_in_set=ok complete_undo=ok", flush=True)
+
+    press(text="待办")
+    press(text="自由专注")
+    press(text="结束")
+    press(text="提前完成计时（记入本次专注）")
+    locate(text="写心得")
+    press(text="结束")
+    press(text="统计")
+    for label in ("近 7 天", "近 30 天", "今天"):
+        press(text=label)
+        assert locate(text=label).get("selected") == "true"
+    screenshot("statistics.png")
+    press(**row("查看专注明细"))
+    locate(text="专注明细")
+    press(text="关闭")
+    press(text="待办")
+    locate(**row("快捷菜单"))
+    print("UX_CHECK focus_complete=ok stats_ranges=ok drilldown=ok", flush=True)
+
+
 def test_form(apk):
     if device("getprop", "ro.kernel.qemu") != "1" or device("getprop", "ro.build.version.sdk") != "34":
         raise RuntimeError("Use a disposable API 34 emulator for this test")
@@ -185,6 +270,8 @@ def test_form(apk):
         device("am", "force-stop", PACKAGE)
         device("am", "start", "-W", "-n", PACKAGE + "/cn.grow.personal.Main")
     test_music()
+    if Path("legacy.apk").is_file():
+        test_experience()
     title = "Reading-" + uuid.uuid4().hex[:6]
     press(**row("新建待办"))
     locate(text="新建待办 / 习惯")
@@ -274,7 +361,9 @@ if __name__ == "__main__":
     except Exception:
         try:
             screenshot("failure.png")
-            (ARTIFACTS / "failure-ui.xml").write_bytes(ElementTree.tostring(screen(), encoding="utf-8"))
+            failure = screen()
+            (ARTIFACTS / "failure-ui.xml").write_bytes(ElementTree.tostring(failure, encoding="utf-8"))
+            print("VISIBLE_CONTROLS", [(n.get("text", "")[:40], n.get("content-desc")) for n in failure.iter("node") if n.get("text") or n.get("content-desc")][:40])
         except (subprocess.SubprocessError, ElementTree.ParseError, AssertionError):
             pass
         raise

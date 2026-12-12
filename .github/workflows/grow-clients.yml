@@ -2,6 +2,9 @@ name: Build Grow clients
 on:
   workflow_dispatch:
   push:
+    paths-ignore:
+      - '.github/workflows/release-1-2.yml'
+      - '.github/workflows/grow-clients.yml'
 permissions:
   contents: read
 jobs:
@@ -151,12 +154,17 @@ jobs:
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          cert() { "$tools/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
+          cert() {
+            "$tools/apksigner" verify --print-certs "$1" > "$1.certs"
+            grep -i 'certificate SHA-256 digest:' "$1.certs" >&2 || true
+            awk '/certificate SHA-256 digest:/ && !/Source Stamp/ {print tolower($NF)}' "$1.certs" | sort -u
+          }
           package_id() { "$tools/aapt" dump badging "$1" | awk -F"'" '/^package: name=/{print $2}'; }
           gh release download "$(gh release view --json tagName -q .tagName)" -p grow-android.apk -O previous.apk
+          echo "Package check: $(package_id previous.apk) -> $(package_id dist-android/grow-android.apk)"
           test "$(package_id dist-android/grow-android.apk)" = cn.grow.personal.focus
           new_cert=$(cert dist-android/grow-android.apk)
-          test -n "$new_cert"
+          [[ "$new_cert" =~ ^[a-f0-9]{64}$ ]] || { cat dist-android/grow-android.apk.certs; exit 1; }
           if [ "$(package_id previous.apk)" = cn.grow.personal ]; then
             echo '280f7478a4c323e22be89a49a336c2724411c7541bde08ec8ef7ce62dc66fad3  previous.apk' | sha256sum -c -
           else

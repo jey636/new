@@ -409,12 +409,16 @@ function FindFocusTracks([string]$launcher){
   $music=Join-Path $root '..\android\src\main\res\raw'
  }
  foreach($track in @(
-  @{name='圆舞曲';file='chopin_waltz.mp3'},
-  @{name='前奏曲';file='chopin_prelude.mp3'}
+  @{name='圆舞曲';file='chopin_waltz.mp3';style='钢琴'},
+  @{name='前奏曲';file='chopin_prelude.mp3';style='钢琴'},
+  @{name='雨中萨克斯';file='rainy_sax.mp3';style='爵士'},
+  @{name='竹间月';file='bamboo_moon.mp3';style='东方'},
+  @{name='深空';file='deep_space.mp3';style='氛围'},
+  @{name='日落节拍';file='sunset_beats.mp3';style='轻节拍'}
  )){
   $file=Join-Path $music $track.file
   if([IO.File]::Exists($file)){
-   [pscustomobject]@{name=$track.name;path=[IO.Path]::GetFullPath($file)}
+   [pscustomobject]@{name=$track.name;style=$track.style;path=[IO.Path]::GetFullPath($file)}
   }
  }
 }
@@ -701,7 +705,7 @@ try{
   }
  }
  foreach($track in @(FindFocusTracks $env:GROW_LAUNCHER)){
-  $entry=$focusMusicMenu.Items.Add('肖邦 · '+$track.name)
+  $entry=$focusMusicMenu.Items.Add($track.style+' · '+$track.name)
   $entry.Tag=$track
   $entry.Add_Click({param($sender,$eventArgs) SelectFocusMusic $sender.Tag})
  }
@@ -727,18 +731,25 @@ try{
  })
  $form.Add_FormClosed({CloseFocusMusic;$focusMusicMenu.Dispose()})
 
- $focusTimer=New-Object Windows.Forms.Timer;$focusTimer.Interval=1000
- $focusTimer.Add_Tick({
-  if($script:focusRemainSec -gt 1){
-   $script:focusRemainSec--
-   $focusRing.Invalidate()
-  }else{
-   $focusTimer.Stop();$script:focusRunning=$false;$script:focusRemainSec=$script:focusTotalSec
-   SyncFocusPlayback $script:focusPlayer $false $true
-   SyncFocusUI;[Media.SystemSounds]::Asterisk.Play()
-   SetStatus '这一段专注已完成，可在上方「记一笔这一段时间」留下一句感受。'
-  }
- })
+ $focusClock=[Diagnostics.Stopwatch]::new()
+ $focusTimer=New-Object Windows.Forms.Timer
+ $focusTimer.Interval=250
+ function UpdateFocusTime {
+  $remaining=[Math]::Max(0,$script:focusTotalSec-[int][Math]::Floor($focusClock.Elapsed.TotalSeconds))
+  if($remaining -eq $script:focusRemainSec){return}
+  $script:focusRemainSec=$remaining
+  $focusRing.Invalidate()
+  if($remaining -gt 0){return}
+  $focusTimer.Stop()
+  $focusClock.Reset()
+  $script:focusRunning=$false
+  $script:focusRemainSec=$script:focusTotalSec
+  SyncFocusPlayback $script:focusPlayer $false $true
+  SyncFocusUI
+  [Media.SystemSounds]::Asterisk.Play()
+  SetStatus '这一段专注已完成，可在上方记下感受。'
+ }
+ $focusTimer.Add_Tick({UpdateFocusTime})
 
  # 1C. Filter bar + Borderless Task List + Lift-Only-Active Action Strip
  $tFltPanel=New-Object Windows.Forms.Panel;$tFltPanel.SetBounds(32,178,664,28);$tFltPanel.BackColor=$C_CANVAS;$pnlToday.Controls.Add($tFltPanel)
@@ -958,7 +969,7 @@ try{
   }
   $focusRing.Invalidate()
   StyleBtn $focusMusic $C_CARD $C_ACCENT $C_LINE
-  $focusToggle.Text=if($script:focusRunning){'暂停'}elseif($script:focusRemainSec -lt $script:focusTotalSec){'继续'}else{'开始专注'}
+  $focusToggle.Text=if($script:focusRunning){'暂停'}elseif($focusClock.ElapsedTicks -gt 0){'继续'}else{'开始专注'}
   StyleBtn $focusToggle $(if($script:focusRunning){$C_CARD}else{$C_ACCENT}) $(if($script:focusRunning){$C_ACCENT}else{$C_ON_ACCENT}) $(if($script:focusRunning){$C_LINE}else{$null})
   foreach($pair in @(@($focus15,15),@($focus25,25),@($focus45,45))){
    $on=($script:focusTotalSec -eq ($pair[1]*60))
@@ -1283,6 +1294,7 @@ try{
   $duration.Add_Click({
    param($sender,$eventArgs)
    $focusTimer.Stop()
+   $focusClock.Reset()
    $script:focusRunning=$false
    $script:focusTotalSec=([int]$sender.Tag) * 60
    $script:focusRemainSec=$script:focusTotalSec
@@ -1291,8 +1303,19 @@ try{
   })
  }
  $focusToggle.Add_Click({
-  if($script:focusRunning){$focusTimer.Stop();$script:focusRunning=$false;SetStatus '已暂停专注计时。'}
-  else{$script:focusRunning=$true;$focusTimer.Start();SetStatus '正在安静专注…'}
+  if($script:focusRunning){
+   $focusClock.Stop()
+   $focusTimer.Stop()
+   UpdateFocusTime
+   if(!$script:focusRunning){return}
+   $script:focusRunning=$false
+   SetStatus '已暂停专注计时。'
+  }else{
+   $script:focusRunning=$true
+   $focusClock.Start()
+   $focusTimer.Start()
+   SetStatus '正在专注…'
+  }
   SyncFocusPlayback $script:focusPlayer $script:focusRunning $false
   SyncFocusUI
  })

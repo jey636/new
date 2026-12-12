@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
 permissions:
-  contents: write
+  contents: read
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
@@ -47,6 +47,21 @@ jobs:
           name: Grow-Android-debug
           path: grow-personal/android/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - name: Verify upgrade signature against the installed release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download android-latest --repo "$GITHUB_REPOSITORY" -p grow-android.apk -D "$RUNNER_TEMP/published"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          certificate() {
+            "$signer" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
+          }
+          published=$(certificate "$RUNNER_TEMP/published/grow-android.apk")
+          built=$(certificate grow-personal/android/build/outputs/apk/debug/*.apk)
+          test -n "$published" && test "$published" = "$built" || { echo 'APK signing certificate changed'; exit 1; }
+          echo "Upgrade signature verified: $built"
       - name: Allow emulator acceleration
         run: sudo setfacl -m u:"$(id -un)":rw /dev/kvm
       - name: Verify focus music, task forms, closed-app reminders and imports on Android 14
@@ -65,51 +80,6 @@ jobs:
           name: Android-form-preview
           path: form-evidence/
           if-no-files-found: ignore
-      - name: Prepare Release APK & version.json
-        id: release_meta
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist-android
-          APK_SRC=$(ls grow-personal/android/build/outputs/apk/debug/*.apk | head -n 1)
-          cp "$APK_SRC" dist-android/grow-android.apk
-          export VCODE=$(grep -oE 'versionCode\s+[0-9]+' grow-personal/android/build.gradle | awk '{print $2}' | head -n 1)
-          export VNAME=$(grep -oE "versionName\s+'[^']+'" grow-personal/android/build.gradle | sed -E "s/versionName\s+'([^']+)'/\1/" | head -n 1)
-          export NOTES=$(git log -1 --pretty=%s | tr '\r\n' ' ')
-          export UPDATED=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          node -e '
-            const fs = require("fs");
-            const data = {
-              versionCode: Number(process.env.VCODE),
-              versionName: process.env.VNAME,
-              apkName: "grow-android.apk",
-              notes: process.env.NOTES,
-              updatedAt: process.env.UPDATED
-            };
-            fs.writeFileSync("dist-android/version.json", JSON.stringify(data, null, 2));
-          '
-          echo "vcode=$VCODE" >> "$GITHUB_OUTPUT"
-          echo "vname=$VNAME" >> "$GITHUB_OUTPUT"
-          echo "notes=$NOTES" >> "$GITHUB_OUTPUT"
-      - name: Publish rolling Android Release (android-latest)
-        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION_NAME: ${{ steps.release_meta.outputs.vname }}
-          VERSION_CODE: ${{ steps.release_meta.outputs.vcode }}
-          RELEASE_NOTES: ${{ steps.release_meta.outputs.notes }}
-        run: |
-          set -euo pipefail
-          REPO="${{ github.repository }}"
-          TAG="android-latest"
-          TITLE="向内生长 Android v$VERSION_NAME (Build $VERSION_CODE)"
-          BODY="最新构建：v$VERSION_NAME (versionCode $VERSION_CODE) — $RELEASE_NOTES"
-          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist-android/grow-android.apk dist-android/version.json --clobber --repo "$REPO"
-            gh release edit "$TAG" --title "$TITLE" --notes "$BODY" --repo "$REPO"
-          else
-            gh release create "$TAG" dist-android/grow-android.apk dist-android/version.json --title "$TITLE" --notes "$BODY" --target "${{ github.sha }}" --repo "$REPO"
-          fi
   windows:
     needs: lint-and-test
     runs-on: windows-latest
@@ -118,13 +88,13 @@ jobs:
       - name: Run Windows unit and contract tests
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File grow-personal/scripts/test-windows-unit.ps1
-      - name: Bundle the offline piano recordings beside Grow.cmd
+      - name: Bundle the offline tracks beside Grow.cmd
         shell: powershell
         run: |
           New-Item -ItemType Directory -Path dist-windows/Music | Out-Null
           Copy-Item grow-personal/windows/Grow.cmd dist-windows/
-          Copy-Item grow-personal/android/src/main/res/raw/chopin_*.mp3 dist-windows/Music/
-          if ((Get-ChildItem dist-windows/Music/*.mp3).Count -ne 2) { throw 'Expected two piano tracks' }
+          Copy-Item grow-personal/android/src/main/res/raw/*.mp3 dist-windows/Music/
+          if ((Get-ChildItem dist-windows/Music/*.mp3).Count -ne 6) { throw 'Expected six offline tracks' }
       - uses: actions/upload-artifact@v4
         with:
           name: Grow-Windows
@@ -146,3 +116,64 @@ jobs:
         run: |
           $env:GROW_ANDROID_BACKUP = (Resolve-Path 'form-evidence/android-backup.json' -ErrorAction Stop).Path
           powershell -NoProfile -ExecutionPolicy Bypass -File grow-personal/scripts/test-windows-unit.ps1
+  release:
+    needs: [windows, backup-roundtrip]
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: grow-client-release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Grow-Android-debug
+          path: grow-personal/android/build/outputs/apk/debug
+      - uses: actions/download-artifact@v4
+        with:
+          name: Grow-Windows
+          path: dist-windows
+      - name: Prepare Release APK & version.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-android
+          APK_SRC=$(ls grow-personal/android/build/outputs/apk/debug/*.apk | head -n 1)
+          cp "$APK_SRC" dist-android/grow-android.apk
+          export VCODE=$(grep -oE 'versionCode\s+[0-9]+' grow-personal/android/build.gradle | awk '{print $2}' | head -n 1)
+          export VNAME=$(grep -oE "versionName\s+'[^']+'" grow-personal/android/build.gradle | sed -E "s/versionName\s+'([^']+)'/\1/" | head -n 1)
+          export NOTES='新增 6 首离线专注音乐，支持暂停续播、CSV 任务导入和跨端备份恢复。'
+          export UPDATED=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          node -e '
+            const fs = require("fs");
+            const data = {
+              versionCode: Number(process.env.VCODE),
+              versionName: process.env.VNAME,
+              apkName: "grow-android.apk",
+              apkSize: fs.statSync("dist-android/grow-android.apk").size,
+              notes: process.env.NOTES,
+              updatedAt: process.env.UPDATED
+            };
+            fs.writeFileSync("dist-android/version.json", JSON.stringify(data, null, 2));
+          '
+      - name: Publish verified APK, Windows ZIP and update metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          test -s dist-windows/Grow.cmd
+          test "$(find dist-windows/Music -name '*.mp3' | wc -l)" -eq 6
+          (cd dist-windows && zip -qr ../Grow-Windows.zip .)
+          unzip -tq Grow-Windows.zip
+          version=$(jq -r .versionName dist-android/version.json)
+          notes=$(jq -r .notes dist-android/version.json)
+          gh release upload android-latest Grow-Windows.zip dist-android/grow-android.apk --clobber
+          gh release upload android-latest dist-android/version.json --clobber
+          gh release edit android-latest --title "向内生长 v$version · Android / Windows" --notes "$notes Windows 请完整解压，再双击 Grow.cmd。"
+          mkdir verified
+          gh release download android-latest --dir verified
+          cmp Grow-Windows.zip verified/Grow-Windows.zip
+          cmp dist-android/grow-android.apk verified/grow-android.apk
+          cmp dist-android/version.json verified/version.json

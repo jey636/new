@@ -262,7 +262,7 @@ public class TabProfile {
         addIndentedDivider(m, grpFocus);
 
         final String curSound = Store.getAmbientSound(m);
-        LinearLayout sndHead = addInlineHeader(m, grpFocus, 0xFFED9A3B, "sound", "专注音乐", AmbientAudio.labelOf(curSound));
+        LinearLayout sndHead = addInlineHeader(m, grpFocus, 0xFFED9A3B, "sound", "专注音乐", AmbientAudio.labelOf(curSound) + "  ·  换曲 ›");
         TextView previewBtn = m.text(sndHead, m.soundPreview != null ? "■ 停止" : "▶ 试听", 11.5f, m.soundPreview != null ? m.ON_ACCENT : m.ACCENT, true);
         previewBtn.setBackground(m.round(m.soundPreview != null ? m.ACCENT : m.ACCENT_SOFT, 0, 12));
         previewBtn.setPadding(m.dp(11), m.dp(5), m.dp(11), m.dp(5));
@@ -274,20 +274,16 @@ public class TabProfile {
         });
         CraftViews.attachPressScale(previewBtn);
 
-        int selectedSound = 0;
-        for (int i = 0; i < AmbientAudio.SOUNDS.length; i++) {
-            if (AmbientAudio.SOUNDS[i][0].equals(curSound)) selectedSound = i;
-        }
-        final int selected = selectedSound;
-        addInlinePillStrip(m, grpFocus, new String[]{"圆舞曲", "前奏曲", "环境音"}, Math.min(2, selected), idx -> {
-            if (idx < 2) {
-                chooseSound(m, idx);
-                return;
+        sndHead.setOnClickListener(v -> {
+            String[] labels = new String[AmbientAudio.SOUNDS.length];
+            int selected = -1;
+            for (int i = 0; i < labels.length; i++) {
+                String[] sound = AmbientAudio.SOUNDS[i];
+                labels[i] = sound[1] + "   ·   " + sound[2];
+                if (sound[0].equals(curSound)) selected = i;
             }
-            String[] names = new String[AmbientAudio.SOUNDS.length - 2];
-            for (int i = 0; i < names.length; i++) names[i] = AmbientAudio.SOUNDS[i + 2][1];
-            AlertDialog dialog = CraftViews.createGlassMenu(m, m.th, m.liquidGlass, "环境音", names,
-                selected - 2, pick -> chooseSound(m, pick + 2));
+            AlertDialog dialog = CraftViews.createGlassMenu(m, m.th, m.liquidGlass, "设置默认曲目", labels,
+                selected, pick -> chooseSound(m, pick));
             m.trackDialog(dialog);
             dialog.show();
         });
@@ -888,7 +884,7 @@ public class TabProfile {
 
         String ver = Updater.currentVersionName(m);
         m.text(box, "关于向内生长 v" + ver, 17.5f, m.INK, true);
-        m.text(box, "本地优先的个人专注、习惯与准点提醒工具。\n\n• 专注、任务与手记 100% 存储在手机本地，无需注册登录\n• 支持跨设备导出/导入 JSON 备份（与 Windows 桌面端完全互通）\n• 肖邦钢琴曲由 craftonautJP 演奏（CC0），另有 8 种离线环境音\n• 联网权限仅在手动点击「检查更新」时访问 GitHub Releases", 13.5f, m.SUB, false)
+        m.text(box, "本地优先的个人专注、习惯与准点提醒工具。\n\n• 专注、任务与手记 100% 存储在手机本地，无需注册登录\n• 支持跨设备导出/导入 JSON 备份（与 Windows 桌面端完全互通）\n• 6 首离线曲目来自 craftonautJP 和 Open Lo-Fi（CC0），另有 8 种环境音\n• 联网权限仅在手动点击「检查更新」时访问 GitHub Releases", 13.5f, m.SUB, false)
             .setPadding(0, m.dp(10), 0, m.dp(16));
 
         final AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);

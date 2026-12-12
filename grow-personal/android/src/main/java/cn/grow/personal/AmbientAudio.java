@@ -9,8 +9,12 @@ import java.util.Random;
 public class AmbientAudio {
     static final String DEFAULT_KEY = "waltz";
     static final String[][] SOUNDS = {
-        {DEFAULT_KEY, "圆舞曲", "肖邦 · a 小调"},
-        {"prelude", "前奏曲", "肖邦 · A 大调"},
+        {DEFAULT_KEY, "圆舞曲", "钢琴", "2:44"},
+        {"prelude", "前奏曲", "钢琴", "1:19"},
+        {"rainy_sax", "雨中萨克斯", "爵士", "1:39"},
+        {"bamboo_moon", "竹间月", "东方", "2:51"},
+        {"deep_space", "深空", "氛围", "2:40"},
+        {"sunset_beats", "日落节拍", "轻节拍", "2:39"},
         {"rain", "雨声 · 清润", "自然音"},
         {"fire", "篝火噼啪", "暖夜音"},
         {"ocean", "夏日海滩", "自然音"},
@@ -20,6 +24,18 @@ public class AmbientAudio {
         {"woodfish", "静心木鱼", "氛围音"},
         {"chime", "清风风铃", "环境音"}
     };
+
+    static final int[] RECORDINGS = {
+        R.raw.chopin_waltz, R.raw.chopin_prelude, R.raw.rainy_sax,
+        R.raw.bamboo_moon, R.raw.deep_space, R.raw.sunset_beats
+    };
+
+    static int recordingOf(String key) {
+        for (int i = 0; i < RECORDINGS.length; i++) {
+            if (SOUNDS[i][0].equals(key)) return RECORDINGS[i];
+        }
+        return 0;
+    }
 
     private volatile Thread worker;
     private volatile float gain = 0.45f;

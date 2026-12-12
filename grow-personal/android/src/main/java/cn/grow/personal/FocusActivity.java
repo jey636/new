@@ -13,7 +13,7 @@ import java.util.*;
 /**
  * Full-Screen Immersive Focus Timer Activity (Video 00:29-00:41):
  * Scenic sky backdrop + daily calm quote + giant 230dp luminous ring +
- * offline piano and soundscapes + early finish / reflection capture.
+ * offline music and soundscapes + early finish / reflection capture.
  */
 public class FocusActivity extends Activity {
     static final String[] QUOTES = {
@@ -42,7 +42,7 @@ public class FocusActivity extends Activity {
     String soundKey;
     FocusAudio focusAudio;
     Runnable refreshSoundSheet;
-    String savedSessionId = null;
+    JSONObject savedSession;
 
     FrameLayout root;
     CraftViews.ImmersiveRingView ring;
@@ -334,7 +334,7 @@ public class FocusActivity extends Activity {
         dockIconAction(bar, new CraftViews.ActionGlyphView(this, "reset", Color.WHITE), "重置", v -> {
             finished = false;
             restMode = false;
-            savedSessionId = null;
+            savedSession = null;
             sessionStartMs = 0L;
             pauseTimer();
             totalSec = focusMins * 60;
@@ -488,7 +488,7 @@ public class FocusActivity extends Activity {
         if (restRow != null) restRow.setVisibility(finished ? View.VISIBLE : View.GONE);
         if (finished) {
             ring.setState(1f, "已完成", "点击此处填写心得");
-            tvStatus.setText("太棒了 · 本次专注已记入统计与日历");
+            tvStatus.setText(savedSession != null ? "本次专注已记入统计与日历" : "专注记录保存失败，请检查存储空间");
             btnPlay.setText("写心得");
             if (icPlay != null) icPlay.update("pen", Color.WHITE);
         } else if (restMode) {
@@ -514,8 +514,9 @@ public class FocusActivity extends Activity {
         ((View) btnSound.getParent()).setEnabled(!finished);
         ((View) btnSound.getParent()).setAlpha(finished ? 0.5f : 1f);
         int sndColor = soundOn && running ? 0xFFA6F5C4 : Color.WHITE;
-        btnSound.setText(soundOn ? AmbientAudio.labelOf(soundKey).split(" ")[0] : "音乐");
+        btnSound.setText(soundOn ? (running ? "播放中" : "已选曲") : "音乐");
         btnSound.setTextColor(sndColor);
+        ((View) btnSound.getParent()).setContentDescription(soundOn ? "专注音乐 · " + AmbientAudio.labelOf(soundKey) : "选择专注音乐");
         if (icSound != null) icSound.update("sound", sndColor);
     }
 
@@ -548,7 +549,7 @@ public class FocusActivity extends Activity {
         long endMs = System.currentTimeMillis();
         long startMs = sessionStartMs > 0 ? sessionStartMs : (endMs - elapsedSec * 1000L);
         JSONObject saved = Store.recordFocusSession(this, taskId, taskTitle, taskTopic, startMs, endMs, Math.max(60, elapsedSec), "");
-        if (saved != null) savedSessionId = saved.optString("id");
+        savedSession = saved;
         GrowWidget.refreshAll(this);
         syncUI();
     }
@@ -610,13 +611,13 @@ public class FocusActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, -2);
             rowLayout.bottomMargin = dp(8);
-            (i == 0 ? box : nature).addView(row, rowLayout);
+            (i < AmbientAudio.RECORDINGS.length ? box : nature).addView(row, rowLayout);
             for (int column = 0; column < 2 && i + column < tiles.length; column++) {
                 String[] sound = AmbientAudio.SOUNDS[i + column];
                 TextView tile = new TextView(this);
                 tiles[i + column] = tile;
-                if (i == 0) {
-                    String detail = sound[2] + (column == 0 ? "  ·  2:44" : "  ·  1:19");
+                if (i < AmbientAudio.RECORDINGS.length) {
+                    String detail = sound[2] + "   " + sound[3];
                     android.text.SpannableString title = new android.text.SpannableString(sound[1] + "\n" + detail);
                     int start = sound[1].length() + 1;
                     title.setSpan(new android.text.style.RelativeSizeSpan(0.8f), start, title.length(), 0);
@@ -645,10 +646,10 @@ public class FocusActivity extends Activity {
         }
         box.addView(expand);
         box.addView(nature);
-        boolean piano = soundKey.equals(AmbientAudio.SOUNDS[0][0]) || soundKey.equals(AmbientAudio.SOUNDS[1][0]);
-        nature.setVisibility(piano ? View.GONE : View.VISIBLE);
-        expand.setText(piano ? "更多环境音  ＋" : "收起环境音  −");
-        expand.setContentDescription(piano ? "展开环境音" : "收起环境音");
+        boolean recorded = AmbientAudio.recordingOf(soundKey) != 0;
+        nature.setVisibility(recorded ? View.GONE : View.VISIBLE);
+        expand.setText(recorded ? "更多环境音  ＋" : "收起环境音  −");
+        expand.setContentDescription(recorded ? "展开环境音" : "收起环境音");
         sw.setOnClickListener(v -> setSoundEnabled(!soundOn));
         refreshSoundSheet = () -> {
             sw.setChecked(soundOn);
@@ -834,29 +835,35 @@ public class FocusActivity extends Activity {
         save.setPadding(dp(14), dp(11), dp(14), dp(11));
         save.setOnClickListener(v -> {
             String txt = et.getText().toString().trim();
-            if (!txt.isEmpty()) {
-                try {
-                    if (savedSessionId != null) {
-                        String raw = Store.sessionsDb(this).getString(savedSessionId, null);
-                        if (raw != null) {
-                            JSONObject s = new JSONObject(raw).put("reflection", txt);
-                            Store.saveSession(this, s);
-                        }
-                    }
-                    JSONObject exp = new JSONObject()
-                        .put("id", UUID.randomUUID().toString())
-                        .put("createdAt", System.currentTimeMillis())
-                        .put("date", Store.todayDate())
-                        .put("range", Store.formatRange(Math.max(1, (totalSec - remainSec) / 60)))
-                        .put("topic", taskTopic)
-                        .put("mood", "笃定")
-                        .put("title", txt.length() > 24 ? txt.substring(0, 24) + "…" : txt)
-                        .put("body", txt)
-                        .put("fromTask", taskTitle)
-                        .put("photos", new org.json.JSONArray());
-                    Store.saveExperience(this, exp);
-                    Toast.makeText(this, "心得已记入专注历史与经历手记", Toast.LENGTH_SHORT).show();
-                } catch (Throwable ignored) {}
+            if (txt.isEmpty()) {
+                et.setError("请先写下心得");
+                return;
+            }
+            try {
+                long end = savedSession == null ? System.currentTimeMillis() : savedSession.getLong("endMs");
+                long start = savedSession == null ? sessionStartMs : savedSession.getLong("startMs");
+                if (savedSession != null) {
+                    savedSession.put("reflection", txt);
+                    if (!Store.saveSession(this, savedSession)) throw new java.io.IOException();
+                }
+                java.text.SimpleDateFormat hm = new java.text.SimpleDateFormat("HH:mm", Locale.US);
+                String range = hm.format(new Date(start)) + "-" + hm.format(new Date(end));
+                JSONObject exp = new JSONObject()
+                    .put("id", UUID.randomUUID().toString())
+                    .put("createdAt", end)
+                    .put("date", Store.dateOf(end))
+                    .put("range", range)
+                    .put("topic", taskTopic)
+                    .put("mood", "笃定")
+                    .put("title", txt.length() > 24 ? txt.substring(0, 24) + "…" : txt)
+                    .put("body", txt)
+                    .put("fromTask", taskTitle)
+                    .put("photos", new org.json.JSONArray());
+                if (!Store.saveExperience(this, exp)) throw new java.io.IOException();
+                Toast.makeText(this, "心得已保存到经历手记", Toast.LENGTH_SHORT).show();
+            } catch (org.json.JSONException | java.io.IOException error) {
+                et.setError("保存失败，请检查存储空间后重试");
+                return;
             }
             d.dismiss();
             finish();

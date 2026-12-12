@@ -310,7 +310,7 @@ public class Store {
                 .put("durationSec", safeSec)
                 .put("hour", cal.get(Calendar.HOUR_OF_DAY))
                 .put("reflection", reflection == null ? "" : reflection.trim());
-            saveSession(c, s);
+            if (!saveSession(c, s)) return null;
             if (reflection != null && !reflection.trim().isEmpty()) {
                 SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.US);
                 String range = hm.format(new Date(startMs)) + "-" + hm.format(new Date(endMs));

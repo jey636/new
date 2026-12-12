@@ -66,7 +66,7 @@ Add-Type -AssemblyName System.Drawing
 New-Item -ItemType Directory -Path `$attDir -Force | Out-Null
 $pureLib
 `$tracks = @(FindFocusTracks '$($cmdPath.Replace("'","''"))')
-if (`$tracks.Count -ne 2 -or `$tracks[0].path -eq `$tracks[1].path) { throw 'Missing bundled music' }
+if (`$tracks.Count -ne 6 -or `$tracks[0].path -eq `$tracks[1].path) { throw 'Missing bundled music' }
 foreach (`$track in `$tracks) {
   if ((Get-Item -LiteralPath `$track.path).Length -lt 1000000) { throw 'Truncated audio' }
 }

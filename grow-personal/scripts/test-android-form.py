@@ -125,12 +125,17 @@ def wait_for_music(expected):
 
 def test_music():
     press(text="自由专注")
-    press(text="音乐")
+    press(**row("选择专注音乐"))
     locate(text="专注音乐")
     press(**row("圆舞曲"))
     wait_for_music(True)
     assert locate(**row("圆舞曲")).get("selected") == "true"
-    screenshot("focus-piano.png")
+    press(**row("音乐音量"))
+    screenshot("focus-music.png")
+    for title in ("雨中萨克斯", "竹间月", "深空", "日落节拍"):
+        press(**row(title))
+        wait_for_music(True)
+        assert locate(**row(title)).get("selected") == "true"
     press(**row("前奏曲"))
     wait_for_music(True)
     assert locate(**row("前奏曲")).get("selected") == "true"
@@ -139,7 +144,11 @@ def test_music():
     wait_for_music(False)
     press(text="继续")
     wait_for_music(True)
-    press(text="前奏曲")
+    press(**row("专注音乐 · 前奏曲"))
+    settings = ElementTree.fromstring(command("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/settings.xml"))
+    volume = next(int(x.get("value")) for x in settings.findall("int") if x.get("name") == "focusVolume")
+    assert 47 <= volume <= 53, volume
+    locate(text=f"音量  {volume}%")
     press(**row("关闭音乐"))
     wait_for_music(False)
     assert locate(**row("前奏曲")).get("selected") == "false"
@@ -152,7 +161,7 @@ def test_music():
     press(text="放弃当前计时")
     locate(**row("新建待办"))
     wait_for_music(False)
-    print("FOCUS_MUSIC piano=2 pause_resume=ok stop=ok switch=ok exit=ok", flush=True)
+    print("FOCUS_MUSIC recordings=6 pause_resume=ok stop=ok switch=ok exit=ok", flush=True)
 
 
 def test_form(apk):

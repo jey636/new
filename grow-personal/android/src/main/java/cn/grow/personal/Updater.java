@@ -225,7 +225,7 @@ public class Updater {
                     info.notes = meta.optString("notes", "");
                     info.updatedAt = meta.optString("updatedAt", "");
                     info.apkApiUrl = "https://github.com/" + repo + "/releases/download/" + RELEASE_TAG + "/" + ApkProvider.APK_NAME;
-                    info.apkSize = 0L;
+                    info.apkSize = meta.optLong("apkSize", 0L);
                     info.htmlUrl = "https://github.com/" + repo + "/releases/tag/" + RELEASE_TAG;
                     return info;
                 }

@@ -14,7 +14,7 @@
 | 平台 | 直达下载 / 运行方式 | 说明 |
 | :--- | :--- | :--- |
 | **Android 手机端**（Android 8.0 – 16，`targetSdk 35`） | **[👉 点击此处直接下载最新 `grow-android.apk`](https://github.com/jey636/new/releases/download/android-latest/grow-android.apk)**<br>或访问 [Releases 发布页 (`android-latest`)](https://github.com/jey636/new/releases/tag/android-latest) | 免解压 `.zip`，下载后直接安装；后续可在 App **「我的 → 检查更新」** 内免 Token 一键检测并覆盖升级 |
-| **Windows 桌面端**（Windows 10 / 11） | 下载并双击运行 [`grow-personal/windows/Grow.cmd`](grow-personal/windows/Grow.cmd) | 纯系统原生单文件脚本（WinForms + GDI+ 双缓冲抗锯齿），零安装、零运行时依赖，数据存于 `%LOCALAPPDATA%\GrowPersonal` |
+| **Windows 桌面端**（Windows 10 / 11） | [下载含音乐的 Windows 压缩包](https://github.com/jey636/new/releases/download/android-latest/Grow-Windows.zip) | 完整解压，双击 `Grow.cmd`。个人数据保存在 `%LOCALAPPDATA%\GrowPersonal`。 |
 | **Web 提醒内核** | [`grow-personal/deadline-reminders.js`](grow-personal/deadline-reminders.js) | 多提前量截止时间调度与顺延算法参考实现 |
 
 ---
@@ -32,9 +32,10 @@
 
 ### 2. 专注计时与离线音乐
 - **单调时钟防漂移计时**：基于 `SystemClock.elapsedRealtime()`，锁屏或切后台绝不丢秒；支持**倒计时 ↔ 心流正计时**无缝切换、计时中 `±5 分钟` 实时调时、专注后 `5 分钟休息` 模式，到点自动响起 **1.8 秒柔和双音颂钵泛音**。
-- 安卓在「自由专注 → 音乐」点选钢琴曲，或展开 8 种环境音。「我的 → 专注音乐」可以试听并设置默认曲目。
-- Windows 下载构建产物 `Grow-Windows`，完整解压后双击 `Grow.cmd`，在专注栏点「音乐」选曲，也可选择本地音频文件。单独使用脚本时可播放本地文件。
+- 安卓在「自由专注 → 音乐」点选曲目，或展开 8 种环境音。「我的 → 专注音乐」可以试听并设置默认曲目。
+- Windows 下载 `Grow-Windows.zip`，完整解压后双击 `Grow.cmd`，在专注栏点「音乐」选曲，也可选择本地音频文件。单独使用脚本时可播放本地文件。
 - 两端都可以离线循环播放肖邦的《a 小调圆舞曲》和《A 大调前奏曲》。[录音由 craftonautJP 以 CC0 公开](https://github.com/craftonautJP/imperfect-piano-performances/tree/39477ee7dd2fe256c0c5547ff95f8083717b52ee)。
+- 《雨中萨克斯》《竹间月》《深空》《日落节拍》分别采用 Saxophone in the Rain、Moon Through Bamboo、Deep Space Loop 和 Sunset Offbeat。四首 AI 生成曲目来自 [Open Lo-Fi（CC0）](https://github.com/btahir/open-lofi)，采用[离线 MP3 版本](https://github.com/MdShahnawazSheikh/thaxas-lofi/tree/acd12b60f1d561b5093097921c6d1de906ed2397)。
 
 ### 3. 准点系统提醒与 4×2 桌面小组件
 - **多节点准点提醒**：每项待办支持最多 8 个自定义提前提醒节点（新建时提供 `+30分 / +1小时 / +2小时 / 今晚20:00 / 明早9:00` 一键预设），基于 `AlarmManager.setExactAndAllowWhileIdle` 穿透省电休眠，开机或升级后自动校验恢复。

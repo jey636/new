@@ -67,9 +67,7 @@ final class FocusAudio {
             if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(unplugged, filter, Context.RECEIVER_NOT_EXPORTED);
             else context.registerReceiver(unplugged, filter);
         }
-        int id = 0;
-        if (AmbientAudio.DEFAULT_KEY.equals(sound)) id = R.raw.chopin_waltz;
-        if ("prelude".equals(sound)) id = R.raw.chopin_prelude;
+        int id = AmbientAudio.recordingOf(sound);
         if (id == 0) {
             ambience.start(sound);
         } else {

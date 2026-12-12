@@ -1,11 +1,3 @@
-/* 向内生长 · 结束时间与多次提醒（待接入网站）
- * 在 app.js 之前以 defer 加载。validState 对每条任务调用 validDeadline(task.deadline)。
- * 任务详情提供 data-action="deadline-open" 和 data-id。点击与表单事件分别委托给
- * handleDeadlineAction(action, id, el) 与 handleDeadlineSubmit(form, data, event.submitter)。
- * 在现有提醒循环、首次渲染及页面重新可见时调用 checkDeadlineAlerts()。
- * 网页关闭后由用户导入的系统日历日程提醒。提醒次数取决于日历客户端。
- */
-/* A deadline uses an absolute instant. Reminder offsets are minutes before it. */
 const deadlinePresets = [10, 30, 60, 1440];
 const deadlineMinute = 60000;
 function validDeadline(value) {
@@ -121,12 +113,14 @@ function checkDeadlineAlerts(now=Date.now()){
   }
  }
  let box=document.getElementById('deadline-alert');
- if(!item||document.hidden||!document.getElementById('task-reminder')?.hidden&&document.getElementById('task-reminder')){if(box)box.hidden=true;return;}
+ const reminder=document.getElementById('task-reminder');
+ if(!item||document.hidden||(reminder&&!reminder.hidden)){if(box)box.hidden=true;return;}
  if(!box){box=document.createElement('aside');box.id='deadline-alert';box.className='personal-reminder-alert';box.setAttribute('role','alert');document.body.appendChild(box);}
- const {task,lead}=item,key=task.id+':'+task.deadline.endAt+':'+lead;
+ const {task,lead}=item,endAt=task.deadline.endAt,ended=endAt<=now;
+ const key=JSON.stringify([task.id,endAt,lead,task.title,ended]);
  if(!box.hidden&&box.dataset.key===key)return;
  box.hidden=false;box.dataset.key=key;
- box.innerHTML=`<div class="personal-alert-head"><span>${icon('clock')}结束时间提醒</span></div><strong>${esc(task.title)}</strong><p>${task.deadline.endAt<=now?'已到结束时间':'将于 '+deadlineDateLabel(task.deadline.endAt)+' 结束'}</p><div class="personal-alert-actions"><button class="secondary" data-action="personal-view" data-id="${esc(task.id)}">查看任务</button><button class="primary" data-action="deadline-seen" data-id="${esc(task.id)}" data-lead="${lead}">知道了</button></div>`;
+ box.innerHTML=`<div class="personal-alert-head"><span>${icon('clock')}结束时间提醒</span></div><strong>${esc(task.title)}</strong><p>${ended?'已到结束时间':'将于 '+deadlineDateLabel(endAt)+' 结束'}</p><div class="personal-alert-actions"><button class="secondary" data-action="personal-view" data-id="${esc(task.id)}">查看任务</button><button class="secondary" type="button" data-action="deadline-snooze" data-id="${esc(task.id)}" data-minutes="30">顺延30分</button><button class="primary" data-action="deadline-seen" data-id="${esc(task.id)}" data-lead="${lead}">知道了</button></div>`;
 }
 // iCalendar requires CRLF and limits each physical line to 75 octets.
 function deadlineFold(line){

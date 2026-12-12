@@ -220,4 +220,112 @@ test('handleDeadlineAction deadline-snooze persists, refreshes, and guards inval
   assert.equal(actEnv.state.tasks[1].deadline.revision, 1);
 });
 
+function alertFixture() {
+  const end = Date.UTC(2032, 2, 12, 12);
+  const task = { id: 'note:"1', title: '阅读', deadline: { endAt: end, leads: [10], seen: [], revision: 1 } };
+  const env = loadEnv([task]);
+  const other = { hidden: true };
+  let box, writes = 0, html = '', saves = 0;
+  env.Date = class extends Date { static now() { return end; } };
+  env.esc = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+  env.document.getElementById = id => id === 'task-reminder' ? other : box;
+  env.document.body.appendChild = element => {
+    assert.equal(element.id, 'deadline-alert');
+    assert.equal(box, undefined);
+    box = element;
+    Object.defineProperty(box, 'innerHTML', {set(value) { writes++; html = value; }});
+  };
+  const save = env.localStorage.setItem;
+  env.localStorage.setItem = (...args) => { saves++; save(...args); };
+  const tick = (at = end - 1) => {
+    env.checkDeadlineAlerts(at);
+    return { html, writes, hidden: box?.hidden, saves };
+  };
+  const snooze = () => tick().html.match(/<button\b[^>]*data-action="deadline-snooze"[^>]*>[^<]*<\/button>/)?.[0] || '';
+  return { env, end, task, other, tick, snooze };
+}
+
+test('visible reminder changes at the exact deadline', () => {
+  const {tick, end} = alertFixture();
+  assert.match(tick().html, /将于/);
+  assert.match(tick(end).html, /已到结束时间/);
+  assert.match(tick(end + 1).html, /已到结束时间/);
+});
+
+test('rename refreshes and escapes the visible title', () => {
+  const {task, tick} = alertFixture();
+  tick();
+  task.title = '<img src=x>';
+  const {html} = tick();
+  assert.match(html, /&lt;img/);
+  assert.doesNotMatch(html, /<img|阅读/);
+});
+
+test('no repeated writes within the same phase', () => {
+  const {tick, end} = alertFixture();
+  for (let i = 100; i > 0; i--) assert.equal(tick(end - i).writes, 1);
+});
+
+test('alert exposes the same 30-minute snooze with an escaped id', () => {
+  const {snooze} = alertFixture();
+  const html = snooze();
+  assert.match(html, /data-id="note:&quot;1"/);
+  assert.match(html, /data-minutes="30"/);
+  assert.match(html, /顺延\s*30\s*分/);
+});
+
+test('dispatching the rendered snooze persists one revision', () => {
+  const {env, tick, snooze, end} = alertFixture();
+  const attrs = Object.fromEntries([...snooze().matchAll(/data-(\w+)="([^"]*)"/g)]
+    .map(([, k, v]) => [k, v.replaceAll('&quot;', '"')]));
+  assert.equal(env.handleDeadlineAction(attrs.action, attrs.id, { dataset: attrs }), true);
+  assert.equal(tick(end).saves, 1);
+  const saved = JSON.parse(env.getSaved().v).tasks[0].deadline;
+  assert.equal(saved.endAt, end + 30 * 60000);
+  assert.equal(saved.revision, 2);
+});
+
+test('background and higher-priority alerts suppress until resume', () => {
+  const {env, other, tick} = alertFixture();
+  assert.equal(tick().hidden, false);
+  env.document.hidden = true;
+  assert.equal(tick().hidden, true);
+  env.document.hidden = false;
+  other.hidden = false;
+  assert.equal(tick().hidden, true);
+  other.hidden = true;
+  assert.equal(tick().hidden, false);
+});
+
+test('earliest unseen lead wins, including empty and done transitions', () => {
+  const {env, task, tick} = alertFixture();
+  const early = { id: 'e', title: '跑步', deadline: {...task.deadline, leads: [30], seen: []} };
+  env.state.tasks.push(early);
+  assert.match(tick().html, /跑步/);
+  early.deadline.seen = [30];
+  assert.match(tick().html, /阅读/);
+  task.done = true;
+  assert.equal(tick().hidden, true);
+  env.state.tasks = [];
+  assert.equal(tick().hidden, true);
+});
+
+test('1500 tied tasks, delimiter collision and immutable render', () => {
+  const {env, tick, end, task} = alertFixture();
+  // Both tuples would produce the same colon-joined id:end:lead:title.
+  task.id = 'x';
+  task.title = end + ':10:新版';
+  env.state.tasks = Array.from({length: 1500}, (_, i) => ({...task, id: 'x:' + i}));
+  env.state.tasks[0] = task;
+  const before = JSON.stringify(env.state);
+  assert.match(tick().html, /data-id="x"/);
+  assert.equal(JSON.stringify(env.state), before);
+  task.id = 'x:' + end + ':10';
+  task.title = '新版';
+  const after = JSON.stringify(env.state);
+  assert.match(tick().html, /<strong>新版<\/strong>/);
+  assert.equal(JSON.stringify(env.state), after);
+  assert.equal(tick().saves, 0);
+});
+
 console.log(`DEADLINE_TESTS_PASS passed=${passed}`);

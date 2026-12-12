@@ -4,3 +4,12 @@ android {
  compileSdk 35
  defaultConfig { applicationId 'cn.grow.personal.focus'; minSdk 26; targetSdk 35; versionCode 13; versionName '1.2.0' }
 }
+
+// Verify the resolved app classpath, including transitive dependencies and local JARs.
+def checkOfflineRuntime = tasks.register('checkOfflineRuntime') {
+    doLast {
+        def libraries = configurations.debugRuntimeClasspath.files
+        if (!libraries.empty) throw new GradleException("Unexpected Android runtime libraries: ${libraries}")
+    }
+}
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn(checkOfflineRuntime) }

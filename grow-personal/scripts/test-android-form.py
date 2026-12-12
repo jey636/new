@@ -183,11 +183,13 @@ def test_experience():
     press(text="＋ 写手记")
     press(**row("手记正文"))
     paragraph = "LongFormJournal2026" * 22
-    device("input", "text", paragraph)
+    for offset in range(0, len(paragraph), 48):
+        device("input", "text", paragraph[offset:offset + 48])
     device("input", "keyevent", "KEYCODE_ENTER")
     device("input", "text", "LastLine")
     dismiss_keyboard()
     locate(text="本地草稿")
+    assert locate(**row("手记正文")).get("text") == paragraph + "\nLastLine"
     screenshot("long-journal.png")
     press(text="‹ 返回")
     locate(text="继续草稿")
@@ -230,6 +232,23 @@ def test_experience():
     press(text="待办集")
     locate(**row("完成进度 1/2"))
     screenshot("sets.png")
+
+    def task_snapshot():
+        xml = command("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/tasks.xml")
+        return {item.get("name"): json.loads(item.text) for item in ElementTree.fromstring(xml).findall("string")}
+
+    expected = task_snapshot()
+    members = [t for t in expected.values() if t["title"] in ("LegacyReading", "ExtraChapter")]
+    assert len(members) == 2 and members[0]["setId"] and members[0]["setId"] == members[1]["setId"]
+    for member in members:
+        member["setId"] = ""
+    press(**row("管理待办集 ReadingPlan"))
+    press(text="删除待办集")
+    locate(text="保留所有任务、专注记录和提醒，删除这个待办集？")
+    press(text="删除待办集")
+    locate(text="＋ 新建待办集")
+    assert find(screen(), **row("管理待办集 ReadingPlan")) is None
+    assert task_snapshot() == expected, "Deleting a set must only detach its members"
     print("UX_CHECK membership=ok create_in_set=ok complete_undo=ok", flush=True)
 
     press(text="待办")

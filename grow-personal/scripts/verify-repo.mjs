@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-/**
- * Executable repository invariant linter for Grow Personal.
- * Replaces unstructured prose rules from README.md, HANDOFF.md, and QA-REPORT.
- */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,9 +51,9 @@ for (const f of walkFiles(repoRoot)) {
 
 // 2. Android build.gradle & Manifest invariants (offline-only, icons, configChanges, SDK)
 const gradle = fs.readFileSync(buildGradlePath, 'utf8');
-check(/compileSdk\s+3[5-9]/.test(gradle), 'build.gradle must target compileSdk >= 35');
-check(/targetSdk\s+3[5-9]/.test(gradle), 'build.gradle must target targetSdk >= 35');
-check(/minSdk\s+2[6-9]/.test(gradle), 'build.gradle must keep minSdk >= 26');
+check(Number(gradle.match(/\bcompileSdk\s+(\d+)\b/)?.[1]) >= 35, 'build.gradle must target compileSdk >= 35');
+check(Number(gradle.match(/\btargetSdk\s+(\d+)\b/)?.[1]) >= 35, 'build.gradle must target targetSdk >= 35');
+check(Number(gradle.match(/\bminSdk\s+(\d+)\b/)?.[1]) === 26, 'build.gradle must keep Android 8.0 support (minSdk 26)');
 
 const manifest = fs.readFileSync(manifestPath, 'utf8');
 check(!/android\.permission\.ACCESS_NETWORK_STATE/.test(manifest), 'AndroidManifest should not request unnecessary ACCESS_NETWORK_STATE');
@@ -65,6 +62,13 @@ check(/<provider[^>]*android:name="\.ApkProvider"[^>]*android:exported="false"[^
 check(/android:icon="@mipmap\/ic_launcher"/.test(manifest), 'AndroidManifest must declare custom @mipmap/ic_launcher');
 check(/android:configChanges="[^"]*orientation[^"]*screenSize[^"]*"/.test(manifest), 'Main activity must handle orientation|screenSize configChanges');
 check(/android:launchMode="singleTop"/.test(manifest), 'Main activity must declare launchMode="singleTop"');
+
+check(/<application\b[^>]*android:allowBackup="false"/.test(manifest), 'Keep system cloud backup disabled');
+check(/<application\b[^>]*android:usesCleartextTraffic="false"/.test(manifest), 'Reject cleartext HTTP even on Android 8');
+const alarmReceiver = manifest.match(/<receiver\b[^>]*android:name="\.Alarms"[^>]*>[\s\S]*?<\/receiver>/)?.[0] || '';
+for (const action of ['BOOT_COMPLETED', 'MY_PACKAGE_REPLACED']) {
+  check(alarmReceiver.includes('android.intent.action.' + action + '"'), 'Missing reminder restore action ' + action);
+}
 
 const javaFiles = fs.readdirSync(javaDir).filter(f => f.endsWith('.java')).sort();
 check(javaFiles.length >= 4, 'Expected Android Java source files in cn/grow/personal');
@@ -93,8 +97,11 @@ for (const f of javaFiles) {
   check(raw.includes(`class ${f.replace('.java', '')}`), `${f}: missing matching class declaration`);
   check(!/(?<!android\.content\.)ClipboardManager\b/.test(clean), `${f}: unqualified ClipboardManager is ambiguous with android.text.*`);
   check(!/getSystemService\([^)]+\)\./.test(clean), `${f}: unchecked getSystemService(...). dereference (must null-check)`);
+  for (const call of clean.matchAll(/\bPendingIntent\s*\.\s*get(?:Activity|Activities|Broadcast|Service|ForegroundService)\s*\([^;]+/g)) {
+    check(/\bFLAG_IMMUTABLE\b/.test(call[0]) && !/\bFLAG_MUTABLE\b/.test(call[0]), `${f}: PendingIntent must be immutable`);
+  }
   if (f !== 'Updater.java') {
-    check(!/\b(HttpURLConnection|URLConnection|OkHttpClient|Socket\()/.test(clean), `${f}: network API is only permitted in Updater.java`);
+    check(!/\b(HttpURLConnection|URLConnection|OkHttpClient|Socket\s*\(|openConnection\s*\(|openStream\s*\(|DatagramSocket|WebView|DownloadManager)/.test(clean), `${f}: network API is only permitted in Updater.java`);
   }
   if (f !== 'CraftViews.java') {
     check(!/new\s+AlertDialog\.Builder\s*\(/.test(clean), `${f}: must use CraftViews.createGlassSheet/createGlassMenu instead of boxy stock AlertDialog.Builder`);
@@ -113,7 +120,7 @@ for (const f of javaFiles) {
   }
 }
 
-// Specific contract checks for Alarms.java & Main.java (converted from QA-REPORT A#1-A#5)
+// Specific contract checks for Alarms.java & Main.java
 const alarmsClean = cleanSources['Alarms.java'] || '';
 check(/FLAG_NO_CREATE/.test(alarmsClean), 'Alarms.java must check existing alarms via FLAG_NO_CREATE');
 check(/FLAG_ACTIVITY_SINGLE_TOP/.test(alarmsClean) && /FLAG_ACTIVITY_CLEAR_TOP/.test(alarmsClean), 'Alarms.java notification launch intent must set SINGLE_TOP | CLEAR_TOP');
@@ -137,8 +144,6 @@ check(/setInstanceFollowRedirects\(\s*false\s*\)/.test(updaterClean), 'Updater.j
 check(/isAllowedHost/.test(updaterClean) && /isGithubAuthHost/.test(updaterClean), 'Updater.java must restrict network requests to GitHub HTTPS hosts');
 const apkProvClean = cleanSources['ApkProvider.java'] || '';
 check(/MODE_READ_ONLY/.test(apkProvClean) && /APK_NAME/.test(apkProvClean), 'ApkProvider.java must restrict file access to read-only APK_NAME');
-const widgetClean = cleanSources['GrowWidget.java'] || '';
-check(/FLAG_IMMUTABLE/.test(widgetClean), 'GrowWidget.java PendingIntents must declare FLAG_IMMUTABLE for Android 12+ / targetSdk 35');
 check(fs.existsSync(path.join(androidMain, 'res', 'xml', 'grow_widget_info.xml')), 'Missing res/xml/grow_widget_info.xml');
 check(fs.existsSync(path.join(androidMain, 'res', 'layout', 'grow_widget.xml')), 'Missing res/layout/grow_widget.xml');
 const tabTodoClean = cleanSources['TabTodo.java'] || '';
@@ -162,7 +167,7 @@ for (const tabFile of javaFiles.filter(f => f.startsWith('Tab'))) {
   }
 }
 
-// 4. Windows Grow.cmd format, offline, safety & UX invariants (converted from QA-REPORT W#1-W#4)
+// 4. Windows Grow.cmd format, offline, safety & UX invariants
 const cmdBuf = fs.readFileSync(growCmdPath);
 const cmdText = cmdBuf.toString('utf8');
 const marker = '#--GROW-PS--';

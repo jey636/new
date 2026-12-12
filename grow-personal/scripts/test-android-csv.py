@@ -120,11 +120,26 @@ def save_backup():
 
 
 def export_android_backup():
+    marker = "PrivateDraft" + uuid.uuid4().hex[:8]
+    ui.press(text="手记")
+    ui.press(text="＋ 写手记")
+    ui.press(**ui.row("手记正文"))
+    ui.device("input", "text", marker)
+    ui.dismiss_keyboard()
+    ui.locate(text="本地草稿")
+    ui.press(text="‹ 返回")
+    ui.locate(text="继续草稿")
     ui.press(text="我的")
     ui.press(text="数据导入")
     ui.press(text="导出完整备份（JSON）")
     name, raw = save_backup()
+    drafts = ui.command("exec-out", "run-as", ui.PACKAGE, "cat", "shared_prefs/journal_drafts.xml")
+    assert marker.encode() in drafts, "Missing local draft fixture"
     backup = json.loads(raw)
+    assert marker not in json.dumps(backup), "Private journal draft leaked into backup"
+    saved = ui.command("exec-out", "run-as", ui.PACKAGE, "cat", "shared_prefs/experiences.xml")
+    local_entries = [json.loads(item.text) for item in ElementTree.fromstring(saved).findall("string")]
+    assert local_entries and all(entry in backup["experiences"] for entry in local_entries)
     assert backup["schema"] == "grow-personal-backup-v1"
     tasks = {task["id"]: task for task in backup["tasks"]}
     local = rows()
@@ -181,7 +196,7 @@ def run(apk):
     ui.locate(**ui.row("快捷菜单"))
     initial = rows()
     suffix = uuid.uuid4().hex[:6]
-    good, bad, empty = (f"Grow-{kind}-{suffix}.csv" for kind in ("A", "B", "C"))
+    good, bad, empty, excess = (f"Grow-{kind}-{suffix}.csv" for kind in ("A", "B", "C", "D"))
     first, second, third = ("阅读导入测试", "午后散步", "提交读书笔记")
     due = (datetime.fromtimestamp(int(ui.device("date", "+%s")), timezone.utc) + timedelta(minutes=7)).replace(second=0, microsecond=0)
     date = due.isoformat()
@@ -199,7 +214,8 @@ def run(apk):
             writer.writerow([first, "阅读", next_due.isoformat(), "", "第二天继续", ""])
         (folder / bad).write_text('任务名称,截止时间\nBadFirst,2032-03-12\nBadNext,"broken', encoding="utf-8")
         (folder / empty).write_text('title,reminder minutes\nNoDeadline,12\n', encoding="utf-8")
-        for name in (good, bad, empty):
+        (folder / excess).write_text("任务名称,截止时间,提前分钟\nFull,2032-03-12,1;2;3;4;5;6;7;8;9\n", encoding="utf-8")
+        for name in (good, bad, empty, excess):
             ui.command("push", folder / name, "/sdcard/Download/" + name)
             ui.device("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
                       "-d", "file:///sdcard/Download/" + name)
@@ -216,6 +232,9 @@ def run(apk):
     ui.press(text="关闭")
     choose(empty)
     assert "需要填写截止时间" in preview_text()
+    ui.press(text="关闭")
+    choose(excess)
+    assert "1 至 8" in preview_text()
     ui.press(text="关闭")
     assert rows() == initial, "Malformed input changed local tasks"
 
@@ -245,7 +264,7 @@ def run(apk):
         check_backup_restore(Path(tmp), suffix)
     export_android_backup()
     result = {"added": len(by_schedule), "distinct_same_title_deadlines": 2, "duplicate_rows_first_preview": 1, "repeat_added": 0,
-              "cancel_unchanged": True, "invalid_files_unchanged": 2, "delivery": delivery}
+              "cancel_unchanged": True, "invalid_files_unchanged": 3, "delivery": delivery}
     (ui.ARTIFACTS / "csv-import.json").write_text(json.dumps(result) + "\n", encoding="utf-8")
     print("CSV_IMPORT " + json.dumps(result), flush=True)
 

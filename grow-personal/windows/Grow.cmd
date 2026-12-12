@@ -101,19 +101,27 @@ function TicksToEpochMs([long]$ticks){
 function EpochMsToTicks([long]$ms){
  return ([long]$ms * 10000L) + 621355968000000000L
 }
+function CopyBackupTaskFields($src,$dest){
+ foreach($key in @('focusMins','isHabit','habitGoalMins','scene','setId','subtasks','createdAt')){
+  $property=$src.PSObject.Properties[$key]
+  if($null -ne $property){$dest|Add-Member -NotePropertyName $key -NotePropertyValue $property.Value}
+ }
+}
 function ExportBackupToFile([string]$destPath){
  $tasks=@(Records)
  $exps=@(LoadExperiences)
  $poolItems=@(LoadPool)
  $outTasks=@()
  foreach($t in $tasks){
-  $outTasks+=[pscustomobject]@{
+  $outTask=[pscustomobject]@{
    id=[string]$t.id;title=[string]$t.title;topic=[string]$t.topic;slot=[string]$t.slot;
    focused=[bool]$t.focused;note=[string]$t.note;endMs=(TicksToEpochMs ([long]$t.end));
    leads=@($t.leads|ForEach-Object {[int]$_});done=[bool]$t.done;
    hasDeadline=$(if($t.PSObject.Properties['hasDeadline']){[bool]$t.hasDeadline}else{@($t.leads).Count -gt 0});
    reminderCount=@($t.leads).Count
   }
+  CopyBackupTaskFields $t $outTask
+  $outTasks+=$outTask
  }
  $outExps=@()
  $photoData=@{}
@@ -154,10 +162,7 @@ function ExportBackupToFile([string]$destPath){
   pool=$outPool
   photoData=$photoData
  }
- $tmp="$destPath.tmp"
- [IO.File]::WriteAllText($tmp,(ConvertTo-Json -InputObject $bundle -Depth 8),[Text.UTF8Encoding]::new($false))
- if(Test-Path -LiteralPath $destPath){Remove-Item -LiteralPath $destPath -Force}
- [IO.File]::Move($tmp,$destPath)
+ WriteAtomicText $destPath (ConvertTo-Json -InputObject $bundle -Depth 8) $null
  return [pscustomobject]@{tasks=$outTasks.Count;experiences=$outExps.Count;pool=$outPool.Count;photos=$photoData.Count}
 }
 function InspectBackupFile([string]$srcPath){
@@ -217,7 +222,9 @@ function InspectBackupFile([string]$srcPath){
    $slotVal=if($it.PSObject.Properties['slot'] -and $it.slot -eq 'evening'){'evening'}else{'day'}
    $noteVal=if($it.PSObject.Properties['note'] -and $it.note){[string]$it.note}else{''}
    $doneVal=if($it.PSObject.Properties['done']){[bool]$it.done}else{$false}
-   $newTasks+=[pscustomobject]@{id=$tid;title=$tt;topic=$topicVal;slot=$slotVal;focused=$false;note=$noteVal;end=(EpochMsToTicks $endMs).ToString();leads=$cleanLeads;done=$doneVal;hasDeadline=(!$noDeadline)}
+   $task=[pscustomobject]@{id=$tid;title=$tt;topic=$topicVal;slot=$slotVal;focused=$false;note=$noteVal;end=(EpochMsToTicks $endMs).ToString();leads=$cleanLeads;done=$doneVal;hasDeadline=(!$noDeadline)}
+   CopyBackupTaskFields $it $task
+   $newTasks+=$task
   }
  }
  $newExps=@();$skipExps=0;$needPhotos=@{}
@@ -279,6 +286,7 @@ function CommitBackupImport($plan){
  }
  $plannedCount=0;$now=Get-Date
  if($plan.newTasks.Count -gt 0){
+  WriteRecords (@(Records)+@($plan.newTasks))
   foreach($r in $plan.newTasks){
    if(!$r.done){
     $endLocal=[datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime()
@@ -289,7 +297,6 @@ function CommitBackupImport($plan){
     }
    }
   }
-  WriteRecords (@(Records)+@($plan.newTasks))
  }
  if($plan.newExps.Count -gt 0){WriteExperiences (@($plan.newExps)+@(LoadExperiences))}
  if($plan.newPool.Count -gt 0){WritePool (@($plan.newPool)+@(LoadPool))}
@@ -316,8 +323,9 @@ function FmtRange([int]$mins){
 function LoadTasks([string]$path){
  if(!(Test-Path -LiteralPath $path)){return}
  $raw=[IO.File]::ReadAllText($path,[Text.Encoding]::UTF8)
- if(!$raw.Trim()){return}
+ if(!$raw.Trim()){throw '任务数据文件为空'}
  $parsed=$raw|ConvertFrom-Json
+ if($raw.Trim() -match '^\[\s*\]$'){return}
  $rows=@($parsed)
  foreach($r in $rows){
   if($null -eq $r -or !$r.id -or !$r.end -or $null -eq $r.leads){throw '记录缺少必要字段'}
@@ -344,10 +352,18 @@ function Records([switch]$ReadOnly){
  [IO.File]::WriteAllText($db,'[]',[Text.UTF8Encoding]::new($false))
  $script:loadNote='任务数据文件已损坏且没有可用备份，已以空列表启动。'+[Environment]::NewLine+'损坏的文件另存为：'+$saved
 }
+function WriteAtomicText([string]$path,[string]$json,$backup){
+ $tmp=Join-Path ([IO.Path]::GetDirectoryName($path)) ([IO.Path]::GetRandomFileName())
+ try{
+  [IO.File]::WriteAllText($tmp,$json,[Text.UTF8Encoding]::new($false))
+  if([IO.File]::Exists($path)){
+   if($null -eq $backup){[IO.File]::Replace($tmp,$path,[System.Management.Automation.Language.NullString]::Value)}
+   else{[IO.File]::Replace($tmp,$path,$backup)}
+  }else{[IO.File]::Move($tmp,$path)}
+ }finally{if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
+}
 function WriteJsonAtomic([string]$path,$rows){
- $tmp="$path.new"
- [IO.File]::WriteAllText($tmp,(ConvertTo-Json -InputObject @($rows) -Depth 6),[Text.UTF8Encoding]::new($false))
- if(Test-Path -LiteralPath $path){[IO.File]::Replace($tmp,$path,"$path.bak")}else{[IO.File]::Move($tmp,$path)}
+ WriteAtomicText $path (ConvertTo-Json -InputObject @($rows) -Depth 8) "$path.bak"
 }
 function WriteRecords($rows){WriteJsonAtomic $db $rows}
 function LoadArraySafe([string]$path){

@@ -159,6 +159,74 @@ foreach (`$item in `$zeroItems) {
     throw 'Deadline or explicit zero reminder count changed during Windows round trip'
   }
 }
+# Restore a truncated primary task store, including a valid empty backup.
+WriteRecords @()
+[IO.File]::WriteAllText(`$db + '.bak', '[]')
+[IO.File]::WriteAllText(`$db, '')
+if (@(Records).Count -ne 0 -or [IO.File]::ReadAllText(`$db) -ne '[]') {throw 'Truncated store was not recovered'}
+
+# Restore Android task metadata through disk, then re-export over an existing backup.
+`$sample = @{id='habit';title='读书';endMs=1735689600000L;focusMins=35;isHabit=`$true;habitGoalMins=90;scene=2;setId='reading';createdAt=1730000000000L;subtasks=@(@{title='摘录';done=`$true})}
+[IO.File]::WriteAllText(`$goodBk,(ConvertTo-Json @{tasks=@(`$sample)} -Depth 7))
+`$restore = InspectBackupFile `$goodBk
+[void](CommitBackupImport `$restore)
+[void](ExportBackupToFile `$outFile)
+`$round = (Get-Content -Raw -Encoding UTF8 -LiteralPath `$outFile | ConvertFrom-Json).tasks[0]
+foreach (`$key in @('id','title','endMs','focusMins','isHabit','habitGoalMins','scene','setId','createdAt')){
+  if (`$round.`$key -ne `$sample.`$key){throw "Android backup field lost: `$key"}
+}
+if (`$round.subtasks.Count -ne 1 -or `$round.subtasks[0].title -ne '摘录' -or !`$round.subtasks[0].done){throw 'Subtasks lost on restore'}
+`$before=[IO.File]::ReadAllText(`$outFile)
+`$lock=[IO.File]::Open(`$outFile,'Open','Read','Read')
+`$blocked=`$false
+try {[void](ExportBackupToFile `$outFile)} catch {`$blocked=`$true} finally {`$lock.Close()}
+if (!`$blocked -or [IO.File]::ReadAllText(`$outFile) -cne `$before){throw 'Failed export changed the existing backup'}
+# A failed write must not leave scheduled reminders for tasks that never reached disk.
+`$script:scheduled = 0
+function Plan(`$record) { `$script:scheduled++ }
+`$pending = InspectBackupFile `$zeroFile
+`$pending.newTasks[0].leads = @(10)
+`$lock = [IO.File]::Open(`$db,'Open','Read','Read')
+`$blocked = `$false
+try { [void](CommitBackupImport `$pending) } catch { `$blocked = `$true } finally { `$lock.Close() }
+if (!`$blocked -or `$script:scheduled -ne 0 -or @(Records).Count -ne 1) { throw 'Failed import created a reminder or changed tasks' }
+# Use the Android system picker's output from this same build in the cross-client job.
+if (`$env:GROW_ANDROID_BACKUP) {
+  WriteRecords @()
+  `$source = Get-Content -LiteralPath `$env:GROW_ANDROID_BACKUP -Raw -Encoding UTF8 | ConvertFrom-Json
+  `$pair = @(`$source.tasks | Where-Object { `$_.title -eq '阅读导入测试' } | Sort-Object endMs)
+  if (`$pair.Count -ne 2 -or (`$pair[1].endMs - `$pair[0].endMs) -ne 86400000L) { throw 'Expected two distinct reading deadlines' }
+  if ((`$pair[0].leads -join ',') -ne '2,1' -or `$pair[1].reminderCount -ne 0) { throw 'Bad Android reminder fixture' }
+  `$preview = InspectBackupFile `$env:GROW_ANDROID_BACKUP
+  if (`$preview.newTasks.Count -ne `$source.tasks.Count -or `$preview.skipTasks -ne 0) { throw 'First preview lost Android tasks' }
+  [void](CommitBackupImport `$preview)
+  `$stored = @(Records)
+  if (`$stored.Count -ne `$source.tasks.Count) { throw 'Wrong number of saved tasks' }
+  [void](ExportBackupToFile `$outFile)
+  `$export = Get-Content -Raw -Encoding UTF8 -LiteralPath `$outFile | ConvertFrom-Json
+  foreach (`$item in `$source.tasks) {
+    `$saved = GetById `$stored `$item.id
+    `$out = GetById `$export.tasks `$item.id
+    if (`$null -eq `$saved -or `$null -eq `$out -or (TicksToEpochMs ([long]`$saved.end)) -ne `$item.endMs -or `$out.endMs -ne `$item.endMs) {
+      throw "Deadline changed for `$(`$item.id)"
+    }
+    `$expected = (`$item.leads | Sort-Object) -join ','
+    foreach (`$record in @(`$saved,`$out)) {
+      if (`$record.title -cne `$item.title -or `$record.hasDeadline -ne `$item.hasDeadline -or
+          `$null -eq `$record.leads -or ((`$record.leads | Sort-Object) -join ',') -ne `$expected) {
+        throw "Task or reminders changed for `$(`$item.id)"
+      }
+    }
+    if (`$out.reminderCount -ne `$item.reminderCount) { throw 'Reminder count changed' }
+  }
+  `$photo = @(`$source.photoData.PSObject.Properties | Where-Object { `$_.Value -eq 'YWJj' })
+  if (`$photo.Count -ne 1 -or `$export.photoData.PSObject.Properties[`$photo[0].Name].Value -ne 'YWJj') { throw 'Attachment contents changed' }
+  `$repeat = InspectBackupFile `$env:GROW_ANDROID_BACKUP
+  if (`$repeat.newTasks.Count -ne 0 -or `$repeat.skipTasks -ne `$stored.Count -or `$repeat.newExps.Count -ne 0) { throw 'Repeat import produced duplicates' }
+  [void](CommitBackupImport `$repeat)
+  if (@(Records).Count -ne `$stored.Count) { throw 'Repeat import changed task count' }
+  Write-Host "ANDROID_WINDOWS_PASS tasks=`$(`$stored.Count) same_title=2 repeat_added=0 attachment=OK"
+}
 Write-Host 'WIN_UNIT_INNER_OK'
 "@
 
@@ -168,6 +236,7 @@ Write-Host 'WIN_UNIT_INNER_OK'
   if ($LASTEXITCODE -ne 0 -or !($out -contains 'WIN_UNIT_INNER_OK')) {
     throw ("Windows unit harness failed: " + ($out -join "`n"))
   }
+  $out | Where-Object { $_ -like 'ANDROID_WINDOWS_PASS *' } | Write-Host
   Write-Host 'WINDOWS_UNIT_PASS parse=OK bom=True bak_recovery=OK corrupt_blocked=OK legacy_web=OK'
 } finally {
   Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue

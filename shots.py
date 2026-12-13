@@ -1,0 +1,52 @@
+import runpy, sys, time, subprocess, json, datetime
+from xml.etree import ElementTree as ET
+from pathlib import Path
+
+ui=runpy.run_path("grow-personal/scripts/test-android-form.py")
+pkg='cn.grow.personal.focus.preview'
+device,cmd=ui['device'],ui['command']
+assert device('getprop','ro.kernel.qemu')=='1'
+cmd('install','-t',sys.argv[1])
+device("pm","grant",pkg,"android.permission.POST_NOTIFICATIONS")
+device("cmd","appops","set",pkg,"SCHEDULE_EXACT_ALARM","allow")
+device("wm","size","1080x2280")
+device("wm","density","440")
+device("input","keyevent","KEYCODE_WAKEUP")
+device("wm","dismiss-keyguard")
+def launch():
+    device('am','start','-W','-n',pkg+'/cn.grow.personal.Main')
+    time.sleep(.9)
+def shot(n):
+    time.sleep(.4)
+    Path(n+'.png').write_bytes(cmd("exec-out","screencap","-p"))
+def write(name,values):
+    root=ET.Element('map')
+    for k,v in values.items():
+        ET.SubElement(root,'string',name=k).text=json.dumps(v,ensure_ascii=False)
+    subprocess.run(['adb','shell','-T','run-as',pkg,'sh','-c',"'cat > shared_prefs/"+name+".xml'"],input=ET.tostring(root,encoding='utf-8'),check=True)
+launch()
+device('am','force-stop',pkg)
+now=int(device('date','+%s'))
+date=device("date","+%F")
+write("tasks",{
+    "a":dict(id='a',title='把读完的书写成一页笔记',topic='阅读',scene=5,sortOrder=0,end=(now+2380)*1000,hasDeadline=True,leads=[10,5],focusMins=25,subtasks=[{'t':'选好章节','d':True},{'t':'摘下打动我的三句话','d':False},{'t':'写下自己的理解','d':False}]),
+    "b":dict(id='b',title='沿着河岸慢跑，顺路买一束花',topic='身体',scene=3,sortOrder=1,end=(now-3300)*1000,leads=[],hasDeadline=True,focusMins=20),
+    "c":dict(id='c',title='读一章书，记录自己对这一章的看法，并找一个能和生活联系起来的例子',topic='习惯',scene=1,sortOrder=2,end=now*1000,leads=[],hasDeadline=False,focusMins=20),
+    "d":dict(id='d',title='给窗台的薄荷浇水',topic='生活',done=True,completedAt=(now-150)*1000,end=now*1000,leads=[],hasDeadline=False)})
+write("experiences",{
+    'one':dict(id='one',date=date,createdAt=now*1000,range='17:10-17:35',topic='觉察',mood='轻盈',title='风吹过来的时候',body='傍晚没有戴耳机，走了平时那条路。桥下有人在练萨克斯，曲子断断续续，风却把每个音都送了过来。\n我在栏杆边多站了一会儿。',fromTask='沿着河岸散步'),
+    'two':dict(id='two',date=date,createdAt=(now-2080)*1000,range='09:10-09:25',topic='阅读',mood='平和',title='在页边写字',body='以前总怕把书弄脏，今天第一次在空白处写了一个问号。后来翻到下一章，竟然找到了答案。' * 5)})
+write("focus_sessions",{"s":dict(id="s",date=date,startMs=(now-1600)*1000,endMs=(now-100)*1000,taskId='a',taskTitle='把读完的书写成一页笔记',durationSec=1500)})
+launch()
+shot('todo')
+ui['press'](text='手记')
+shot('journal')
+ui['press'](text='月历')
+shot('cal')
+ui['press'](text='月历')
+ui['press'](text='待办')
+device('wm','density','520')
+time.sleep(1)
+shot('narrow')
+assert ui['locate'](**ui['row']('标记完成 把读完的书写成一页笔记'))
+print('PREVIEW_OK')

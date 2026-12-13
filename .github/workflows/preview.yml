@@ -1,0 +1,65 @@
+name: UI rendering
+on:
+  push:
+    branches: [qa/priority-journal]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Grow-Android-preview
+          run-id: 49078601054
+          github-token: ${{ github.token }}
+      - run: sudo setfacl -m u:"$(id -un)":rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: python3 shots.py *.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobile-ui
+          path: '*.png'
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: powershell -Sta -NoProfile -File shots.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-ui
+          path: '*.png'
+  render:
+    runs-on: ubuntu-latest
+    needs: [android, windows]
+    if: always()
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-ui'
+          merge-multiple: true
+      - run: |
+          pip install pillow
+          python3 - <<'PY'
+          import glob,base64,io
+          from PIL import Image
+          for p in sorted(glob.glob('*.png')):
+              im=Image.open(p).convert('RGB')
+              im.thumbnail((860,790))
+              out=io.BytesIO()
+              im.save(out,'JPEG',quality=75)
+              data=base64.b64encode(out.getvalue()).decode()
+              for i in range(0,len(data),3000): print('VIEW '+p+' '+data[i:i+3000])
+          PY

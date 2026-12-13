@@ -1,0 +1,44 @@
+﻿$ErrorActionPreference='Stop'
+$env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'trial'
+$dir=Join-Path $env:LOCALAPPDATA 'GrowPersonal'
+[void](New-Item -ItemType Directory -Force $dir)
+$raw=[IO.File]::ReadAllText((Resolve-Path 'grow-personal/windows/Grow.cmd'))
+$ps=$raw.Substring($raw.LastIndexOf('#--GROW-PS--')+12)
+$path=Join-Path $dir 'Grow.ps1'
+$demo=@'
+ function Capture($name){
+  $form.Refresh()
+  [Windows.Forms.Application]::DoEvents()
+  $bmp=New-Object Drawing.Bitmap($form.ClientSize.Width,$form.ClientSize.Height)
+  $form.DrawToBitmap($bmp,[Drawing.Rectangle]::new(0,0,$bmp.Width,$bmp.Height))
+  $bmp.Save((Join-Path $env:GITHUB_WORKSPACE "$name.png"),[Drawing.Imaging.ImageFormat]::Png)
+  $bmp.Dispose()
+ }
+ $form.Show()
+ $tasks=@()
+ foreach($n in @(44,-27,68,0)){
+  $tasks += [pscustomobject]@{id="demo$n";end=[datetime]::UtcNow.AddMinutes($n).Ticks.ToString();hasDeadline=$n -ne 0;done=$false;title=$(switch($n){44{'把读完的书写成一页笔记'} -27{'沿着河岸慢跑，顺路买一束花'} 68{'读一章书，记录自己对这一章的看法，并找一个能和生活联系起来的例子'} 0{'整理桌上的资料'}});topic='行动';slot='day';leads=@();focused=$n -eq 44}
+ }
+ WriteRecords $tasks
+ RefreshToday
+ if($script:shown.Count -ne 4){throw 'task count'}
+ $taskList.SelectedIndex=0
+ Capture 'desktop'
+ $tFltBtns[4].PerformClick()
+ if($script:shown.Count -ne 1){throw 'filter overdue'}
+ $taskList.SelectedIndex=0
+ ToggleSelectedTask
+ if(!$script:justDone -or $script:shown.Count -ne 0){throw 'mark done'}
+ $doneBannerUndo.PerformClick()
+ if($script:shown.Count -ne 1){throw 'undo'}
+ WriteExperiences @([pscustomobject]@{title='风吹过来的时候';body='傍晚没有戴耳机，走了平时那条路。桥下有人在练萨克斯，曲子断断续续，风却把每个音都送了过来。我在栏杆边多站了一会儿。';topic='觉察';date='2026-12-13';mood='轻盈';range='17:10-17:35';fromTask='沿着河岸散步'},[pscustomobject]@{title='在页边写字';body='以前总怕把书弄脏，今天第一次在空白处写了一个问号。后来翻到下一章，竟然找到了答案。';topic='阅读';date='2026-12-12';mood='平和';range='09:10-09:25'})
+ SwitchTab 'journal'
+ Capture 'desktop-journal'
+ $jSearchBox.Text='轻盈'
+ if($script:expShown.Count -ne 1){throw 'mood filter'}
+ $form.Close()
+ Write-Host 'WINDOWS_PREVIEW_OK'
+'@
+$ps=$ps.Replace('[void]$form.ShowDialog()', $demo).Replace('try{$swept=Sweep $script:rows;', 'try{$swept=0;')
+[IO.File]::WriteAllText($path,$ps,[Text.UTF8Encoding]::new($true))
+& $path

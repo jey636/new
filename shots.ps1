@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference='Stop'
+$ErrorActionPreference='Stop'
 $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'trial'
 $dir=Join-Path $env:LOCALAPPDATA 'GrowPersonal'
 [void](New-Item -ItemType Directory -Force $dir)
@@ -29,7 +29,9 @@ $demo=@'
  $taskList.SelectedIndex=0
  ToggleSelectedTask
  if(!$script:justDone -or $script:shown.Count -ne 0){throw 'mark done'}
+ if($capRestLbl.Text -notlike '*今天完成了 1 项*'){throw 'missing completion time'}
  $doneBannerUndo.PerformClick()
+ if($capRestLbl.Text -like '*今天完成了*'){throw 'undo review'}
  if($script:shown.Count -ne 1){throw 'undo'}
  WriteExperiences @([pscustomobject]@{title='风吹过来的时候';body='傍晚没有戴耳机，走了平时那条路。桥下有人在练萨克斯，曲子断断续续，风却把每个音都送了过来。我在栏杆边多站了一会儿。';topic='觉察';date='2026-12-13';mood='轻盈';range='17:10-17:35';fromTask='沿着河岸散步'},[pscustomobject]@{title='在页边写字';body='以前总怕把书弄脏，今天第一次在空白处写了一个问号。后来翻到下一章，竟然找到了答案。';topic='阅读';date='2026-12-12';mood='平和';range='09:10-09:25'})
  SwitchTab 'journal'

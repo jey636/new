@@ -678,6 +678,7 @@ public class Store {
                     .put("setId", t.optString("setId", ""))
                     .put("subtasks", t.optJSONArray("subtasks") != null ? t.optJSONArray("subtasks") : new JSONArray())
                     .put("createdAt", t.optLong("createdAt", System.currentTimeMillis()));
+                if (t.has("plannedDate")) out.put("plannedDate", t.optString("plannedDate"));
                 if (t.has("sortOrder")) out.put("sortOrder", t.optInt("sortOrder", Integer.MAX_VALUE));
                 tasksArr.put(out);
             } catch (JSONException ignored) {}
@@ -819,6 +820,7 @@ public class Store {
                     .put("setId", it.optString("setId", ""))
                     .put("subtasks", it.optJSONArray("subtasks") != null ? it.optJSONArray("subtasks") : new JSONArray())
                     .put("createdAt", it.optLong("createdAt", System.currentTimeMillis()));
+                if (it.optString("plannedDate").matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) row.put("plannedDate", it.optString("plannedDate"));
                 if (it.has("sortOrder")) row.put("sortOrder", Math.max(0, it.optInt("sortOrder", Integer.MAX_VALUE)));
                 plan.newTasks.add(row);
             }

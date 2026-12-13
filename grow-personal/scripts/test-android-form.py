@@ -355,6 +355,28 @@ def test_form(apk):
     press(**row("设为首项 " + first_task))
     locate(**row("任务操作 " + first_task))
     screenshot("todo-priority.png")
+    def task_values():
+        raw = command("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/tasks.xml")
+        return {x.get("name"): json.loads(x.text) for x in ElementTree.fromstring(raw).findall("string")}
+    baseline = task_values()
+    press(text="安排今天")
+    press(**row("安排 " + first_task))
+    press(text="取消")
+    assert task_values() == baseline
+    press(text="安排今天")
+    press(**row("安排 " + first_task))
+    press(text="保存计划")
+    assert locate(**row("今天的计划")).get("selected") == "true"
+    locate(**row("标记完成 " + first_task))
+    assert find(screen(), **row("标记完成 " + second_task)) is None
+    changed = task_values()
+    assert len(changed) == len(baseline)
+    for key, item in changed.items():
+        if item.get("title") == first_task:
+            assert item.pop("plannedDate") == device("date", "+%F")
+        assert item == baseline[key]
+    press(**row("全部待办"))
+    print("PLAN_CHECK cancel=clean date=local alarms=unchanged", flush=True)
     device("wm", "density", "520")
     test_music()
     device("wm", "density", "340")

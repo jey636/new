@@ -39,6 +39,60 @@ final class TaskQueue {
         return first;
     }
 
+    static final int TODAY = 3;
+
+    static boolean matches(JSONObject t, int filter, String setId, String day) {
+        if (t.optBoolean("done") || !setId.isEmpty() && !setId.equals(t.optString("setId"))) return false;
+        switch (filter) {
+            case 1: return t.optBoolean("isHabit");
+            case 2: return t.optBoolean("hasDeadline", true) && t.optJSONArray("leads") != null && t.optJSONArray("leads").length() > 0;
+            case TODAY: return day.equals(t.optString("plannedDate"));
+            default: return true;
+        }
+    }
+
+    static int move(Context c, String id, int delta, int filter, String setId) throws JSONException {
+        ArrayList<JSONObject> rows = load(c, false);
+        ArrayList<Integer> slots = new ArrayList<>();
+        int index = -1;
+        String day = Store.todayDate();
+        for (int i = 0; i < rows.size(); i++) {
+            JSONObject t = rows.get(i);
+            if (!matches(t, filter, setId, day)) continue;
+            if (t.optString("id").equals(id)) index = slots.size();
+            slots.add(i);
+        }
+        if (index < 0) throw new JSONException("列表已变化，请重新选择");
+        int dest = Math.max(0, Math.min(slots.size() - 1, index + delta));
+        if (index == dest) throw new JSONException(delta < 0 ? "已在最顶部" : "已在最底部");
+        int step = Integer.signum(dest - index);
+        for (int i = index; i != dest; i += step)
+            java.util.Collections.swap(rows, slots.get(i), slots.get(i + step));
+        persist(c, rows);
+        return dest;
+    }
+
+    static void applyPlan(Context c, String day, java.util.Map<String, Boolean> changed) throws JSONException {
+        if (!Store.todayDate().equals(day)) throw new JSONException("日期已变化，请重新安排");
+        SharedPreferences db = Alarms.db(c);
+        SharedPreferences.Editor edit = db.edit(), rollback = db.edit();
+        for (String id : changed.keySet()) {
+            String raw = db.getString(id, null);
+            if (raw == null) throw new JSONException("任务已移除，请重新安排");
+            JSONObject task = new JSONObject(raw);
+            if (task.optBoolean("done")) throw new JSONException("任务已完成，请重新安排");
+            if (Boolean.TRUE.equals(changed.get(id))) task.put("plannedDate", day);
+            else task.remove("plannedDate");
+            rollback.putString(id, raw);
+            edit.putString(id, task.toString());
+        }
+        if (!edit.commit()) {
+            rollback.commit();
+            throw new JSONException("计划未能保存，请检查存储空间");
+        }
+        GrowWidget.refreshAll(c);
+    }
+
     static void persist(Context c, List<JSONObject> rows) throws JSONException {
         SharedPreferences db = Alarms.db(c);
         SharedPreferences.Editor edit = db.edit(), rollback = db.edit();

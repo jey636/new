@@ -20,7 +20,7 @@ public class TabTodo {
         ArrayList<JSONObject> records = m.loadAllTasks();
         ArrayList<JSONObject> active = new ArrayList<>();
         ArrayList<JSONObject> doneList = new ArrayList<>();
-        int cntAll = 0, cntHabit = 0, cntRem = 0, todayDone = 0;
+        int cntAll = 0, cntHabit = 0, cntRem = 0, todayDone = 0, planned = 0, minutesLeft = 0;
         String today = Store.todayDate();
         for (JSONObject t : records) {
             if (m.filterSetId != null && !m.filterSetId.isEmpty() && !m.filterSetId.equals(t.optString("setId"))) continue;
@@ -34,9 +34,11 @@ public class TabTodo {
                 cntAll++;
                 if (isH) cntHabit++;
                 if (isR) cntRem++;
-                if (m.todoFilter == 1 && !isH) continue;
-                if (m.todoFilter == 2 && !isR) continue;
-                active.add(t);
+                if (today.equals(t.optString("plannedDate"))) {
+                    planned++;
+                    minutesLeft += DayPlan.minutes(t);
+                }
+                if (TaskQueue.matches(t, m.todoFilter, m.filterSetId, today)) active.add(t);
             }
         }
 
@@ -117,16 +119,21 @@ public class TabTodo {
         HorizontalScrollView filters = new HorizontalScrollView(m);
         filters.setHorizontalScrollBarEnabled(false);
         filters.addView(filterRow);
-        m.page.addView(filters, m.vParams(0, 10));
+        LinearLayout toolbar = new LinearLayout(m);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        m.page.addView(toolbar, m.vParams(0, 10));
+        toolbar.addView(filters, new LinearLayout.LayoutParams(0, -2, 1));
+        Button plan = m.styledButton(toolbar, "安排今天", m.ACCENT_SOFT, m.ACCENT, 0, 13, 10, 9, v -> DayPlan.open(m));
+        plan.setMinimumHeight(m.dp(40));
         String[] fltNames = {
             cntAll > 0 ? ("全部 " + cntAll) : "全部",
             cntHabit > 0 ? ("习惯 " + cntHabit) : "习惯",
-            cntRem > 0 ? ("提醒 " + cntRem) : "提醒"
+            cntRem > 0 ? ("提醒 " + cntRem) : "提醒",
+            "今天 " + planned
         };
-        for (int i = 0; i < 3; i++) {
-            final int fi = i;
+        for (int fi : new int[]{0, TaskQueue.TODAY, 1, 2}) {
             boolean on = m.todoFilter == fi;
-            Button fb = m.styledButton(filterRow, fltNames[i],
+            Button fb = m.styledButton(filterRow, fltNames[fi],
                 on ? m.ACCENT : (m.liquidGlass ? m.th.glassCard : m.ELEVATED),
                 on ? m.ON_ACCENT : m.SUB,
                 on ? 0 : (m.liquidGlass ? m.th.glassStroke : m.HAIRLINE),
@@ -136,6 +143,9 @@ public class TabTodo {
                     m.home();
                 });
             fb.setSelected(on);
+            if (fi == TaskQueue.TODAY) fb.setContentDescription("今天的计划");
+            if (fi == 0) fb.setContentDescription("全部待办");
+            if (on) filters.post(() -> filters.scrollTo(Math.max(0, fb.getRight() - filters.getWidth()), 0));
             fb.setTextSize(13 * m.fontScale);
             fb.setMinimumHeight(m.dp(38));
             CraftViews.attachPressScale(fb);
@@ -146,9 +156,14 @@ public class TabTodo {
 
 
 
+        boolean dayView = m.todoFilter == TaskQueue.TODAY;
+        if (dayView && planned > 0) {
+            m.text(m.page, "今天还剩 " + planned + " 项  ·  预计 " + Store.formatDurationCn(minutesLeft), 13, m.SUB, true)
+                .setPadding(m.dp(3), 0, 0, m.dp(9));
+        }
         // Upcoming Future Countdown Mini Banner (if user created any)
         ArrayList<JSONObject> cds = Store.loadCountdowns(m);
-        if (!cds.isEmpty() && (m.filterSetId == null || m.filterSetId.isEmpty())) {
+        if (!dayView && !cds.isEmpty() && (m.filterSetId == null || m.filterSetId.isEmpty())) {
             JSONObject nextCd = cds.get(0);
             long diffDays = (nextCd.optLong("targetMs", 0L) - System.currentTimeMillis() + 86399999L) / 86400000L;
             LinearLayout cdStrip = new LinearLayout(m);
@@ -178,6 +193,7 @@ public class TabTodo {
             achievement.setMaxLines(2);
             achievement.setEllipsize(TextUtils.TruncateAt.END);
             String progress = "今天已完成 " + todayDone + " 项" + (cntAll == 0 ? "  ·  清单已全部完成" : "  ·  还剩 " + cntAll + " 项");
+            if (dayView) progress = planned == 0 ? "今天的计划已完成" : "今天的计划还剩 " + planned + " 项";
             m.text(banner, progress, 13, m.SUB, false).setPadding(0, m.dp(5), 0, 0);
             banner.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             LinearLayout row = new LinearLayout(m);
@@ -212,13 +228,14 @@ public class TabTodo {
             empty.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
             empty.setPadding(m.dp(20), m.dp(28), m.dp(20), m.dp(24));
             m.page.addView(empty, m.vParams(6, 12));
-            m.text(empty, cntAll > 0 ? "当前筛选下没有待办" : "此刻手头很清净", 16, m.INK, true).setGravity(Gravity.CENTER);
-            TextView es = m.text(empty, cntAll > 0 ? "切回全部，看看其他安排。" : "写下接下来想做的一件小事。", 13, m.SUB, false);
+            m.text(empty, dayView ? "今天还没有待办" : cntAll > 0 ? "当前筛选下没有待办" : "此刻手头很清净", 16, m.INK, true).setGravity(Gravity.CENTER);
+            TextView es = m.text(empty, dayView ? "可以再选一件，也可以留点空闲。" : cntAll > 0 ? "切回全部，看看其他安排。" : "写下接下来想做的一件小事。", 13, m.SUB, false);
             es.setGravity(Gravity.CENTER);
             es.setPadding(0, m.dp(6), 0, m.dp(14));
             boolean filtered = cntAll > 0;
-            m.styledButton(empty, filtered ? "查看全部" : "＋ 新建一条待办", m.ACCENT, m.ON_ACCENT, 0, 14, 18, 9, v -> {
-                if (filtered) { m.todoFilter = 0; m.home(); }
+            m.styledButton(empty, filtered && dayView ? "挑选待办" : filtered ? "查看全部" : "＋ 新建一条待办", m.ACCENT, m.ON_ACCENT, 0, 14, 18, 9, v -> {
+                if (filtered && dayView) DayPlan.open(m);
+                else if (filtered) { m.todoFilter = 0; m.home(); }
                 else m.editTask(null);
             });
         } else {
@@ -234,6 +251,7 @@ public class TabTodo {
         }
 
         // Settled Done Section
+        if (dayView) doneList.removeIf(t -> !today.equals(t.optString("plannedDate")));
         if (!doneList.isEmpty()) {
             LinearLayout doneHead = new LinearLayout(m);
             doneHead.setOrientation(LinearLayout.HORIZONTAL);
@@ -406,6 +424,7 @@ public class TabTodo {
             header.addView(swatch, square);
         }
         String topic = t.optString("topic", "专注");
+        if (m.todoFilter != TaskQueue.TODAY && Store.todayDate().equals(t.optString("plannedDate"))) topic = "今天 · " + topic;
         TextView category = m.text(header, (first ? "当前重点   /   " : "") + (habit ? "习惯 · " : "") + topic, 12, sub, true);
         category.setMaxLines(1);
         category.setEllipsize(TextUtils.TruncateAt.END);

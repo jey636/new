@@ -43,7 +43,7 @@ public class Main extends Activity {
     boolean showingCrashReport = false;
     LinearLayout page;
     int tab = 0; // 0=待办, 1=待办集, 2=统计, 3=手记, 4=我的
-    int todoFilter = 0; // 0=全部, 1=习惯, 2=带提醒
+    int todoFilter = 0;
     int setsSubTab = 0; // 0=待办集, 1=待领池
     int statsRangeMode = 0; // 0=日, 1=周, 2=月
     boolean journalCalendar, journalSearch, journalSessions;
@@ -728,7 +728,7 @@ public class Main extends Activity {
                 .put("end", end).put("done", false).put("leads", leads)
                 .put("focusMins", mins).put("isHabit", false).put("habitGoalMins", 0)
                 .put("scene", nextScene).put("hasDeadline", leads.length() > 0)
-                .put("setId", "").put("createdAt", now).put("sortOrder", 0);
+                .put("setId", "").put("createdAt", now).put("sortOrder", 0).put("plannedDate", Store.todayDate());
             if (leads.length() > 0) Alarms.plan(this, row, false);
             Alarms.db(this).edit().putString(id, row.toString()).commit();
             GrowWidget.refreshAll(this);
@@ -1052,6 +1052,7 @@ public class Main extends Activity {
                     .put("sortOrder", old != null ? old.optInt("sortOrder", 0) : 0);
                 SharedPreferences tasks = Alarms.db(this);
                 String previous = tasks.getString(id, null);
+                if (old == null && todoFilter == TaskQueue.TODAY) row.put("plannedDate", Store.todayDate());
                 if (id.equals(lastStepTask)) lastStepTask = "";
                 boolean commitAttempted = false;
                 try {
@@ -1075,7 +1076,7 @@ public class Main extends Activity {
                 }
                 GrowWidget.refreshAll(this);
                 if (!filterSetId.isEmpty() && !filterSetId.equals(selSetId[0])) filterSetId = "";
-                if (old == null) todoFilter = 0;
+                if (old == null && todoFilter != TaskQueue.TODAY) todoFilter = 0;
                 dialog.dismiss();
                 home();
             } catch (Exception err) { note(err.getMessage()); }
@@ -1669,18 +1670,7 @@ public class Main extends Activity {
 
     void moveTaskOrder(JSONObject target, int delta) {
         try {
-            ArrayList<JSONObject> active = TaskQueue.load(this, false);
-            String tid = target.optString("id");
-            int idx = -1;
-            for (int i = 0; i < active.size(); i++) {
-                if (tid.equals(active.get(i).optString("id"))) { idx = i; break; }
-            }
-            if (idx < 0) return;
-            int nextIdx = Math.max(0, Math.min(active.size() - 1, idx + delta));
-            if (nextIdx == idx) { note(delta < 0 ? "已在最顶部" : "已在最底部"); return; }
-            JSONObject moved = active.remove(idx);
-            active.add(nextIdx, moved);
-            TaskQueue.persist(this, active);
+            int nextIdx = TaskQueue.move(this, target.getString("id"), delta, todoFilter, filterSetId);
             home();
             if (nextIdx == 0) activeScroll.scrollTo(0, 0);
         } catch (Exception e) { note(e.getMessage()); }

@@ -1,0 +1,296 @@
+﻿# Executable PowerShell 5.1 unit & contract tests for Grow.cmd (sandbox-safe, zero Task Scheduler side effects).
+$ErrorActionPreference = 'Stop'
+$cmdPath = Join-Path $PSScriptRoot '..\windows\Grow.cmd'
+$cmdPath = (Resolve-Path -LiteralPath $cmdPath).Path
+$raw = [IO.File]::ReadAllText($cmdPath, [Text.Encoding]::UTF8)
+
+# 1. Verify CRLF batch header and LF PS1 body + PowerShell 5.1 AST parse
+$marker = '#--GROW-PS--'
+$idx = $raw.LastIndexOf($marker)
+if ($idx -lt 1) { throw 'Missing #--GROW-PS-- marker' }
+$hdr = $raw.Substring(0, $idx + $marker.Length)
+$psBody = $raw.Substring($idx + $marker.Length)
+if ($psBody.StartsWith("`r`n")) { $psBody = $psBody.Substring(2) }
+elseif ($psBody.StartsWith("`n")) { $psBody = $psBody.Substring(1) }
+$hdrLines = $hdr -split "`n"
+for ($i = 0; $i -lt $hdrLines.Count - 1; $i++) {
+  if (!$hdrLines[$i].EndsWith("`r")) { throw "Header line $($i+1) missing CRLF" }
+}
+if ($psBody.Contains("`r")) { throw 'PowerShell body contains CR characters' }
+
+$parseErrs = $null
+$tokens = $null
+[void][System.Management.Automation.Language.Parser]::ParseInput($psBody, [ref]$tokens, [ref]$parseErrs)
+if ($parseErrs -and $parseErrs.Count -gt 0) {
+  throw "PS5.1 parse error: $($parseErrs[0].Message) at line $($parseErrs[0].Extent.StartLineNumber)"
+}
+
+# 2. Verify Chinese + Space path bootstrap & UTF-8 BOM extraction (without launching WinForms GUI)
+$tmpRoot = Join-Path $env:TEMP ('grow_unit_' + [guid]::NewGuid().ToString('N').Substring(0,8))
+$cnDir = Join-Path $tmpRoot '向内生长 空格测试'
+$localDir = Join-Path $tmpRoot '用户 空间 Local'
+New-Item -ItemType Directory -Path $cnDir -Force | Out-Null
+New-Item -ItemType Directory -Path $localDir -Force | Out-Null
+try {
+  $copiedCmd = Join-Path $cnDir 'Grow.cmd'
+  Copy-Item -LiteralPath $cmdPath -Destination $copiedCmd -Force
+  $extractDir = Join-Path $localDir 'GrowPersonal'
+  New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+  $extractedPs = Join-Path $extractDir 'Grow.ps1'
+
+  # Mirror Grow.cmd lines 4-5 extraction logic directly
+  $text = [IO.File]::ReadAllText($copiedCmd, [Text.Encoding]::UTF8)
+  [IO.File]::WriteAllText($extractedPs, $text.Substring($text.LastIndexOf($marker) + $marker.Length), [Text.UTF8Encoding]::new($true))
+  $bytes = [IO.File]::ReadAllBytes($extractedPs)
+  if (!($bytes.Length -gt 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)) {
+    throw 'Extracted Grow.ps1 missing UTF-8 BOM'
+  }
+
+  # 3. Extract pure store/theme/backup functions from Grow.ps1 up to "# Topmost reminder window."
+  $shellIdx = $psBody.IndexOf('# Topmost reminder window.')
+  if ($shellIdx -lt 1) { throw 'Could not locate pure-library boundary in Grow.cmd' }
+  $libCode = $psBody.Substring(0, $shellIdx)
+  $fnStart = $libCode.IndexOf('function Hex')
+  if ($fnStart -lt 1) { throw 'Could not locate function Hex definition' }
+  $pureLib = $libCode.Substring($fnStart)
+
+  $testHarness = @"
+Add-Type -AssemblyName System.Drawing
+`$dir = '$($extractDir.Replace("'","''"))'
+`$db = Join-Path `$dir 'tasks.json'
+`$expDb = Join-Path `$dir 'experiences.json'
+`$poolDb = Join-Path `$dir 'pool.json'
+`$setDb = Join-Path `$dir 'settings.json'
+`$attDir = Join-Path `$dir 'attachments'
+`$logFile = Join-Path `$dir 'notify.log'
+New-Item -ItemType Directory -Path `$attDir -Force | Out-Null
+$pureLib
+`$tracks = @(FindFocusTracks '$($cmdPath.Replace("'","''"))')
+if (`$tracks.Count -ne 6 -or `$tracks[0].path -eq `$tracks[1].path) { throw 'Missing bundled music' }
+foreach (`$track in `$tracks) {
+  if ((Get-Item -LiteralPath `$track.path).Length -lt 1000000) { throw 'Truncated audio' }
+}
+`$player = [pscustomobject]@{ history = '' }
+`$player | Add-Member ScriptMethod Play { `$this.history += 'play ' }
+`$player | Add-Member ScriptMethod Pause { `$this.history += 'pause ' }
+`$player | Add-Member ScriptMethod Stop { `$this.history += 'stop ' }
+SyncFocusPlayback `$player `$true `$false
+SyncFocusPlayback `$player `$false `$false
+SyncFocusPlayback `$player `$true `$false
+SyncFocusPlayback `$player `$false `$true
+if (`$player.history -ne 'play pause play stop ') { throw 'Music did not follow the timer' }
+# Task urgency and journal excerpts are shared with the WinForms views.
+`$now = [datetime]::new(2026,12,13,10,0,0)
+if ((Countdown (`$now.AddMinutes(100)) `$now) -ne '1 小时 40 分后') { throw 'Countdown rounded hours up' }
+if ((Countdown (`$now.AddMinutes(-100)) `$now) -ne '已过 1 小时') { throw 'Elapsed hours rounded up' }
+`$sampleTask = [pscustomobject]@{end=`$now.Ticks;done=`$false;leads=@();hasDeadline=`$false}
+if (IsTaskOverdue `$sampleTask `$now.Ticks) { throw 'Untimed task counted as overdue' }
+`$sampleTask.hasDeadline=`$true
+if (!(IsTaskOverdue `$sampleTask `$now.Ticks)) { throw 'Deadline without a reminder was missed' }
+`$sampleTask.done=`$true
+if (IsTaskOverdue `$sampleTask `$now.Ticks) { throw 'Completed task counted as overdue' }
+`$story = "下过雨``n天亮了" + ('风' * 50000)
+`$preview = JournalPreview ([pscustomobject]@{title=(JournalHeading `$story);body=`$story})
+if (`$preview.title -ne '下过雨' -or !`$preview.excerpt.StartsWith('天亮了') -or `$preview.excerpt.Length -gt 320) { throw 'Journal preview lost line boundaries or repeated heading' }
+# Test A: 3 Oriental paper themes
+foreach (`$k in @('xuan','linen','night')) {
+  SetPalette `$k
+  if (`$script:themeKey -ne `$k) { throw "Theme switch failed for `$k" }
+}
+# Test B: Corrupt tasks.json recovery from .bak + .corrupt-* preservation
+`$goodTask = @([pscustomobject]@{id='t1';title='恢复验证';topic='行动';slot='day';focused=`$false;note='';end=([DateTime]::UtcNow.AddHours(2).Ticks.ToString());leads=@(10);done=`$false})
+WriteRecords `$goodTask
+WriteRecords `$goodTask
+[IO.File]::WriteAllText(`$db, '{BROKEN_JSON', [Text.UTF8Encoding]::new(`$false))
+`$rec = @(Records)
+if (`$rec.Count -ne 1 -or `$rec[0].id -ne 't1') { throw 'Failed to recover from tasks.json.bak' }
+`$corruptFiles = @(Get-ChildItem -LiteralPath `$dir -Filter 'tasks.json.corrupt-*')
+if (`$corruptFiles.Count -lt 1) { throw 'Missing .corrupt-* preservation file' }
+
+# Test C: InspectBackupFile rejects corrupt JSON without mutating existing tasks
+`$badBk = Join-Path `$dir 'bad.json'
+[IO.File]::WriteAllText(`$badBk, '{not json', [Text.UTF8Encoding]::new(`$false))
+`$blocked = `$false
+try { InspectBackupFile `$badBk } catch { `$blocked = `$true }
+if (!`$blocked) { throw 'Corrupt backup JSON was not rejected' }
+
+# Test D: InspectBackupFile parses legacy web deadline.{endAt,leads} + deduplicates existing task
+`$futureMs = [long]([DateTimeOffset]::UtcNow.AddHours(3).ToUnixTimeMilliseconds())
+`$bkObj = [pscustomobject]@{
+  schema = 'grow-personal-backup-v1'
+  tasks = @(
+    [pscustomobject]@{ id='t1'; title='恢复验证'; endMs=`$futureMs; leads=@(10) },
+    [pscustomobject]@{ id='w1'; title='旧网页任务'; deadline=[pscustomobject]@{ endAt=`$futureMs; leads=@(30,10) } }
+  )
+  experiences = @([pscustomobject]@{ id='e1'; date='2026-12-05'; range='10:00-10:30'; topic='觉察'; mood='平和'; title='测试'; body='测试手记'; photos=@() })
+  pool = @()
+  sessions = @([pscustomobject]@{ id='s1'; taskId='w1'; durationSec=1500 })
+}
+`$goodBk = Join-Path `$dir 'good.json'
+[IO.File]::WriteAllText(`$goodBk, (ConvertTo-Json -InputObject `$bkObj -Depth 6), [Text.UTF8Encoding]::new(`$false))
+`$plan = InspectBackupFile `$goodBk
+if (`$plan.skipTasks -ne 1) { throw "Expected skipTasks=1 got `$(`$plan.skipTasks)" }
+if (`$plan.newTasks.Count -ne 1 -or `$plan.newTasks[0].id -ne 'w1') { throw 'Legacy web task not parsed' }
+if (`$plan.newTasks[0].leads.Count -ne 2) { throw 'Legacy web leads count mismatch' }
+if (`$plan.newExps.Count -ne 1) { throw 'Experience not parsed' }
+
+# Test E: Android v0.3 hasDeadline=$false preserves empty leads; omitted/$true/non-boolean falsy default to @(10)
+`$hdBkObj = [pscustomobject]@{
+  schema = 'grow-personal-backup-v1'
+  tasks = @(
+    [pscustomobject]@{ id='hd_false_empty'; title='纯专注空提醒'; endMs=`$futureMs; hasDeadline=`$false; leads=@() },
+    [pscustomobject]@{ id='hd_false_omit'; title='纯专注省略leads'; endMs=`$futureMs; hasDeadline=`$false },
+    [pscustomobject]@{ id='hd_false_with'; title='纯专注带leads'; endMs=`$futureMs; hasDeadline=`$false; leads=@(25) },
+    [pscustomobject]@{ id='hd_true_empty'; title='显式开启空提醒'; endMs=`$futureMs; hasDeadline=`$true; leads=@() },
+    [pscustomobject]@{ id='hd_omit_empty'; title='旧版省略标志'; endMs=`$futureMs; leads=@() },
+    [pscustomobject]@{ id='hd_zero'; title='非布尔零'; endMs=`$futureMs; hasDeadline=0; leads=@() },
+    [pscustomobject]@{ id='hd_str'; title='非布尔字符串'; endMs=`$futureMs; hasDeadline='false'; leads=@() }
+  )
+  experiences = @()
+  pool = @()
+}
+`$hdBk = Join-Path `$dir 'hd.json'
+[IO.File]::WriteAllText(`$hdBk, (ConvertTo-Json -InputObject `$hdBkObj -Depth 6), [Text.UTF8Encoding]::new(`$false))
+`$hdPlan = InspectBackupFile `$hdBk
+function GetById(`$arr, `$id) { `$arr | Where-Object { `$_.id -eq `$id } | Select-Object -First 1 }
+foreach (`$id0 in @('hd_false_empty','hd_false_omit')) {
+  `$t = GetById `$hdPlan.newTasks `$id0
+  if (`$null -eq `$t -or `$null -eq `$t.leads -or @(`$t.leads).Count -ne 0) { throw "Expected empty leads for `$id0" }
+}
+`$tWith = GetById `$hdPlan.newTasks 'hd_false_with'
+if (`$null -eq `$tWith -or `$null -eq `$tWith.leads -or @(`$tWith.leads).Count -ne 1 -or @(`$tWith.leads)[0] -ne 25) { throw 'Expected leads=@(25) for hd_false_with' }
+foreach (`$id10 in @('hd_true_empty','hd_omit_empty','hd_zero','hd_str')) {
+  `$t = GetById `$hdPlan.newTasks `$id10
+  if (`$null -eq `$t -or `$null -eq `$t.leads -or @(`$t.leads).Count -ne 1 -or @(`$t.leads)[0] -ne 10) { throw "Expected default @(10) for `$id10" }
+}
+# Round-trip WriteRecords -> Records with empty leads preserved as non-null empty array
+WriteRecords (@(Records) + @(GetById `$hdPlan.newTasks 'hd_false_empty'))
+`$rt = GetById @(Records) 'hd_false_empty'
+if (`$null -eq `$rt -or `$null -eq `$rt.leads -or @(`$rt.leads).Count -ne 0) { throw 'Empty leads lost across WriteRecords/Records round-trip' }
+# Explicit zero reminders survives desktop import, storage and backup export.
+`$zeroItems = @(
+  [pscustomobject]@{id='csv_due';title='有截止无提醒';endMs=`$futureMs;hasDeadline=`$true;reminderCount=0;leads=@()},
+  [pscustomobject]@{id='csv_none';title='普通任务';endMs=`$futureMs;hasDeadline=`$false;reminderCount=0;leads=@()}
+)
+`$zeroFile = Join-Path `$dir 'explicit-zero.json'
+[IO.File]::WriteAllText(`$zeroFile, (ConvertTo-Json -InputObject @{tasks=`$zeroItems} -Depth 6))
+`$zeroPlan = InspectBackupFile `$zeroFile
+if (`$zeroPlan.newTasks.Count -ne 2) {throw 'Expected both zero-reminder tasks'}
+WriteRecords (@(Records) + @(`$zeroPlan.newTasks))
+`$outFile = Join-Path `$dir 'explicit-roundtrip.json'
+[void](ExportBackupToFile `$outFile)
+`$round = (Get-Content -LiteralPath `$outFile -Encoding UTF8 -Raw | ConvertFrom-Json).tasks
+foreach (`$item in `$zeroItems) {
+  `$out = GetById `$round `$item.id
+  if (`$null -eq `$out -or `$out.hasDeadline -ne `$item.hasDeadline -or `$out.reminderCount -ne 0 -or @(`$out.leads).Count -ne 0) {
+    throw 'Deadline or explicit zero reminder count changed during Windows round trip'
+  }
+}
+# Restore a truncated primary task store, including a valid empty backup.
+WriteRecords @()
+[IO.File]::WriteAllText(`$db + '.bak', '[]')
+[IO.File]::WriteAllText(`$db, '')
+if (@(Records).Count -ne 0 -or [IO.File]::ReadAllText(`$db) -ne '[]') {throw 'Truncated store was not recovered'}
+
+# Restore Android task metadata through disk, then re-export over an existing backup.
+`$sample = @{id='habit';title='读书';endMs=1735689600000L;focusMins=35;isHabit=`$true;habitGoalMins=90;scene=2;setId='reading';createdAt=1730000000000L;subtasks=@(@{title='摘录';done=`$true})}
+[IO.File]::WriteAllText(`$goodBk,(ConvertTo-Json @{tasks=@(`$sample)} -Depth 7))
+`$restore = InspectBackupFile `$goodBk
+[void](CommitBackupImport `$restore)
+[void](ExportBackupToFile `$outFile)
+`$round = (Get-Content -Raw -Encoding UTF8 -LiteralPath `$outFile | ConvertFrom-Json).tasks[0]
+foreach (`$key in @('id','title','endMs','focusMins','isHabit','habitGoalMins','scene','setId','createdAt')){
+  if (`$round.`$key -ne `$sample.`$key){throw "Android backup field lost: `$key"}
+}
+if (`$round.subtasks.Count -ne 1 -or `$round.subtasks[0].title -ne '摘录' -or !`$round.subtasks[0].done){throw 'Subtasks lost on restore'}
+`$before=[IO.File]::ReadAllText(`$outFile)
+`$lock=[IO.File]::Open(`$outFile,'Open','Read','Read')
+`$blocked=`$false
+try {[void](ExportBackupToFile `$outFile)} catch {`$blocked=`$true} finally {`$lock.Close()}
+if (!`$blocked -or [IO.File]::ReadAllText(`$outFile) -cne `$before){throw 'Failed export changed the existing backup'}
+# A failed write must not leave scheduled reminders for tasks that never reached disk.
+`$script:scheduled = 0
+function Plan(`$record) { `$script:scheduled++ }
+`$pending = InspectBackupFile `$zeroFile
+`$pending.newTasks[0].leads = @(10)
+`$lock = [IO.File]::Open(`$db,'Open','Read','Read')
+`$blocked = `$false
+try { [void](CommitBackupImport `$pending) } catch { `$blocked = `$true } finally { `$lock.Close() }
+if (!`$blocked -or `$script:scheduled -ne 0 -or @(Records).Count -ne 1) { throw 'Failed import created a reminder or changed tasks' }
+# Use the Android system picker's output from this same build in the cross-client job.
+# PowerShell 5.1 produces a single Object[] for a JSON array. Each stored entry must be enumerated.
+`$journals = @(
+  [pscustomobject]@{id='entry-a';body="line one``nline two";date='2026-12-01';range='10:00-11:00';photos=@()},
+  [pscustomobject]@{id='entry-b';mood='欣喜';body='another note';date='2026-12-02';range='08:00-09:00';photos=@()}
+)
+WriteExperiences `$journals
+`$loaded = @(LoadExperiences)
+if (`$loaded.Count -ne 2 -or `$loaded[0].body -cne `$journals[0].body -or `$loaded[1].id -ne 'entry-b') { throw 'Journal array lost row boundaries' }
+`$journalFile = Join-Path `$dir 'journals-backup.json'
+ExportBackupToFile `$journalFile | Out-Null
+`$duplicateCheck = InspectBackupFile `$journalFile
+if (`$duplicateCheck.newExps.Count -or `$duplicateCheck.skipExps -ne 2) { throw 'Repeated journal import must skip both rows' }
+WriteExperiences @()
+[IO.File]::WriteAllText(`$expDb, '[bad')
+if (@(LoadExperiences).Count -ne 2) { throw 'Backup journal array lost row boundaries' }
+WriteExperiences @()
+if (@(LoadExperiences).Count -ne 0) { throw 'Expected an empty journal' }
+`$restoreCheck = InspectBackupFile `$journalFile
+if (`$restoreCheck.newExps.Count -ne 2 -or `$restoreCheck.newExps[0].mood -cne '' -or `$restoreCheck.newExps[1].mood -cne '欣喜') {
+  throw 'Backup changed a blank or selected mood'
+}
+if (`$env:GROW_ANDROID_BACKUP) {
+  WriteRecords @()
+  `$source = Get-Content -LiteralPath `$env:GROW_ANDROID_BACKUP -Raw -Encoding UTF8 | ConvertFrom-Json
+  `$pair = @(`$source.tasks | Where-Object { `$_.title -eq '阅读导入测试' } | Sort-Object endMs)
+  if (`$pair.Count -ne 2 -or (`$pair[1].endMs - `$pair[0].endMs) -ne 86400000L) { throw 'Expected two distinct reading deadlines' }
+  if ((`$pair[0].leads -join ',') -ne '2,1' -or `$pair[1].reminderCount -ne 0) { throw 'Bad Android reminder fixture' }
+  `$preview = InspectBackupFile `$env:GROW_ANDROID_BACKUP
+  if (`$preview.newTasks.Count -ne `$source.tasks.Count -or `$preview.skipTasks -ne 0) { throw 'First preview lost Android tasks' }
+  [void](CommitBackupImport `$preview)
+  `$stored = @(Records)
+  if (`$stored.Count -ne `$source.tasks.Count) { throw 'Wrong number of saved tasks' }
+  [void](ExportBackupToFile `$outFile)
+  `$export = Get-Content -Raw -Encoding UTF8 -LiteralPath `$outFile | ConvertFrom-Json
+  foreach (`$item in `$source.tasks) {
+    `$saved = GetById `$stored `$item.id
+    `$out = GetById `$export.tasks `$item.id
+    if (`$null -eq `$saved -or `$null -eq `$out -or (TicksToEpochMs ([long]`$saved.end)) -ne `$item.endMs -or `$out.endMs -ne `$item.endMs) {
+      throw "Deadline changed for `$(`$item.id)"
+    }
+    `$expected = (`$item.leads | Sort-Object) -join ','
+    foreach (`$record in @(`$saved,`$out)) {
+      if (`$record.title -cne `$item.title -or `$record.hasDeadline -ne `$item.hasDeadline -or
+          `$null -eq `$record.leads -or ((`$record.leads | Sort-Object) -join ',') -ne `$expected) {
+        throw "Task or reminders changed for `$(`$item.id)"
+      }
+    }
+    if (`$out.reminderCount -ne `$item.reminderCount) { throw 'Reminder count changed' }
+  }
+  `$photo = @(`$source.photoData.PSObject.Properties | Where-Object { `$_.Value -eq 'YWJj' })
+  if (`$photo.Count -ne 1 -or `$export.photoData.PSObject.Properties[`$photo[0].Name].Value -ne 'YWJj') { throw 'Attachment contents changed' }
+  if (`$source.experiences.Count -ne `$export.experiences.Count) { throw 'Journal count changed' }
+  foreach (`$entry in `$source.experiences) {
+    `$savedNote = GetById `$export.experiences `$entry.id
+    if (`$savedNote.body -cne `$entry.body -or [string]`$savedNote.mood -cne [string]`$entry.mood) { throw 'Journal text changed' }
+  }
+  `$repeat = InspectBackupFile `$env:GROW_ANDROID_BACKUP
+  if (`$repeat.newTasks.Count -ne 0 -or `$repeat.skipTasks -ne `$stored.Count -or `$repeat.newExps.Count -ne 0) { throw 'Repeat import produced duplicates' }
+  [void](CommitBackupImport `$repeat)
+  if (@(Records).Count -ne `$stored.Count) { throw 'Repeat import changed task count' }
+  Write-Host "ANDROID_WINDOWS_PASS tasks=`$(`$stored.Count) same_title=2 repeat_added=0 attachment=OK"
+}
+Write-Host 'WIN_UNIT_INNER_OK'
+"@
+
+  $harnessPath = Join-Path $tmpRoot 'run_unit.ps1'
+  [IO.File]::WriteAllText($harnessPath, $testHarness, [Text.UTF8Encoding]::new($true))
+  $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $harnessPath 2>&1
+  if ($LASTEXITCODE -ne 0 -or !($out -contains 'WIN_UNIT_INNER_OK')) {
+    throw ("Windows unit harness failed: " + ($out -join "`n"))
+  }
+  $out | Where-Object { $_ -like 'ANDROID_WINDOWS_PASS *' } | Write-Host
+  Write-Host 'WINDOWS_UNIT_PASS parse=OK bom=True bak_recovery=OK corrupt_blocked=OK legacy_web=OK'
+} finally {
+  Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+}

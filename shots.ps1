@@ -2,7 +2,7 @@ $ErrorActionPreference='Stop'
 $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'trial'
 $dir=Join-Path $env:LOCALAPPDATA 'GrowPersonal'
 [void](New-Item -ItemType Directory -Force $dir)
-$raw=[IO.File]::ReadAllText((Resolve-Path 'grow-personal/windows/Grow.cmd'))
+$raw=[IO.File]::ReadAllText((Resolve-Path 'trial/windows/Grow.cmd'))
 $ps=$raw.Substring($raw.LastIndexOf('#--GROW-PS--')+12)
 $path=Join-Path $dir 'Grow.ps1'
 $demo=@'

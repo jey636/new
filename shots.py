@@ -54,5 +54,5 @@ ui['press'](text='待办')
 device('wm','density','520')
 time.sleep(1)
 shot('narrow')
-assert ui['locate'](**ui['row']('标记完成 把读完的书写成一页笔记'))
+assert ui['locate'](**ui['row']('标记完成 把读完的书写成一页笔记')) is not None
 print('PREVIEW_OK')

@@ -34,8 +34,8 @@ jobs:
     timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: 865d05549f2f59b525d8f232459828fa0873fece
+      - shell: powershell
+        run: powershell -NoProfile -File trial/scripts/test-windows-unit.ps1
       - shell: powershell
         run: powershell -Sta -NoProfile -File shots.ps1
       - uses: actions/upload-artifact@v4

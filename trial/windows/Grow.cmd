@@ -1,0 +1,1680 @@
+@echo off
+setlocal
+set "GROW_LAUNCHER=%~f0"
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -Command "try { $body=[IO.File]::ReadAllText($env:GROW_LAUNCHER); $dir=Join-Path $env:LOCALAPPDATA 'GrowPersonal'; [void][IO.Directory]::CreateDirectory($dir); $f=Join-Path $dir 'Grow.ps1'; [IO.File]::WriteAllText($f,$body.Substring($body.LastIndexOf('#--GROW-PS--')+12),[Text.UTF8Encoding]::new($true)); & $f } catch { Write-Error $_; exit 1 }"
+if errorlevel 1 pause
+exit /b
+#--GROW-PS--
+param([string]$Notify,[long]$Deadline,[int]$Lead)
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+[Windows.Forms.Application]::EnableVisualStyles()
+$dir=Join-Path $env:LOCALAPPDATA 'GrowPersonal'
+[void][IO.Directory]::CreateDirectory($dir)
+$db=Join-Path $dir 'tasks.json'
+$expDb=Join-Path $dir 'experiences.json'
+$poolDb=Join-Path $dir 'pool.json'
+$setDb=Join-Path $dir 'settings.json'
+$attDir=Join-Path $dir 'attachments'
+[void][IO.Directory]::CreateDirectory($attDir)
+$logFile=Join-Path $dir 'notify.log'
+$scriptPath=Join-Path $dir 'Grow.ps1'
+function Hex([string]$h){[Drawing.ColorTranslator]::FromHtml($h)}
+$THEMES=@{
+ xuan=@{name='宣纸松烟';canvas='#F8F7F2';rec='#EFF1EC';card='#FDFCF9';line='#E1E3DC';accent='#2D5A44';accentSoft='#E3ECE6';onAccent='#FAFBF9';urgent='#B54231';urgentBg='#FCECE9';eve='#4A6882';ink='#222925';sub='#525C56';muted='#656F69'};
+ linen=@{name='暖阳亚麻';canvas='#FAF6F0';rec='#F2ECE2';card='#FFFDFA';line='#E6DDD1';accent='#9B4E30';accentSoft='#F3E3D8';onAccent='#FFFDFB';urgent='#B63A2E';urgentBg='#FBEAE7';eve='#6A6578';ink='#2C231D';sub='#615349';muted='#76675C'};
+ night=@{name='静夜炭松';canvas='#141816';rec='#1B211E';card='#232B27';line='#2D3732';accent='#73A98D';accentSoft='#1F3027';onAccent='#111714';urgent='#DC7565';urgentBg='#33201E';eve='#7FA1BE';ink='#E5E9E4';sub='#A5B2A9';muted='#87958C'}
+}
+function LoadThemeKey{
+ if(Test-Path -LiteralPath $setDb){
+  try{$o=[IO.File]::ReadAllText($setDb,[Text.Encoding]::UTF8)|ConvertFrom-Json;if($o.theme -and $THEMES.ContainsKey([string]$o.theme)){return [string]$o.theme}}catch{}
+ }
+ return 'xuan'
+}
+function SaveThemeKey([string]$k){
+ if(!$THEMES.ContainsKey($k)){return}
+ $tmp="$setDb.new"
+ [IO.File]::WriteAllText($tmp,(ConvertTo-Json @{theme=$k} -Compress),[Text.UTF8Encoding]::new($false))
+ if(Test-Path -LiteralPath $setDb){[IO.File]::Replace($tmp,$setDb,"$setDb.bak")}else{[IO.File]::Move($tmp,$setDb)}
+}
+function SetPalette([string]$k){
+ if(!$THEMES.ContainsKey($k)){$k='xuan'}
+ $script:themeKey=$k;$p=$THEMES[$k]
+ $script:C_CANVAS=Hex $p.canvas;$script:C_REC=Hex $p.rec;$script:C_CARD=Hex $p.card;$script:C_LINE=Hex $p.line
+ $script:C_ACCENT=Hex $p.accent;$script:C_ACCENT_SOFT=Hex $p.accentSoft;$script:C_ON_ACCENT=Hex $p.onAccent
+ $script:C_URGENT=Hex $p.urgent;$script:C_URGENT_BG=Hex $p.urgentBg;$script:C_EVE=Hex $p.eve
+ $script:C_INK=Hex $p.ink;$script:C_SUB=Hex $p.sub;$script:C_MUTED=Hex $p.muted
+}
+SetPalette (LoadThemeKey)
+# Local photo attachment helpers (MemoryStream load so files are never locked on delete)
+function ImportPhotoFile([string]$src){
+ if(!(Test-Path -LiteralPath $src)){return $null}
+ $ext=[IO.Path]::GetExtension($src).ToLower();if(!$ext){$ext='.png'}
+ $name=([guid]::NewGuid().ToString('N').Substring(0,12))+$ext
+ Copy-Item -LiteralPath $src -Destination (Join-Path $attDir $name) -Force
+ return $name
+}
+function ImportClipboardPhoto{
+ try{
+  if([Windows.Forms.Clipboard]::ContainsImage()){
+   $img=[Windows.Forms.Clipboard]::GetImage()
+   if($img){
+    $name=([guid]::NewGuid().ToString('N').Substring(0,12))+'.png'
+    $img.Save((Join-Path $attDir $name),[Drawing.Imaging.ImageFormat]::Png)
+    $img.Dispose();return $name
+   }
+  }
+ }catch{}
+ return $null
+}
+function LoadImageUnlocked([string]$fileName){
+ $full=Join-Path $attDir $fileName
+ if(!(Test-Path -LiteralPath $full)){return $null}
+ try{
+  $bytes=[IO.File]::ReadAllBytes($full)
+  $ms=New-Object IO.MemoryStream(,$bytes)
+  return [Drawing.Image]::FromStream($ms)
+ }catch{return $null}
+}
+function CleanupUnusedPhotos($exps){
+ $used=@{}
+ foreach($x in @($exps)){if($x.photos){foreach($p in @($x.photos)){$used[[string]$p]=$true}}}
+ foreach($f in @(Get-ChildItem -LiteralPath $attDir -File -ErrorAction SilentlyContinue)){
+  if(!$used.ContainsKey($f.Name)){Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue}
+ }
+}
+function ShowPhotoLightbox([string]$fileName,$owner){
+ $img=LoadImageUnlocked $fileName
+ if(!$img){Message '找不到这张本地照片文件。';return}
+ $lb=New-Object Windows.Forms.Form;$lb.Text="照片预览 · $fileName";$lb.ClientSize=New-Object Drawing.Size(640,480);$lb.StartPosition='CenterParent';$lb.BackColor=$C_CANVAS;$lb.KeyPreview=$true
+ $pb=New-Object Windows.Forms.PictureBox;$pb.Dock='Fill';$pb.SizeMode='Zoom';$pb.Image=$img;$pb.Cursor=[Windows.Forms.Cursors]::Hand
+ $pb.Add_Click({$lb.Close()})
+ $lb.Add_KeyDown({param($s,$e)if($e.KeyCode -eq 'Escape'){$lb.Close()}})
+ $lb.Controls.Add($pb)
+ try{[void]$lb.ShowDialog($owner)}finally{$pb.Image=$null;$img.Dispose()}
+}
+# Local Backup Export & Preview-Before-Import (cross-compatible with Android & legacy web deadline shape)
+function TicksToEpochMs([long]$ticks){
+ return [long][Math]::Floor(($ticks - 621355968000000000L) / 10000L)
+}
+function EpochMsToTicks([long]$ms){
+ return ([long]$ms * 10000L) + 621355968000000000L
+}
+function CopyBackupTaskFields($src,$dest){
+ foreach($key in @('focusMins','isHabit','habitGoalMins','scene','setId','subtasks','createdAt','completedAt')){
+  $property=$src.PSObject.Properties[$key]
+  if($null -ne $property){$dest|Add-Member -NotePropertyName $key -NotePropertyValue $property.Value}
+ }
+}
+function ExportBackupToFile([string]$destPath){
+ $tasks=@(Records)
+ $exps=@(LoadExperiences)
+ $poolItems=@(LoadPool)
+ $outTasks=@()
+ foreach($t in $tasks){
+  $outTask=[pscustomobject]@{
+   id=[string]$t.id;title=[string]$t.title;topic=[string]$t.topic;slot=[string]$t.slot;
+   focused=[bool]$t.focused;note=[string]$t.note;endMs=(TicksToEpochMs ([long]$t.end));
+   leads=@($t.leads|ForEach-Object {[int]$_});done=[bool]$t.done;
+   hasDeadline=$(if($t.PSObject.Properties['hasDeadline']){[bool]$t.hasDeadline}else{@($t.leads).Count -gt 0});
+   reminderCount=@($t.leads).Count
+  }
+  CopyBackupTaskFields $t $outTask
+  $outTasks+=$outTask
+ }
+ $outExps=@()
+ $photoData=@{}
+ foreach($x in $exps){
+  $xPhotos=@()
+  if($x.photos){
+   foreach($fn in @($x.photos)){
+    $name=[string]$fn
+    if(!$name){continue}
+    $xPhotos+=$name
+    if($photoData.ContainsKey($name)){continue}
+    $full=Join-Path $attDir $name
+    if(Test-Path -LiteralPath $full){
+     $fi=Get-Item -LiteralPath $full
+     if($fi.Length -le 2097152){$photoData[$name]=[Convert]::ToBase64String([IO.File]::ReadAllBytes($full))}
+    }
+   }
+  }
+  $outExps+=[pscustomobject]@{
+   id=[string]$x.id;date=[string]$x.date;range=[string]$x.range;topic=[string]$x.topic;
+   mood=[string]$x.mood;title=[string]$x.title;body=[string]$x.body;
+   fromTask=$(if($x.fromTask){[string]$x.fromTask}else{''});photos=@($xPhotos)
+  }
+ }
+ $outPool=@()
+ foreach($p in $poolItems){
+  $outPool+=[pscustomobject]@{
+   id=[string]$p.id;title=[string]$p.title;topic=[string]$p.topic;mins=[int]$p.mins;
+   leads=@($p.leads|ForEach-Object {[int]$_});hint=$(if($p.hint){[string]$p.hint}else{''})
+  }
+ }
+ $bundle=[pscustomobject]@{
+  schema='grow-personal-backup-v1'
+  exportedAt=(Get-Date -Format 'o')
+  theme=(LoadThemeKey)
+  tasks=$outTasks
+  experiences=$outExps
+  pool=$outPool
+  photoData=$photoData
+ }
+ WriteAtomicText $destPath (ConvertTo-Json -InputObject $bundle -Depth 8) $null
+ return [pscustomobject]@{tasks=$outTasks.Count;experiences=$outExps.Count;pool=$outPool.Count;photos=$photoData.Count}
+}
+function InspectBackupFile([string]$srcPath){
+ if(!(Test-Path -LiteralPath $srcPath)){throw '找不到所选备份文件。'}
+ $raw=[IO.File]::ReadAllText($srcPath,[Text.Encoding]::UTF8)
+ if(!$raw -or !$raw.Trim()){throw '备份文件为空，未修改任何现有记录。'}
+ try{$doc=$raw|ConvertFrom-Json}catch{throw '备份文件 JSON 格式损坏，无法解析；现有记录保持不变。'}
+ if($null -eq $doc -or ($doc -isnot [System.Management.Automation.PSCustomObject])){throw '备份文件结构无效，未修改任何现有记录。'}
+ $hasTasks=$doc.PSObject.Properties['tasks'] -and $null -ne $doc.tasks
+ $hasExps=$doc.PSObject.Properties['experiences'] -and $null -ne $doc.experiences
+ $hasPool=$doc.PSObject.Properties['pool'] -and $null -ne $doc.pool
+ if(!$hasTasks -and !$hasExps -and !$hasPool){throw '未在文件中识别到任务、经历手记或待领池数据，现有记录保持不变。'}
+ # Build dedup sets from existing records
+ $curTasks=@(Records);$curExps=@(LoadExperiences);$curPool=@(LoadPool)
+ $seenTaskId=@{};$seenTaskKey=@{}
+ foreach($t in $curTasks){
+  $seenTaskId[[string]$t.id]=$true
+  $seenTaskKey[(([string]$t.title).Trim()+'|'+(TicksToEpochMs ([long]$t.end)))]=$true
+ }
+ $seenExpId=@{};$seenExpKey=@{}
+ foreach($x in $curExps){
+  $seenExpId[[string]$x.id]=$true
+  $seenExpKey[(([string]$x.date)+'|'+([string]$x.range)+'|'+(([string]$x.body).Trim()))]=$true
+ }
+ $seenPoolId=@{};$seenPoolTitle=@{}
+ foreach($p in $curPool){
+  $seenPoolId[[string]$p.id]=$true
+  $seenPoolTitle[([string]$p.title).Trim()]=$true
+ }
+ $newTasks=@();$skipTasks=0
+ if($hasTasks){
+  foreach($it in @($doc.tasks)){
+   if($null -eq $it -or !$it.title){continue}
+   $tt=([string]$it.title).Trim();if(!$tt){continue}
+   $endMs=0L
+   if($it.PSObject.Properties['endMs'] -and $null -ne $it.endMs){$endMs=[long]$it.endMs}
+   elseif($it.PSObject.Properties['end'] -and $null -ne $it.end){
+    $ev=[long]$it.end
+    $endMs=if($ev -gt 10000000000000000L){TicksToEpochMs $ev}else{$ev}
+   }elseif($it.PSObject.Properties['deadline'] -and $null -ne $it.deadline -and $it.deadline.endAt){
+    $endMs=[long]$it.deadline.endAt
+   }
+   if($endMs -le 0){continue}
+   $tid=if($it.PSObject.Properties['id'] -and $it.id){[string]$it.id}else{[guid]::NewGuid().ToString('N')}
+   $tkey="$tt|$endMs"
+   if($seenTaskId.ContainsKey($tid) -or $seenTaskKey.ContainsKey($tkey)){$skipTasks++;continue}
+   $seenTaskId[$tid]=$true;$seenTaskKey[$tkey]=$true
+   $rawLeads=@()
+   if($it.PSObject.Properties['leads'] -and $null -ne $it.leads){$rawLeads=@($it.leads)}
+   elseif($it.PSObject.Properties['deadline'] -and $null -ne $it.deadline -and $it.deadline.leads){$rawLeads=@($it.deadline.leads)}
+   $cleanLeads=@($rawLeads|ForEach-Object {[int]$_}|Where-Object {$_ -ge 1 -and $_ -le 525600}|Sort-Object -Unique)
+   $noDeadline=$it.PSObject.Properties['hasDeadline'] -and ($it.hasDeadline -is [bool]) -and (-not $it.hasDeadline)
+   $explicitZero=$it.PSObject.Properties['reminderCount'] -and $it.reminderCount -isnot [bool] -and $it.reminderCount -is [ValueType] -and $it.reminderCount -eq 0
+   if($cleanLeads.Count -eq 0 -and !$noDeadline -and !$explicitZero){$cleanLeads=@(10)}
+   if($cleanLeads.Count -gt 8){$cleanLeads=@($cleanLeads[0..7])}
+   $topicVal=if($it.PSObject.Properties['topic'] -and $it.topic){[string]$it.topic}else{'行动'}
+   $slotVal=if($it.PSObject.Properties['slot'] -and $it.slot -eq 'evening'){'evening'}else{'day'}
+   $noteVal=if($it.PSObject.Properties['note'] -and $it.note){[string]$it.note}else{''}
+   $doneVal=if($it.PSObject.Properties['done']){[bool]$it.done}else{$false}
+   $task=[pscustomobject]@{id=$tid;title=$tt;topic=$topicVal;slot=$slotVal;focused=$false;note=$noteVal;end=(EpochMsToTicks $endMs).ToString();leads=$cleanLeads;done=$doneVal;hasDeadline=(!$noDeadline)}
+   CopyBackupTaskFields $it $task
+   $newTasks+=$task
+  }
+ }
+ $newExps=@();$skipExps=0;$needPhotos=@{}
+ if($hasExps){
+  foreach($it in @($doc.experiences)){
+   if($null -eq $it){continue}
+   $bd=if($it.PSObject.Properties['body'] -and $it.body){([string]$it.body).Trim()}else{''}
+   if(!$bd){continue}
+   $eid=if($it.PSObject.Properties['id'] -and $it.id){[string]$it.id}else{[guid]::NewGuid().ToString('N')}
+   $dt=if($it.PSObject.Properties['date'] -and $it.date){[string]$it.date}else{Get-Date -Format 'yyyy-MM-dd'}
+   $rg=if($it.PSObject.Properties['range'] -and $it.range){[string]$it.range}else{'00:00-00:30'}
+   $ekey="$dt|$rg|$bd"
+   if($seenExpId.ContainsKey($eid) -or $seenExpKey.ContainsKey($ekey)){$skipExps++;continue}
+   $seenExpId[$eid]=$true;$seenExpKey[$ekey]=$true
+   $tp=if($it.PSObject.Properties['topic'] -and $it.topic){[string]$it.topic}else{'觉察'}
+   $md=[string]$it.mood
+   $tt=if($it.PSObject.Properties['title'] -and $it.title){[string]$it.title}else{$bd.Substring(0,[Math]::Min(24,$bd.Length))}
+   $ft=if($it.PSObject.Properties['fromTask'] -and $it.fromTask){[string]$it.fromTask}else{''}
+   $ph=@();if($it.PSObject.Properties['photos'] -and $null -ne $it.photos){foreach($p in @($it.photos)){$pn=[IO.Path]::GetFileName([string]$p);if($pn){$ph+=$pn;$needPhotos[$pn]=$true}}}
+   $newExps+=[pscustomobject]@{id=$eid;date=$dt;range=$rg;topic=$tp;mood=$md;title=$tt;body=$bd;fromTask=$ft;photos=$ph}
+  }
+ }
+ $newPool=@();$skipPool=0
+ if($hasPool){
+  foreach($it in @($doc.pool)){
+   if($null -eq $it -or !$it.title){continue}
+   $pt=([string]$it.title).Trim();if(!$pt){continue}
+   $poolId=if($it.PSObject.Properties['id'] -and $it.id){[string]$it.id}else{'p_'+[guid]::NewGuid().ToString('N').Substring(0,8)}
+   if($seenPoolId.ContainsKey($poolId) -or $seenPoolTitle.ContainsKey($pt)){$skipPool++;continue}
+   $seenPoolId[$poolId]=$true;$seenPoolTitle[$pt]=$true
+   $tp=if($it.PSObject.Properties['topic'] -and $it.topic){[string]$it.topic}else{'觉察'}
+   $mins=if($it.PSObject.Properties['mins'] -and [int]$it.mins -gt 0){[int]$it.mins}else{20}
+   $ls=if($it.PSObject.Properties['leads'] -and $null -ne $it.leads){@($it.leads|ForEach-Object {[int]$_}|Where-Object {$_ -gt 0})}else{@(10)}
+   if($ls.Count -eq 0){$ls=@(10)}
+   $ht=if($it.PSObject.Properties['hint'] -and $it.hint){[string]$it.hint}else{''}
+   $newPool+=[pscustomobject]@{id=$poolId;title=$pt;topic=$tp;mins=$mins;leads=$ls;hint=$ht}
+  }
+ }
+ $validPhotos=@{}
+ if($doc.PSObject.Properties['photoData'] -and $null -ne $doc.photoData){
+  foreach($prop in $doc.photoData.PSObject.Properties){
+   $pn=[IO.Path]::GetFileName([string]$prop.Name)
+   if($pn -and $needPhotos.ContainsKey($pn) -and $prop.Value){
+    try{$bytes=[Convert]::FromBase64String([string]$prop.Value);if($bytes.Length -gt 0 -and $bytes.Length -le 2097152){$validPhotos[$pn]=$bytes}}catch{}
+   }
+  }
+ }
+ $summary=("即将导入预览（重复项将自动跳过，不覆盖现有数据）：`r`n`r`n" +
+  "• 任务：新增 $($newTasks.Count) 条（跳过重复 $skipTasks 条）`r`n" +
+  "• 经历手记：新增 $($newExps.Count) 条（跳过重复 $skipExps 条）`r`n" +
+  "• 待领模板：新增 $($newPool.Count) 条（跳过重复 $skipPool 条）`r`n" +
+  "• 照片附件：恢复 $($validPhotos.Count) 张`r`n`r`n确认导入吗？")
+ return [pscustomobject]@{newTasks=$newTasks;skipTasks=$skipTasks;newExps=$newExps;skipExps=$skipExps;newPool=$newPool;skipPool=$skipPool;photoBytes=$validPhotos;summary=$summary}
+}
+function CommitBackupImport($plan){
+ foreach($kv in $plan.photoBytes.GetEnumerator()){
+  $dest=Join-Path $attDir $kv.Key
+  if(!(Test-Path -LiteralPath $dest)){[IO.File]::WriteAllBytes($dest,$kv.Value)}
+ }
+ $plannedCount=0;$now=Get-Date
+ if($plan.newTasks.Count -gt 0){
+  WriteRecords (@(Records)+@($plan.newTasks))
+  foreach($r in $plan.newTasks){
+   if(!$r.done){
+    $endLocal=[datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime()
+    $futureLeads=@($r.leads|Where-Object {$endLocal.AddMinutes(-$_) -gt $now})
+    if($futureLeads.Count -gt 0){
+     $tmpR=[pscustomobject]@{id=$r.id;title=$r.title;end=$r.end;leads=$futureLeads}
+     try{Plan $tmpR;$plannedCount+=$futureLeads.Count}catch{Log ('import plan skip: '+$_.Exception.Message)}
+    }
+   }
+  }
+ }
+ if($plan.newExps.Count -gt 0){WriteExperiences (@($plan.newExps)+@(LoadExperiences))}
+ if($plan.newPool.Count -gt 0){WritePool (@($plan.newPool)+@(LoadPool))}
+ return $plannedCount
+}
+function Log($s){try{[IO.File]::AppendAllText($logFile,('{0:yyyy-MM-dd HH:mm:ss.fff} {1}' -f (Get-Date),$s)+[Environment]::NewLine,[Text.UTF8Encoding]::new($false))}catch{}}
+function LeadLabel([int]$m){if($m%1440 -eq 0){return "$([int]($m/1440)) 天"};if($m%60 -eq 0){return "$([int]($m/60)) 小时"};return "$m 分钟"}
+function HasTaskDeadline($r){
+ if($r.PSObject.Properties['hasDeadline']){return [bool]$r.hasDeadline}
+ return @($r.leads).Count -gt 0
+}
+function IsTaskOverdue($r,[long]$nowTicks){
+ return !$r.done -and (HasTaskDeadline $r) -and [long]$r.end -le $nowTicks
+}
+function JournalHeading([string]$body){
+ $line=($body.TrimStart() -split '[\r\n]',2)[0]
+ $n=[Math]::Min(24,$line.Length)
+ if($n -gt 0 -and [char]::IsHighSurrogate($line[$n-1])){$n--}
+ return $line.Substring(0,$n).TrimEnd()
+}
+function JournalPreview($entry){
+ # Bound the excerpt even for very long imported entries.
+ $body=[string]$entry.body
+ $sample=($body.Substring(0,[Math]::Min(320,$body.Length)) -replace '\s+',' ').Trim()
+ $heading=(([string]$entry.title) -replace '\s+',' ').Trim()
+ if(!$heading){$heading=JournalHeading $sample}
+ if($sample.StartsWith($heading,[StringComparison]::Ordinal)){$sample=$sample.Substring($heading.Length).TrimStart()}
+ return [pscustomobject]@{title=$heading;excerpt=$sample}
+}
+function Countdown([datetime]$at,[datetime]$now=(Get-Date)){
+ $span=$at-$now
+ if($span.TotalSeconds -le 0){
+  $ago=[int][Math]::Floor(-$span.TotalMinutes)
+  if($ago -lt 1){return '刚刚到期'};if($ago -lt 60){return "已过 $ago 分"};if($ago -lt 1440){return "已过 $([Math]::Floor($ago/60)) 小时"};return "已过 $([Math]::Floor($ago/1440)) 天"
+ }
+ $mins=[int][Math]::Ceiling($span.TotalMinutes)
+ if($mins -lt 60){return "$mins 分钟后"}
+ if($mins -lt 1440){$h=[Math]::Floor($mins/60);$m=$mins%60;if($m -eq 0){return "$h 小时后"};return "$h 小时 $m 分后"}
+ $d=[Math]::Floor($mins/1440);$h=[Math]::Floor(($mins%1440)/60);if($h -eq 0){return "$d 天后"};return "$d 天 $h 小时后"
+}
+function FmtRange([int]$mins){
+ $endAt=Get-Date;$startAt=$endAt.AddMinutes(-$mins)
+ return ('{0:HH:mm}-{1:HH:mm}' -f $startAt,$endAt)
+}
+# Durable JSON store helpers (atomic replace with .bak fallback & .corrupt-* preservation)
+function LoadTasks([string]$path){
+ if(!(Test-Path -LiteralPath $path)){return}
+ $raw=[IO.File]::ReadAllText($path,[Text.Encoding]::UTF8)
+ if(!$raw.Trim()){throw '任务数据文件为空'}
+ $parsed=$raw|ConvertFrom-Json
+ if($raw.Trim() -match '^\[\s*\]$'){return}
+ $rows=@($parsed)
+ foreach($r in $rows){
+  if($null -eq $r -or !$r.id -or !$r.end -or $null -eq $r.leads){throw '记录缺少必要字段'}
+  if(!$r.PSObject.Properties['topic']){$r|Add-Member -NotePropertyName topic -NotePropertyValue '行动'}
+  if(!$r.PSObject.Properties['slot']){$r|Add-Member -NotePropertyName slot -NotePropertyValue 'day'}
+  if(!$r.PSObject.Properties['focused']){$r|Add-Member -NotePropertyName focused -NotePropertyValue $false}
+  if(!$r.PSObject.Properties['note']){$r|Add-Member -NotePropertyName note -NotePropertyValue ''}
+ }
+ $rows
+}
+$script:loadNote=$null
+function Records([switch]$ReadOnly){
+ try{return @(LoadTasks $db)}catch{$why=$_.Exception.Message}
+ $bak="$db.bak";$fromBak=$null
+ if(Test-Path -LiteralPath $bak){try{$fromBak=@(LoadTasks $bak)}catch{$fromBak=$null}}
+ if($ReadOnly){Log ('tasks.json unreadable: {0}; backup usable={1}' -f $why,($null -ne $fromBak));if($fromBak){return $fromBak};return}
+ $saved=$db+'.corrupt-'+(Get-Date -Format 'yyyyMMdd-HHmmss')
+ Copy-Item -LiteralPath $db -Destination $saved -Force
+ if($null -ne $fromBak){
+  Copy-Item -LiteralPath $bak -Destination $db -Force
+  $script:loadNote='任务数据文件已损坏，已从上一次保存前的备份恢复。'+[Environment]::NewLine+'损坏的文件另存为：'+$saved
+  return $fromBak
+ }
+ [IO.File]::WriteAllText($db,'[]',[Text.UTF8Encoding]::new($false))
+ $script:loadNote='任务数据文件已损坏且没有可用备份，已以空列表启动。'+[Environment]::NewLine+'损坏的文件另存为：'+$saved
+}
+function WriteAtomicText([string]$path,[string]$json,$backup){
+ $tmp=Join-Path ([IO.Path]::GetDirectoryName($path)) ([IO.Path]::GetRandomFileName())
+ try{
+  [IO.File]::WriteAllText($tmp,$json,[Text.UTF8Encoding]::new($false))
+  if([IO.File]::Exists($path)){
+   if($null -eq $backup){[IO.File]::Replace($tmp,$path,[System.Management.Automation.Language.NullString]::Value)}
+   else{[IO.File]::Replace($tmp,$path,$backup)}
+  }else{[IO.File]::Move($tmp,$path)}
+ }finally{if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
+}
+function WriteJsonAtomic([string]$path,$rows){
+ WriteAtomicText $path (ConvertTo-Json -InputObject @($rows) -Depth 8) "$path.bak"
+}
+function WriteRecords($rows){WriteJsonAtomic $db $rows}
+function LoadArraySafe([string]$path){
+ if(!(Test-Path -LiteralPath $path)){return @()}
+ try{
+  $raw=[IO.File]::ReadAllText($path,[Text.Encoding]::UTF8)
+  if(!$raw.Trim()){return @()}
+  $items=$raw|ConvertFrom-Json
+  foreach($item in $items){$item}
+  return
+ }catch{
+  $bak="$path.bak"
+  if(Test-Path -LiteralPath $bak){
+   try{
+    $items=[IO.File]::ReadAllText($bak,[Text.Encoding]::UTF8)|ConvertFrom-Json
+    foreach($item in $items){$item}
+    return
+   }catch{}
+  }
+  return @()
+ }
+}
+function LoadExperiences{return @(LoadArraySafe $expDb)}
+function WriteExperiences($rows){WriteJsonAtomic $expDb $rows}
+function DefaultPool{
+ return @(
+  [pscustomobject]@{id='p_read';title='整理今日阅读批注与三张核心卡片';topic='阅读';mins=30;leads=@(30,10);hint='不用追求完整，挑一句最有触动的写下来'},
+  [pscustomobject]@{id='p_stretch';title='离开屏幕做十分钟安静伸展';topic='身体';mins=15;leads=@(10);hint='松开肩膀与颈椎，让呼吸慢下来'},
+  [pscustomobject]@{id='p_reflect';title='写下今天最踏实的三件小事';topic='觉察';mins=15;leads=@(15);hint='微小的推进也值得被看见'},
+  [pscustomobject]@{id='p_clear';title='清理桌面与未读通知收件箱';topic='节律';mins=20;leads=@(10);hint='还给明天一个干净的起点'},
+  [pscustomobject]@{id='p_book';title='睡前安静阅读二十页纸质书';topic='阅读';mins=30;leads=@(15);hint='放下手机，留一段不被打扰的晚间留白'}
+ )
+}
+function LoadPool{
+ $custom=@(LoadArraySafe $poolDb)
+ if($custom.Count -eq 0){return @(DefaultPool)}
+ return $custom
+}
+function WritePool($rows){WriteJsonAtomic $poolDb $rows}
+function Message($s){[void][Windows.Forms.MessageBox]::Show([string]$s,'向内生长')}
+function StyleBtn($b,$bg,$fg,$border){
+ $b.FlatStyle='Flat';$b.BackColor=$bg;$b.ForeColor=$fg;$b.Cursor=[Windows.Forms.Cursors]::Hand
+ $b.FlatAppearance.BorderSize=if($border){1}else{0}
+ if($border){$b.FlatAppearance.BorderColor=$border}
+}
+function FindFocusTracks([string]$launcher){
+ if(!$launcher){return}
+ $root=[IO.Path]::GetDirectoryName($launcher)
+ $music=Join-Path $root 'Music'
+ if(!(Test-Path -LiteralPath $music -PathType Container)){
+  $music=Join-Path $root '..\android\src\main\res\raw'
+ }
+ foreach($track in @(
+  @{name='圆舞曲';file='chopin_waltz.mp3';style='钢琴'},
+  @{name='前奏曲';file='chopin_prelude.mp3';style='钢琴'},
+  @{name='雨中萨克斯';file='rainy_sax.mp3';style='爵士'},
+  @{name='竹间月';file='bamboo_moon.mp3';style='东方'},
+  @{name='深空';file='deep_space.mp3';style='氛围'},
+  @{name='日落节拍';file='sunset_beats.mp3';style='轻节拍'}
+ )){
+  $file=Join-Path $music $track.file
+  if([IO.File]::Exists($file)){
+   [pscustomobject]@{name=$track.name;style=$track.style;path=[IO.Path]::GetFullPath($file)}
+  }
+ }
+}
+function SyncFocusPlayback($player,[bool]$running,[bool]$reset){
+ if(!$player){return}
+ if($reset){$player.Stop()}
+ elseif($running){$player.Play()}
+ else{$player.Pause()}
+}
+# Topmost reminder window. Its own process logs what the user's desktop actually showed.
+function ShowReminder([string]$heading,[string]$detail,[string]$tag,[bool]$late=$false){
+ Add-Type -Namespace GrowNative -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h,int i); [DllImport("user32.dll")] public static extern bool FlashWindow(IntPtr h,bool invert);'
+ $f=New-Object Windows.Forms.Form
+ $f.Text='向内生长 · 提醒';$f.TopMost=$true;$f.ShowInTaskbar=$true;$f.StartPosition='CenterScreen';$f.FormBorderStyle='FixedDialog';$f.MaximizeBox=$false;$f.MinimizeBox=$false
+ $f.ClientSize=New-Object Drawing.Size(460,214);$f.BackColor=$C_CANVAS;$f.Font=New-Object Drawing.Font('Microsoft YaHei UI',10)
+ $accent=if($late){$C_URGENT}else{$C_ACCENT}
+ $bar=New-Object Windows.Forms.Panel;$bar.SetBounds(0,0,460,4);$bar.BackColor=$accent;$f.Controls.Add($bar)
+ $card=New-Object Windows.Forms.Panel;$card.SetBounds(18,20,424,132);$card.BackColor=$C_CARD
+ $card.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
+ $f.Controls.Add($card)
+ $badge=New-Object Windows.Forms.Label;$badge.SetBounds(18,14,114,22);$badge.TextAlign='MiddleCenter'
+ $badge.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $badge.BackColor=if($late){$C_URGENT_BG}else{$C_ACCENT_SOFT};$badge.ForeColor=if($late){$C_URGENT}else{$C_ACCENT}
+ $badge.Text=if($late){'● 睡眠唤醒补发'}else{'● 任务提醒'};$card.Controls.Add($badge)
+ $h=New-Object Windows.Forms.Label;$h.SetBounds(18,44,388,36);$h.Font=New-Object Drawing.Font('Microsoft YaHei UI',12.5,[Drawing.FontStyle]::Bold);$h.ForeColor=$C_INK;$h.Text=$heading;$card.Controls.Add($h)
+ $d=New-Object Windows.Forms.Label;$d.SetBounds(18,82,388,42);$d.ForeColor=$C_SUB;$d.Text=$detail;$card.Controls.Add($d)
+ # Starts disabled and has no Enter shortcut, so keys typed into another window cannot dismiss it unseen.
+ $ok=New-Object Windows.Forms.Button;$ok.Text='知道了 (2)';$ok.SetBounds(322,164,120,36);$ok.DialogResult=[Windows.Forms.DialogResult]::OK;$ok.Enabled=$false
+ $ok.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Bold)
+ StyleBtn $ok $C_REC $C_MUTED $C_LINE;$f.Controls.Add($ok)
+ $script:remLeft=2
+ $timer=New-Object Windows.Forms.Timer;$timer.Interval=1000;$timer.Add_Tick({
+  $script:remLeft--
+  if($script:remLeft -le 0){
+   $script:reminderTimer.Stop();$script:reminderOk.Text='知道了';$script:reminderOk.Enabled=$true
+   StyleBtn $script:reminderOk $C_ACCENT $C_ON_ACCENT $null
+  }else{$script:reminderOk.Text="知道了 ($($script:remLeft))"}
+ })
+ $script:reminder=$f;$script:reminderTag=$tag;$script:reminderDetail=$detail;$script:reminderOk=$ok;$script:reminderTimer=$timer
+ $f.Add_Shown({
+  $w=$script:reminder;$script:reminderTimer.Start();$w.Activate();[void][GrowNative.Win]::FlashWindow($w.Handle,$true);[Media.SystemSounds]::Exclamation.Play()
+  $top=([GrowNative.Win]::GetWindowLong($w.Handle,-20) -band 8) -ne 0
+  Log ('shown {0} hwnd={1} topmost={2} foreground={3} text={4}' -f $script:reminderTag,$w.Handle.ToInt64(),$top,([GrowNative.Win]::GetForegroundWindow() -eq $w.Handle),$script:reminderDetail)
+ })
+ $f.Add_FormClosed({param($s,$e)Log ('closed {0} reason={1} result={2}' -f $script:reminderTag,$e.CloseReason,$script:reminder.DialogResult)})
+ [void]$f.ShowDialog()
+}
+if($Notify){
+ $self='GrowPersonal-'+$Notify+'-'+$Deadline+'-'+$Lead
+ try{Unregister-ScheduledTask -TaskName $self -Confirm:$false -ErrorAction Stop;Log "unregistered $self"}catch{Log "unregister failed $self : $($_.Exception.Message)"}
+ try{
+  $record=@(Records -ReadOnly)|Where-Object {$_.id -eq $Notify -and [long]$_.end -eq $Deadline -and $_.leads -contains $Lead}|Select-Object -First 1
+  $now=[DateTime]::UtcNow.Ticks
+  if(!$record){Log "skip $self : no matching record"}
+  elseif($record.done){Log "skip $self : task done"}
+  elseif($now -ge $Deadline -and ($now-$Deadline) -gt [TimeSpan]::TicksPerDay){Log "skip $self : more than one day past the deadline"}
+  else{
+   $until=[datetime]::new($Deadline,[DateTimeKind]::Utc).ToLocalTime()
+   $late=$now -ge $Deadline
+   $show=$true
+   if($late){
+    $mark=Join-Path $dir ('late-'+$Notify+'-'+$Deadline)
+    try{([IO.File]::Open($mark,'CreateNew')).Dispose()}catch{$show=$false;Log "skip $self : late notice already shown"}
+   }
+   if($show){
+    $text=if($late){'已过结束时间 {0:MM-dd HH:mm}。提醒因电脑睡眠、关机或未登录而延后送达。' -f $until}else{'结束时间 {0:MM-dd HH:mm} · 提前 {1} 分钟' -f $until,$Lead}
+    ShowReminder $record.title $text $self $late
+   }
+  }
+ }catch{Log "error $self : $($_.Exception.Message)"}
+ return
+}
+$mutex=[Threading.Mutex]::new($false,'Local\GrowPersonalEditor')
+if(!$mutex.WaitOne(0)){Message '向内生长已打开。';return}
+try{
+ if($PSCommandPath -ne $scriptPath){Copy-Item -LiteralPath $PSCommandPath -Destination $scriptPath -Force}
+ function PlanName($r,$n){'GrowPersonal-'+$r.id+'-'+$r.end+'-'+$n}
+ function ClearPlan($r){foreach($n in @($r.leads)){Unregister-ScheduledTask -TaskName (PlanName $r $n) -Confirm:$false -ErrorAction SilentlyContinue}}
+ function Plan($r){
+  $added=@()
+  try{foreach($n in $r.leads){
+   $when=[datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime().AddMinutes(-$n)
+   if($when -le (Get-Date)){throw '有提醒时间已经过去，请调整结束时间或提前分钟数。'}
+   $arg='-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$scriptPath+'" -Notify '+$r.id+' -Deadline '+$r.end+' -Lead '+$n
+   $act=New-ScheduledTaskAction -Execute (Join-Path $PSHOME 'powershell.exe') -Argument $arg
+   $opt=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+   $principal=New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive
+   $name=PlanName $r $n
+   Register-ScheduledTask -TaskName $name -Action $act -Trigger (New-ScheduledTaskTrigger -Once -At $when) -Settings $opt -Principal $principal -Force | Out-Null
+   $added+=$name
+  }}catch{
+   foreach($name in $added){Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue}
+   $msg=$_.Exception.Message
+   if($msg -notlike '有提醒时间*'){throw ('无法登记 Windows 系统提醒（可能因任务计划服务受限或策略禁止）：'+$msg)}
+   throw
+  }
+ }
+ function Sweep($rows){
+  $removed=0;$now=[DateTime]::UtcNow.Ticks;$needle='"'+$scriptPath+'"'
+  foreach($t in @(Get-ScheduledTask -TaskName 'GrowPersonal-*' -ErrorAction SilentlyContinue)){
+   if(!((@($t.Actions)|ForEach-Object {[string]$_.Arguments}) -join ' ').Contains($needle)){continue}
+   if($t.TaskName -notmatch '^GrowPersonal-(.+)-(\d+)-(\d+)$'){continue}
+   $id=$Matches[1];$end=[long]$Matches[2];$n=[int]$Matches[3]
+   $r=$rows|Where-Object {$_.id -eq $id -and [long]$_.end -eq $end -and $_.leads -contains $n}|Select-Object -First 1
+   if(!$r -or $r.done -or $now -gt $end+[TimeSpan]::TicksPerDay){Unregister-ScheduledTask -TaskName $t.TaskName -Confirm:$false -ErrorAction SilentlyContinue;$removed++}
+  }
+  Get-ChildItem -LiteralPath $dir -Filter 'late-*' -File -ErrorAction SilentlyContinue|Where-Object {$_.LastWriteTime -lt (Get-Date).AddDays(-2)}|Remove-Item -Force -ErrorAction SilentlyContinue
+  $removed
+ }
+ # ---- Main Calm Desktop Shell (Fluent 2 Inspired Left Rail + Borderless Paper Canvas) ----
+ $form=New-Object Windows.Forms.Form
+ $form.Text='向内生长 · 个人专注与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
+ $form.FormBorderStyle='FixedSingle';$form.MaximizeBox=$false;$form.BackColor=$C_REC;$form.ForeColor=$C_INK;$form.KeyPreview=$true
+ $form.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+ function SetDoubleBuffered($c){
+  try{$prop=[Windows.Forms.Control].GetProperty('DoubleBuffered',[Reflection.BindingFlags]'Instance,NonPublic');if($prop){$prop.SetValue($c,$true,$null)}}catch{}
+ }
+ function RoundPath([float]$x,[float]$y,[float]$w,[float]$h,[float]$r){
+  $gp=New-Object Drawing.Drawing2D.GraphicsPath;$d=$r*2
+  $gp.AddArc($x,$y,$d,$d,180,90);$gp.AddArc($x+$w-$d,$y,$d,$d,270,90)
+  $gp.AddArc($x+$w-$d,$y+$h-$d,$d,$d,0,90);$gp.AddArc($x,$y+$h-$d,$d,$d,90,90)
+  $gp.CloseFigure();return $gp
+ }
+ SetDoubleBuffered $form
+ function AddCtrl($parent,$type,$caption,$x,$y,$w,$h){
+  $c=New-Object ("Windows.Forms."+$type);$c.Text=$caption;$c.SetBounds($x,$y,$w,$h);$parent.Controls.Add($c);return $c
+ }
+ # State
+ $script:rows=@();$script:shown=@();$script:exps=@();$script:expShown=@();$script:pool=@();$script:poolShown=@()
+ $script:tab='today';$script:taskFilter=0;$script:poolFilter='全部';$script:jTopic='全部';$script:jQuery=''
+ $script:capOpen=$false;$script:capMins=30;$script:capMood='';$script:capFromTask='';$script:capPhotos=@()
+ $script:justDone=$null;$script:todayDoneCnt=0;$script:todayTotalCnt=0
+ $script:focusTotalSec=25*60;$script:focusRemainSec=25*60;$script:focusRunning=$false
+ $script:selectedTaskId=$null
+
+ # Left Mica-Tone Sidebar (0..192)
+ $side=New-Object Windows.Forms.Panel;$side.SetBounds(0,0,192,668);$side.BackColor=$C_REC;$form.Controls.Add($side)
+ $brandMark=New-Object Windows.Forms.Panel;$brandMark.SetBounds(18,22,4,30);$brandMark.BackColor=$C_ACCENT;$side.Controls.Add($brandMark)
+ $brandLbl=AddCtrl $side Label '向内生长' 30 20 140 22;$brandLbl.ForeColor=$C_INK;$brandLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',12,[Drawing.FontStyle]::Bold)
+ $brandSub=AddCtrl $side Label '静谧专注与提醒' 30 42 140 16;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+
+ $navRail=New-Object Windows.Forms.Panel;$navRail.SetBounds(10,82,3,20);$navRail.BackColor=$C_ACCENT;$side.Controls.Add($navRail)
+ $navToday=AddCtrl $side Button '  今日待办' 16 74 160 36;$navToday.TextAlign='MiddleLeft';$navToday.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+ $navPool=AddCtrl $side Button '  待领池' 16 116 160 36;$navPool.TextAlign='MiddleLeft';$navPool.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+ $navJournal=AddCtrl $side Button '  经历手记' 16 158 160 36;$navJournal.TextAlign='MiddleLeft';$navJournal.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+
+ $btnNewMain=AddCtrl $side Button '＋ 新建待办' 16 480 160 36;StyleBtn $btnNewMain $C_ACCENT $C_ON_ACCENT $null;$btnNewMain.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Bold)
+ $thLbl=AddCtrl $side Label '纸本主题' 18 524 156 16;$thLbl.ForeColor=$C_MUTED;$thLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ $thBtns=@();$thx=16
+ foreach($pair in @(@('xuan','宣纸'),@('linen','亚麻'),@('night','炭松'))){
+  $tb=AddCtrl $side Button $pair[1] $thx 542 50 24;$tb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8);$tb.Tag=$pair[0]
+  $tb.Add_Click({param($s,$e)ApplyTheme ([string]$s.Tag)})
+  $thBtns+=$tb;$thx+=55
+ }
+ $btnExportBk=AddCtrl $side Button '导出备份' 16 574 77 26;StyleBtn $btnExportBk $C_CARD $C_SUB $C_LINE;$btnExportBk.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $btnImportBk=AddCtrl $side Button '导入备份' 99 574 77 26;StyleBtn $btnImportBk $C_CARD $C_SUB $C_LINE;$btnImportBk.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $btnOpenDir=AddCtrl $side Button '打开数据目录' 16 606 160 26;StyleBtn $btnOpenDir $C_CARD $C_SUB $C_LINE;$btnOpenDir.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $btnOpenDir.Add_Click({Start-Process explorer.exe -ArgumentList "`"$dir`""})
+ $sideStatus=AddCtrl $side Label '● 任务计划程序就绪' 18 638 158 18;$sideStatus.ForeColor=$C_ACCENT;$sideStatus.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+
+ # Right Seamless Paper Canvas (192..920)
+ $canvas=New-Object Windows.Forms.Panel;$canvas.SetBounds(192,0,728,668);$canvas.BackColor=$C_CANVAS
+ $canvas.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawLine($p,0,0,0,$s.Height);$p.Dispose()})
+ $form.Controls.Add($canvas)
+
+ # Subtle bottom status line inside canvas
+ $statusLine=AddCtrl $canvas Label '退出窗口后由 Windows 任务计划程序准点提醒。' 32 638 664 20;$statusLine.ForeColor=$C_MUTED;$statusLine.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ function SetStatus([string]$s){$statusLine.Text=$s}
+
+ # ======== VIEW 1: TODAY FOCUS ========
+ $pnlToday=New-Object Windows.Forms.Panel;$pnlToday.SetBounds(0,0,728,632);$pnlToday.BackColor=$C_CANVAS;$canvas.Controls.Add($pnlToday)
+ $tH1=AddCtrl $pnlToday Label '今日待办' 32 20 150 32;$tH1.ForeColor=$C_INK;$tH1.Font=New-Object Drawing.Font('Microsoft YaHei UI',16,[Drawing.FontStyle]::Bold)
+ $tDate=AddCtrl $pnlToday Label ((Get-Date).ToString('MM 月 dd 日 · dddd',[Globalization.CultureInfo]::GetCultureInfo('zh-CN'))) 162 29 180 20;$tDate.ForeColor=$C_MUTED;$tDate.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+ $tPie=New-Object Windows.Forms.Panel;$tPie.SetBounds(556,28,18,18);$tPie.BackColor=$C_CANVAS;$pnlToday.Controls.Add($tPie)
+ SetDoubleBuffered $tPie
+ $tPie.Add_Paint({
+  param($s,$e)
+  $g=$e.Graphics;$g.SmoothingMode='AntiAlias'
+  $pRing=New-Object Drawing.Pen($C_ACCENT,1.5);$g.DrawEllipse($pRing,1,1,15,15);$pRing.Dispose()
+  if($script:todayTotalCnt -gt 0 -and $script:todayDoneCnt -gt 0){
+   $sw=[float][Math]::Max(24,360.0*($script:todayDoneCnt/$script:todayTotalCnt))
+   $brFill=New-Object Drawing.SolidBrush($C_ACCENT);$g.FillPie($brFill,3.5,3.5,10,10,-90,$sw);$brFill.Dispose()
+  }
+ })
+ $tStats=AddCtrl $pnlToday Label '已完成 0 / 0' 578 26 118 22;$tStats.ForeColor=$C_ACCENT;$tStats.TextAlign='MiddleRight';$tStats.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+
+ # 1A. Home Direct Time-Segment Capture (Resting 40px strip <-> Expanded 126px lifted card)
+ $capRest=New-Object Windows.Forms.Panel;$capRest.SetBounds(32,60,664,40);$capRest.BackColor=$C_REC;$capRest.Cursor=[Windows.Forms.Cursors]::Hand;$pnlToday.Controls.Add($capRest)
+ $capRestLbl=AddCtrl $capRest Label '＋  写手记    刚才的哪一刻，想留给以后？' 14 10 460 20;$capRestLbl.ForeColor=$C_MUTED;$capRestLbl.Cursor=[Windows.Forms.Cursors]::Hand
+ $capRangeBadge=AddCtrl $capRest Label (FmtRange 30) 552 8 100 24;$capRangeBadge.BackColor=$C_CANVAS;$capRangeBadge.ForeColor=$C_SUB;$capRangeBadge.TextAlign='MiddleCenter';$capRangeBadge.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+
+ $capCard=New-Object Windows.Forms.Panel;$capCard.SetBounds(32,60,664,132);$capCard.BackColor=$C_CARD;$capCard.Visible=$false
+ $capCard.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
+ $pnlToday.Controls.Add($capCard)
+ $capTimeLbl=AddCtrl $capCard Label '' 14 10 180 22;$capTimeLbl.BackColor=$C_ACCENT_SOFT;$capTimeLbl.ForeColor=$C_ACCENT;$capTimeLbl.TextAlign='MiddleCenter';$capTimeLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $capMinus=AddCtrl $capCard Button '-15m' 200 10 46 22;StyleBtn $capMinus $C_REC $C_SUB $null;$capMinus.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ $capPlus=AddCtrl $capCard Button '+15m' 250 10 46 22;StyleBtn $capPlus $C_REC $C_SUB $null;$capPlus.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ $capMoodBtns=@()
+ $mx=316
+ foreach($md in @('平和','笃定','轻盈')){
+  $mb=AddCtrl $capCard Button $md $mx 10 48 22;$mb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8);$mb.Tag=$md
+  $mb.Add_Click({param($s,$e)$script:capMood=if($script:capMood -eq $s.Tag){''}else{[string]$s.Tag};SyncCaptureUI})
+  $capMoodBtns+=$mb;$mx+=52
+ }
+ $capClose=AddCtrl $capCard Button '收起' 606 10 44 22;StyleBtn $capClose $C_CARD $C_MUTED $null;$capClose.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $capInput=AddCtrl $capCard TextBox '' 14 40 636 48;$capInput.Multiline=$true;$capInput.Height=48;$capInput.MaxLength=0;$capInput.ScrollBars='Vertical';$capInput.BorderStyle='None';$capInput.BackColor=$C_CARD;$capInput.ForeColor=$C_INK;$capInput.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+ $capSep=New-Object Windows.Forms.Panel;$capSep.SetBounds(14,92,636,1);$capSep.BackColor=$C_LINE;$capCard.Controls.Add($capSep)
+ $capTagBtns=@();$tx=14
+ foreach($tg in @('觉察','阅读','行动','身体','节律')){
+  $tb=AddCtrl $capCard Button "#$tg" $tx 98 54 24;StyleBtn $tb $C_ACCENT_SOFT $C_ACCENT $null;$tb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8);$tb.Tag=$tg
+  $tb.Add_Click({param($s,$e)$capInput.AppendText("#$($s.Tag) ");$capInput.Focus()})
+  $capTagBtns+=$tb;$tx+=58
+ }
+ $capPhotoBtn=AddCtrl $capCard Button '＋ 照片' 310 98 62 24;StyleBtn $capPhotoBtn $C_REC $C_SUB $null;$capPhotoBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ $capPhotoInfo=AddCtrl $capCard Label '' 378 102 172 18;$capPhotoInfo.ForeColor=$C_ACCENT;$capPhotoInfo.Font=New-Object Drawing.Font('Microsoft YaHei UI',8);$capPhotoInfo.Cursor=[Windows.Forms.Cursors]::Hand
+ $capSave=AddCtrl $capCard Button '记入此刻' 558 98 92 26;StyleBtn $capSave $C_ACCENT $C_ON_ACCENT $null;$capSave.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+
+ # 1B. Current Focus Anchor Strip (recessed warm strip with Tide circular focus ring)
+ $focusStrip=New-Object Windows.Forms.Panel;$focusStrip.SetBounds(32,110,664,58);$focusStrip.BackColor=$C_REC;$pnlToday.Controls.Add($focusStrip)
+ $fRingFont=New-Object Drawing.Font('Segoe UI',9,[Drawing.FontStyle]::Bold)
+ $focusRing=New-Object Windows.Forms.Panel;$focusRing.SetBounds(14,3,52,52);$focusRing.BackColor=$C_REC;$focusRing.Cursor=[Windows.Forms.Cursors]::Hand;$focusStrip.Controls.Add($focusRing)
+ SetDoubleBuffered $focusRing
+ $focusRing.Add_Paint({
+  param($s,$e)
+  $g=$e.Graphics;$g.SmoothingMode='AntiAlias';$g.TextRenderingHint='ClearTypeGridFit'
+  $brIn=New-Object Drawing.SolidBrush($C_CARD);$g.FillEllipse($brIn,3,3,45,45);$brIn.Dispose()
+  $pTrk=New-Object Drawing.Pen($C_LINE,2.6);$g.DrawEllipse($pTrk,3,3,45,45);$pTrk.Dispose()
+  $pct=1.0-($script:focusRemainSec/[Math]::Max(1,$script:focusTotalSec))
+  $sw=[float][Math]::Max(12,360.0*$pct)
+  $pArc=New-Object Drawing.Pen($C_ACCENT,3.0);$pArc.StartCap='Round';$pArc.EndCap='Round'
+  $g.DrawArc($pArc,3,3,45,45,-90,$sw);$pArc.Dispose()
+  $mm=[int][Math]::Floor($script:focusRemainSec/60);$ss=$script:focusRemainSec%60
+  $txt=('{0:00}:{1:00}' -f $mm,$ss)
+  $sfC=New-Object Drawing.StringFormat;$sfC.Alignment='Center';$sfC.LineAlignment='Center'
+  $brTx=New-Object Drawing.SolidBrush($(if($script:focusRunning){$C_ACCENT}else{$C_INK}))
+  $g.DrawString($txt,$fRingFont,$brTx,[Drawing.RectangleF]::new(0,0,52,52),$sfC);$brTx.Dispose();$sfC.Dispose()
+ })
+ $focusKicker=AddCtrl $focusStrip Label '当前专注' 78 10 140 16;$focusKicker.ForeColor=$C_ACCENT;$focusKicker.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold)
+ $focusTitle=AddCtrl $focusStrip Label '在下方选择一件任务设为此刻专注，或直接开启 25 分钟安静专注' 78 28 248 20;$focusTitle.AutoEllipsis=$true;$focusTitle.ForeColor=$C_INK;$focusTitle.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Bold)
+ $focus15=AddCtrl $focusStrip Button '15m' 442 16 40 26;$focus25=AddCtrl $focusStrip Button '25m' 486 16 40 26;$focus45=AddCtrl $focusStrip Button '45m' 530 16 40 26
+ foreach($fb in @($focus15,$focus25,$focus45)){$fb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)}
+ $focusToggle=AddCtrl $focusStrip Button '开始专注' 578 15 74 28;StyleBtn $focusToggle $C_ACCENT $C_ON_ACCENT $null;$focusToggle.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+
+ $script:focusPlayer=$null
+ $script:focusTrack=$null
+ $focusMusic=AddCtrl $focusStrip Button '♪ 音乐' 335 15 94 28
+ $focusMusic.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $focusMusicMenu=New-Object Windows.Forms.ContextMenuStrip
+ function CloseFocusMusic {
+  if($script:focusPlayer){$script:focusPlayer.Close()}
+  $script:focusPlayer=$null
+  $script:focusTrack=$null
+  $focusMusic.Text='♪ 音乐'
+ }
+ function SelectFocusMusic($track) {
+  CloseFocusMusic
+  if(!$track){return}
+  try{
+   Add-Type -AssemblyName PresentationCore
+   $script:focusPlayer=New-Object System.Windows.Media.MediaPlayer
+   $script:focusTrack=$track
+   $script:focusPlayer.Volume=0.45
+   $script:focusPlayer.add_MediaEnded({
+    param($source,$eventArgs)
+    if($source -eq $script:focusPlayer){
+     $source.Position=[TimeSpan]::Zero
+     if($script:focusRunning){$source.Play()}
+    }
+   })
+   $script:focusPlayer.add_MediaFailed({
+    param($source,$eventArgs)
+    if($source -eq $script:focusPlayer){
+     CloseFocusMusic
+     SetStatus '音乐文件无法播放，请重新选择。'
+    }
+   })
+   $script:focusPlayer.Open([Uri]::new($track.path))
+   $focusMusic.Text='♪ '+$track.name
+   if($script:focusRunning){$script:focusPlayer.Play()}
+   else{SetStatus ('开始或继续专注时播放《'+$track.name+'》。')}
+  }catch{
+   CloseFocusMusic
+   SetStatus '无法播放音乐，请检查系统媒体组件和音频文件。'
+  }
+ }
+ foreach($track in @(FindFocusTracks $env:GROW_LAUNCHER)){
+  $entry=$focusMusicMenu.Items.Add($track.style+' · '+$track.name)
+  $entry.Tag=$track
+  $entry.Add_Click({param($sender,$eventArgs) SelectFocusMusic $sender.Tag})
+ }
+ $chooseMusic=$focusMusicMenu.Items.Add('选择本地音乐…')
+ $chooseMusic.Add_Click({
+  $picker=New-Object Windows.Forms.OpenFileDialog
+  try{
+   $picker.Filter='音乐文件|*.mp3;*.wav;*.m4a;*.wma'
+   if($picker.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){
+    SelectFocusMusic ([pscustomobject]@{name='本地音乐';path=$picker.FileName})
+   }
+  }finally{$picker.Dispose()}
+ })
+ $muteMusic=$focusMusicMenu.Items.Add('关闭音乐')
+ $muteMusic.Add_Click({CloseFocusMusic})
+ $focusMusic.Add_Click({
+  foreach($entry in $focusMusicMenu.Items){
+   $entry.Checked=($null -ne $entry.Tag -and $entry.Tag -eq $script:focusTrack)
+  }
+  $muteMusic.Checked=($null -eq $script:focusTrack)
+  $chooseMusic.Checked=($null -ne $script:focusTrack -and $script:focusTrack.name -eq '本地音乐')
+  $focusMusicMenu.Show($focusMusic,0,$focusMusic.Height)
+ })
+ $form.Add_FormClosed({CloseFocusMusic;$focusMusicMenu.Dispose()})
+
+ $focusClock=[Diagnostics.Stopwatch]::new()
+ $focusTimer=New-Object Windows.Forms.Timer
+ $focusTimer.Interval=250
+ function UpdateFocusTime {
+  $remaining=[Math]::Max(0,$script:focusTotalSec-[int][Math]::Floor($focusClock.Elapsed.TotalSeconds))
+  if($remaining -eq $script:focusRemainSec){return}
+  $script:focusRemainSec=$remaining
+  $focusRing.Invalidate()
+  if($remaining -gt 0){return}
+  $focusTimer.Stop()
+  $focusClock.Reset()
+  $script:focusRunning=$false
+  $script:focusRemainSec=$script:focusTotalSec
+  SyncFocusPlayback $script:focusPlayer $false $true
+  SyncFocusUI
+  [Media.SystemSounds]::Asterisk.Play()
+  SetStatus '这一段专注已完成，可在上方记下感受。'
+ }
+ $focusTimer.Add_Tick({UpdateFocusTime})
+
+ # 1C. Filter bar + Borderless Task List + Lift-Only-Active Action Strip
+ $tFltPanel=New-Object Windows.Forms.Panel;$tFltPanel.SetBounds(32,178,664,28);$tFltPanel.BackColor=$C_CANVAS;$pnlToday.Controls.Add($tFltPanel)
+ $tFltNames=@('全部','日间','今晚','已完成','已逾期')
+ $tFltBtns=@();$fx=0
+ for($i=0;$i -lt $tFltNames.Count;$i++){
+  $b=AddCtrl $tFltPanel Button $tFltNames[$i] $fx 1 94 26;$b.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5);$b.Tag=$i
+  $b.Add_Click({param($s,$e)$script:taskFilter=[int]$s.Tag;$script:justDone=$null;RefreshToday})
+  $tFltBtns+=$b;$fx+=100
+ }
+ $tNew=AddCtrl $tFltPanel Button '＋ 新建待办' 554 0 110 28
+ $tNew.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+ $tNew.Add_Click({ShowTaskDialog $null})
+ $tSep=New-Object Windows.Forms.Panel;$tSep.SetBounds(32,210,664,1);$tSep.BackColor=$C_LINE;$pnlToday.Controls.Add($tSep)
+
+ $taskList=AddCtrl $pnlToday ListBox '' 32 216 664 342
+ $taskList.BorderStyle='None';$taskList.BackColor=$C_CANVAS;$taskList.DrawMode='OwnerDrawFixed';$taskList.ItemHeight=60;$taskList.IntegralHeight=$false
+ $tEmpty=AddCtrl $pnlToday Label '手头很清净。可点左侧「待领池」挑一件微行动，或新建一条带提醒的任务。' 48 340 632 42
+ $tEmpty.ForeColor=$C_MUTED;$tEmpty.TextAlign='MiddleCenter';$tEmpty.BackColor=$C_CANVAS
+
+ # Active Task Action Strip (Only illuminates when a task is selected — Anti-Box-Soup!)
+ $actBar=New-Object Windows.Forms.Panel;$actBar.SetBounds(32,566,664,52);$actBar.BackColor=$C_CARD
+ $actBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
+ $pnlToday.Controls.Add($actBar)
+ $actHint=AddCtrl $actBar Label '勾选或按空格完成待办，再次勾选可撤销。双击可编辑。' 14 16 420 20;$actHint.ForeColor=$C_MUTED;$actHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actFocus=AddCtrl $actBar Button '设为专注' 12 11 76 30;StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null;$actFocus.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $actS15=AddCtrl $actBar Button '顺延15分' 94 11 74 30;StyleBtn $actS15 $C_REC $C_INK $null;$actS15.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actS30=AddCtrl $actBar Button '顺延30分' 174 11 74 30;StyleBtn $actS30 $C_REC $C_INK $null;$actS30.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actEve=AddCtrl $actBar Button '移至今晚' 254 11 74 30;StyleBtn $actEve $C_REC $C_EVE $null;$actEve.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actEdit=AddCtrl $actBar Button '编辑待办' 334 11 74 30;StyleBtn $actEdit $C_CARD $C_SUB $C_LINE;$actEdit.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actDel=AddCtrl $actBar Button '删除' 494 11 60 30;StyleBtn $actDel $C_CARD $C_URGENT $C_LINE;$actDel.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actDone=AddCtrl $actBar Button '标记完成' 562 11 88 30;StyleBtn $actDone $C_ACCENT $C_ON_ACCENT $null;$actDone.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $actToExp=AddCtrl $actBar Button '记为经历' 562 11 88 30;StyleBtn $actToExp $C_ACCENT_SOFT $C_ACCENT $null;$actToExp.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold);$actToExp.Visible=$false
+
+ # Complete-to-Journal Gentle Banner (overlays action bar right after completing a task)
+ $doneBanner=New-Object Windows.Forms.Panel;$doneBanner.SetBounds(32,566,664,52);$doneBanner.BackColor=$C_ACCENT_SOFT;$doneBanner.Visible=$false
+ $doneBanner.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_ACCENT,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
+ $pnlToday.Controls.Add($doneBanner);$doneBanner.BringToFront()
+ $doneBannerLbl=AddCtrl $doneBanner Label '' 14 16 390 20;$doneBannerLbl.ForeColor=$C_ACCENT;$doneBannerLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+ $doneBannerWrite=AddCtrl $doneBanner Button '顺手记一句' 414 11 94 30;StyleBtn $doneBannerWrite $C_ACCENT $C_ON_ACCENT $null;$doneBannerWrite.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $doneBannerUndo=AddCtrl $doneBanner Button '撤销完成' 514 11 80 30;StyleBtn $doneBannerUndo $C_CARD $C_SUB $C_LINE;$doneBannerUndo.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $doneBannerDismiss=AddCtrl $doneBanner Button '收起' 602 11 48 30;StyleBtn $doneBannerDismiss $C_ACCENT_SOFT $C_SUB $null;$doneBannerDismiss.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+
+ # ======== VIEW 2: CLAIMING POOL ========
+ $pnlPool=New-Object Windows.Forms.Panel;$pnlPool.SetBounds(0,0,728,632);$pnlPool.BackColor=$C_CANVAS;$pnlPool.Visible=$false;$canvas.Controls.Add($pnlPool)
+ $pH1=AddCtrl $pnlPool Label '待领池' 32 20 140 32;$pH1.ForeColor=$C_INK;$pH1.Font=New-Object Drawing.Font('Microsoft YaHei UI',16,[Drawing.FontStyle]::Bold)
+ $pSub=AddCtrl $pnlPool Label '随时可领，挑一两件今天有余力做的微行动就好。' 32 54 420 20;$pSub.ForeColor=$C_MUTED;$pSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+ $pAddTpl=AddCtrl $pnlPool Button '＋ 新增待领项' 582 24 114 30;StyleBtn $pAddTpl $C_ACCENT_SOFT $C_ACCENT $null;$pAddTpl.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $pFltBtns=@();$px=32
+ foreach($pc in @('全部','觉察','阅读','身体','节律')){
+  $pb=AddCtrl $pnlPool Button $pc $px 84 62 26;$pb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5);$pb.Tag=$pc
+  $pb.Add_Click({param($s,$e)$script:poolFilter=[string]$s.Tag;RefreshPool})
+  $pFltBtns+=$pb;$px+=68
+ }
+ $pSep=New-Object Windows.Forms.Panel;$pSep.SetBounds(32,118,664,1);$pSep.BackColor=$C_LINE;$pnlPool.Controls.Add($pSep)
+ $poolList=AddCtrl $pnlPool ListBox '' 32 126 664 426;$poolList.BorderStyle='None';$poolList.BackColor=$C_CANVAS;$poolList.DrawMode='OwnerDrawFixed';$poolList.ItemHeight=66;$poolList.IntegralHeight=$false
+ $pActBar=New-Object Windows.Forms.Panel;$pActBar.SetBounds(32,566,664,52);$pActBar.BackColor=$C_CARD
+ $pActBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
+ $pnlPool.Controls.Add($pActBar)
+ $pClaimDay=AddCtrl $pActBar Button '领入今日专注' 532 11 118 30;StyleBtn $pClaimDay $C_ACCENT $C_ON_ACCENT $null;$pClaimDay.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $pClaimEve=AddCtrl $pActBar Button '放到今晚留白' 414 11 110 30;StyleBtn $pClaimEve $C_ACCENT_SOFT $C_ACCENT $null;$pClaimEve.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $pDelTpl=AddCtrl $pActBar Button '移除此模板' 14 11 94 30;StyleBtn $pDelTpl $C_CARD $C_SUB $C_LINE;$pDelTpl.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+
+ # ======== VIEW 3: EXPERIENCE JOURNAL (Flow 2: Date/Theme Timeline + Search + CRUD) ========
+ $pnlJournal=New-Object Windows.Forms.Panel;$pnlJournal.SetBounds(0,0,728,632);$pnlJournal.BackColor=$C_CANVAS;$pnlJournal.Visible=$false;$canvas.Controls.Add($pnlJournal)
+ $jH1=AddCtrl $pnlJournal Label '经历手记' 32 20 140 32;$jH1.ForeColor=$C_INK;$jH1.Font=New-Object Drawing.Font('Microsoft YaHei UI',16,[Drawing.FontStyle]::Bold)
+ $jSub=AddCtrl $pnlJournal Label '按日期与主题沉淀每一段专注与微小觉察。' 32 54 380 20;$jSub.ForeColor=$C_MUTED;$jSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+ $jNewBtn=AddCtrl $pnlJournal Button '＋ 写手记' 578 24 118 30;StyleBtn $jNewBtn $C_ACCENT $C_ON_ACCENT $null;$jNewBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $jFltBtns=@();$jx=32
+ foreach($jc in @('全部','觉察','阅读','行动','身体','节律')){
+  $jb=AddCtrl $pnlJournal Button $jc $jx 84 56 26;$jb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5);$jb.Tag=$jc
+  $jb.Add_Click({param($s,$e)$script:jTopic=[string]$s.Tag;RefreshJournal})
+  $jFltBtns+=$jb;$jx+=60
+ }
+ $jSearchLbl=AddCtrl $pnlJournal Label '搜索' 476 89 34 18;$jSearchLbl.ForeColor=$C_MUTED;$jSearchLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $jSearchBox=AddCtrl $pnlJournal TextBox '' 512 85 184 24;$jSearchBox.BorderStyle='FixedSingle';$jSearchBox.BackColor=$C_CARD;$jSearchBox.ForeColor=$C_INK
+ $jSearchBox.Add_TextChanged({$script:jQuery=$jSearchBox.Text.Trim();RefreshJournal -FilterOnly})
+ $jSep=New-Object Windows.Forms.Panel;$jSep.SetBounds(32,118,664,1);$jSep.BackColor=$C_LINE;$pnlJournal.Controls.Add($jSep)
+ $expList=AddCtrl $pnlJournal ListBox '' 32 126 664 426;$expList.BorderStyle='None';$expList.BackColor=$C_CANVAS;$expList.DrawMode='OwnerDrawFixed';$expList.ItemHeight=105;$expList.IntegralHeight=$false
+ $jEmpty=AddCtrl $pnlJournal Label '当前筛选下暂时留白。可切换主题、清空搜索，或点右上角写一条手记。' 48 290 632 42;$jEmpty.ForeColor=$C_MUTED;$jEmpty.TextAlign='MiddleCenter';$jEmpty.BackColor=$C_CANVAS
+ $jActBar=New-Object Windows.Forms.Panel;$jActBar.SetBounds(32,566,664,52);$jActBar.BackColor=$C_CARD
+ $jActBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
+ $pnlJournal.Controls.Add($jActBar)
+ $jActHint=AddCtrl $jActBar Label '双击或按 Enter 打开手记，Ctrl+K 搜索往事' 14 16 360 20;$jActHint.ForeColor=$C_MUTED;$jActHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $jDelBtn=AddCtrl $jActBar Button '删除手记' 472 11 82 30;StyleBtn $jDelBtn $C_CARD $C_URGENT $C_LINE;$jDelBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5);$jDelBtn.Visible=$false
+ $jEditBtn=AddCtrl $jActBar Button '阅读 / 编辑' 560 11 90 30;StyleBtn $jEditBtn $C_ACCENT_SOFT $C_ACCENT $null;$jEditBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold);$jEditBtn.Visible=$false
+
+ # ---- Fonts & OwnerDraw Rendering (AntiAlias + ClearType + Rounded-Square Craft) ----
+ foreach($dbCtrl in @($side,$canvas,$pnlToday,$pnlPool,$pnlJournal,$focusStrip,$taskList,$poolList,$expList,$actBar,$doneBanner,$capCard,$capRest)){SetDoubleBuffered $dbCtrl}
+ $fTitle=New-Object Drawing.Font('Microsoft YaHei UI',10)
+ $fTitleBold=New-Object Drawing.Font('Microsoft YaHei UI',10,[Drawing.FontStyle]::Bold)
+ $fTitleStrike=New-Object Drawing.Font('Microsoft YaHei UI',10,[Drawing.FontStyle]::Strikeout)
+ $fSub=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $fDay=New-Object Drawing.Font('Segoe UI',18,[Drawing.FontStyle]::Bold)
+ $fStory=New-Object Drawing.Font('Microsoft YaHei UI',11,[Drawing.FontStyle]::Bold)
+ $fBody=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+ $fBadge=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold)
+
+ $taskList.Add_DrawItem({
+  param($s,$e)
+  if($e.Index -lt 0 -or $e.Index -ge $script:shown.Count){return}
+  $r=$script:shown[$e.Index];$g=$e.Graphics;$b=$e.Bounds
+  $g.SmoothingMode='AntiAlias';$g.TextRenderingHint='ClearTypeGridFit'
+  $sel=($e.State -band [Windows.Forms.DrawItemState]::Selected) -ne 0
+  $at=[datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime()
+  $hasEnd=HasTaskDeadline $r
+  $overdue=IsTaskOverdue $r ([datetime]::UtcNow.Ticks)
+  $brBg=New-Object Drawing.SolidBrush($C_CANVAS);$g.FillRectangle($brBg,$b);$brBg.Dispose()
+  if($sel){
+   $gpCard=RoundPath ($b.X+1) ($b.Y+2) ($b.Width-3) ($b.Height-5) 6
+   $brCard=New-Object Drawing.SolidBrush($C_CARD);$g.FillPath($brCard,$gpCard);$brCard.Dispose()
+   $pSel=New-Object Drawing.Pen($C_LINE,1);$g.DrawPath($pSel,$gpCard);$pSel.Dispose();$gpCard.Dispose()
+   $brRail=New-Object Drawing.SolidBrush($C_ACCENT);$g.FillRectangle($brRail,$b.X+2,$b.Y+10,3,$b.Height-20);$brRail.Dispose()
+  }
+  if($overdue){
+   $tag=RoundPath ($b.Right-132) ($b.Y+7) 124 24 6
+   $shade=New-Object Drawing.SolidBrush($C_URGENT_BG);$g.FillPath($shade,$tag);$shade.Dispose();$tag.Dispose()
+  }
+  $cx=$b.X+12;$cy=$b.Y+19
+  $gpChk=RoundPath $cx $cy 18 18 4
+  if($r.done){
+   $brChk=New-Object Drawing.SolidBrush($C_ACCENT);$g.FillPath($brChk,$gpChk);$brChk.Dispose()
+   $pTick=New-Object Drawing.Pen($C_ON_ACCENT,1.8);$pTick.StartCap='Round';$pTick.EndCap='Round'
+   $g.DrawLines($pTick,[Drawing.PointF[]]@([Drawing.PointF]::new($cx+4,$cy+9),[Drawing.PointF]::new($cx+8,$cy+13),[Drawing.PointF]::new($cx+14,$cy+5)));$pTick.Dispose()
+  }else{
+   $pBox=New-Object Drawing.Pen($(if($overdue){$C_URGENT}elseif($r.focused){$C_ACCENT}else{$C_MUTED}),1.35);$g.DrawPath($pBox,$gpChk);$pBox.Dispose()
+  }
+  $gpChk.Dispose()
+  $sfEll=New-Object Drawing.StringFormat;$sfEll.Trimming='EllipsisCharacter';$sfEll.FormatFlags=[Drawing.StringFormatFlags]::NoWrap
+  $titleTxt=if($r.focused -and !$r.done){'● '+$r.title}else{[string]$r.title}
+  $tFont=if($r.done){$fTitleStrike}elseif($r.focused -or $overdue){$fTitleBold}else{$fTitle}
+  $brT=New-Object Drawing.SolidBrush($(if($r.done){$C_MUTED}else{$C_INK}))
+  $g.DrawString($titleTxt,$tFont,$brT,[Drawing.RectangleF]::new($b.X+38,$b.Y+10,$b.Width-170,22),$sfEll);$brT.Dispose()
+  $sfR=New-Object Drawing.StringFormat;$sfR.Alignment='Far';$sfR.FormatFlags=[Drawing.StringFormatFlags]::NoWrap
+  $cdTxt=if($r.done){'已完成'}elseif($hasEnd){Countdown $at}else{'无截止时间'}
+  $brCd=New-Object Drawing.SolidBrush($(if($r.done){$C_MUTED}elseif($overdue){$C_URGENT}elseif($r.slot -eq 'evening'){$C_EVE}else{$C_ACCENT}))
+  $g.DrawString($cdTxt,$fBadge,$brCd,[Drawing.RectangleF]::new($b.Right-128,$b.Y+12,116,18),$sfR);$brCd.Dispose();$sfR.Dispose()
+  $slotTxt=if($r.slot -eq 'evening'){'今晚'}else{'日间'}
+  $leadDesc=(@($r.leads)|ForEach-Object {LeadLabel ([int]$_)}) -join ' / '
+  $subTxt=('{0}  ·  {1}' -f $r.topic,$slotTxt)
+  if($hasEnd){$subTxt+=('  ·  截止 {0:MM-dd HH:mm}' -f $at)}
+  if($leadDesc){$subTxt+='  ·  提前 '+$leadDesc}
+  $brS=New-Object Drawing.SolidBrush($C_MUTED)
+  $g.DrawString($subTxt,$fSub,$brS,[Drawing.RectangleF]::new($b.X+38,$b.Y+33,$b.Width-52,18),$sfEll);$brS.Dispose();$sfEll.Dispose()
+  if(!$sel){$pSep=New-Object Drawing.Pen($C_REC,1);$g.DrawLine($pSep,$b.X+38,$b.Bottom-1,$b.Right-10,$b.Bottom-1);$pSep.Dispose()}
+ })
+
+ $poolList.Add_DrawItem({
+  param($s,$e)
+  if($e.Index -lt 0 -or $e.Index -ge $script:poolShown.Count){return}
+  $p=$script:poolShown[$e.Index];$g=$e.Graphics;$b=$e.Bounds
+  $g.SmoothingMode='AntiAlias';$g.TextRenderingHint='ClearTypeGridFit'
+  $sel=($e.State -band [Windows.Forms.DrawItemState]::Selected) -ne 0
+  $brBg=New-Object Drawing.SolidBrush($C_CANVAS);$g.FillRectangle($brBg,$b);$brBg.Dispose()
+  if($sel){
+   $gpP=RoundPath ($b.X+1) ($b.Y+2) ($b.Width-3) ($b.Height-5) 6
+   $brC=New-Object Drawing.SolidBrush($C_CARD);$g.FillPath($brC,$gpP);$brC.Dispose()
+   $pPen=New-Object Drawing.Pen($C_LINE,1);$g.DrawPath($pPen,$gpP);$pPen.Dispose();$gpP.Dispose()
+   $brRail=New-Object Drawing.SolidBrush($C_ACCENT);$g.FillRectangle($brRail,$b.X+2,$b.Y+12,3,$b.Height-24);$brRail.Dispose()
+  }
+  $sfEll=New-Object Drawing.StringFormat;$sfEll.Trimming='EllipsisCharacter';$sfEll.FormatFlags=[Drawing.StringFormatFlags]::NoWrap
+  $brMeta=New-Object Drawing.SolidBrush($C_ACCENT)
+  $leadStr=(@($p.leads)|ForEach-Object {LeadLabel ([int]$_)}) -join ' / '
+  $g.DrawString(('#{0}  ·  约 {1} 分钟  ·  默认提前 {2}' -f $p.topic,$p.mins,$leadStr),$fBadge,$brMeta,[Drawing.RectangleF]::new($b.X+14,$b.Y+8,$b.Width-28,16),$sfEll);$brMeta.Dispose()
+  $brT=New-Object Drawing.SolidBrush($C_INK);$g.DrawString([string]$p.title,$fTitleBold,$brT,[Drawing.RectangleF]::new($b.X+14,$b.Y+26,$b.Width-28,20),$sfEll);$brT.Dispose()
+  $brH=New-Object Drawing.SolidBrush($C_MUTED);$g.DrawString([string]$p.hint,$fSub,$brH,[Drawing.RectangleF]::new($b.X+14,$b.Y+46,$b.Width-28,16),$sfEll);$brH.Dispose();$sfEll.Dispose()
+  if(!$sel){$pSep=New-Object Drawing.Pen($C_LINE,1);$g.DrawLine($pSep,$b.X+14,$b.Bottom-1,$b.Right-14,$b.Bottom-1);$pSep.Dispose()}
+ })
+
+ $expList.Add_DrawItem({
+  param($s,$e)
+  if($e.Index -lt 0 -or $e.Index -ge $script:expShown.Count){return}
+  $x=$script:expShown[$e.Index];$g=$e.Graphics;$b=$e.Bounds
+  $g.SmoothingMode='AntiAlias';$g.TextRenderingHint='ClearTypeGridFit'
+  $sel=($e.State -band [Windows.Forms.DrawItemState]::Selected) -ne 0
+  $brBg=New-Object Drawing.SolidBrush($C_CANVAS);$g.FillRectangle($brBg,$b);$brBg.Dispose()
+  $card=RoundPath ($b.X+1) ($b.Y+3) ($b.Width-4) ($b.Height-7) 7
+  $paper=New-Object Drawing.SolidBrush($C_CARD);$g.FillPath($paper,$card);$paper.Dispose()
+  if($sel){$edge=New-Object Drawing.Pen($C_ACCENT,1.5);$g.DrawPath($edge,$card);$edge.Dispose()}
+  $card.Dispose()
+  $accent=if($x.mood -eq '轻盈'){$C_EVE}else{$C_ACCENT}
+  $mark=New-Object Drawing.SolidBrush($accent)
+  $sub=New-Object Drawing.SolidBrush($C_SUB)
+  $ink=New-Object Drawing.SolidBrush($C_INK)
+  $line=New-Object Drawing.StringFormat;$line.Trimming='EllipsisCharacter';$line.FormatFlags='NoWrap'
+  $line.Alignment='Center'
+  $date=[string]$x.date
+  $day='';$month=$date
+  if($date -match '^(\d{4})-(\d{2})-(\d{2})$'){$day=$Matches[3];$month=$Matches[1]+'.'+$Matches[2]}
+  $g.DrawString($day,$fDay,$mark,[Drawing.RectangleF]::new($b.X+6,$b.Y+12,76,36),$line)
+  $g.DrawString($month,$fBadge,$sub,[Drawing.RectangleF]::new($b.X+6,$b.Y+48,76,18),$line)
+  $g.DrawString([string]$x.mood,$fBadge,$mark,[Drawing.RectangleF]::new($b.X+6,$b.Y+70,76,18),$line)
+  $divider=New-Object Drawing.Pen($C_LINE,1);$g.DrawLine($divider,$b.X+86,$b.Y+17,$b.X+86,$b.Bottom-17);$divider.Dispose()
+  $line.Alignment='Near'
+  $meta=([string]$x.range)+'   ·   #'+$x.topic
+  if($x.photos){$meta+='   ·   '+@($x.photos).Count+' 张照片'}
+  if($x.fromTask){$meta+='   ·   来自「'+$x.fromTask+'」'}
+  $left=$b.X+104;$w=$b.Width-122
+  $preview=JournalPreview $x
+  $g.DrawString($meta,$fBadge,$mark,[Drawing.RectangleF]::new($left,$b.Y+11,$w,17),$line)
+  $g.DrawString($preview.title,$fStory,$ink,[Drawing.RectangleF]::new($left,$b.Y+30,$w,24),$line)
+  $line.FormatFlags='LineLimit'
+  $g.DrawString($preview.excerpt,$fBody,$sub,[Drawing.RectangleF]::new($left,$b.Y+55,$w,40),$line)
+  $line.Dispose();$mark.Dispose();$sub.Dispose();$ink.Dispose()
+ })
+
+ # ---- UI Layout & Sync Functions ----
+ function SyncCaptureUI{
+  $capRest.Visible=!$script:capOpen;$capCard.Visible=$script:capOpen
+  $capRangeBadge.Text=FmtRange $script:capMins
+  $capTimeLbl.Text=(FmtRange $script:capMins)+" · 约 $($script:capMins) 分钟"
+  foreach($mb in $capMoodBtns){
+   if([string]$mb.Tag -eq $script:capMood){StyleBtn $mb $C_ACCENT_SOFT $C_ACCENT $null}
+   else{StyleBtn $mb $C_REC $C_MUTED $null}
+  }
+  $capPhotoInfo.Text=if($script:capPhotos.Count -gt 0){"已附 $($script:capPhotos.Count) 张（点此预览）"}else{''}
+  $yOff=if($script:capOpen){92}else{0}
+  $focusStrip.Top=110+$yOff
+  $tFltPanel.Top=178+$yOff
+  $tSep.Top=210+$yOff
+  $taskList.Top=216+$yOff
+  $taskList.Height=342-$yOff
+ }
+ function SetCaptureOpen([bool]$open){
+  $script:capOpen=$open;SyncCaptureUI
+  if($open){$capInput.Focus()}
+ }
+ function SyncFocusUI{
+  $ft=$script:rows|Where-Object {!$_.done -and $_.focused}|Select-Object -First 1
+  if($ft){
+   $focusKicker.Text=if($script:focusRunning){'正在安静专注'}else{'当前专注'}
+   $focusTitle.Text=[string]$ft.title
+  }else{
+   $focusKicker.Text=if($script:focusRunning){'正在安静专注'}else{'当前专注'}
+   $focusTitle.Text='选定一条待办，或直接开始计时'
+  }
+  $focusRing.Invalidate()
+  StyleBtn $focusMusic $C_CARD $C_ACCENT $C_LINE
+  $focusToggle.Text=if($script:focusRunning){'暂停'}elseif($focusClock.ElapsedTicks -gt 0){'继续'}else{'开始专注'}
+  StyleBtn $focusToggle $(if($script:focusRunning){$C_CARD}else{$C_ACCENT}) $(if($script:focusRunning){$C_ACCENT}else{$C_ON_ACCENT}) $(if($script:focusRunning){$C_LINE}else{$null})
+  foreach($pair in @(@($focus15,15),@($focus25,25),@($focus45,45))){
+   $on=($script:focusTotalSec -eq ($pair[1]*60))
+   StyleBtn $pair[0] $(if($on){$C_ACCENT_SOFT}else{$C_CANVAS}) $(if($on){$C_ACCENT}else{$C_MUTED}) $null
+  }
+ }
+ function SyncTaskActions{
+  $r=$null
+  if($taskList.SelectedIndex -ge 0 -and $taskList.SelectedIndex -lt $script:shown.Count){$r=$script:shown[$taskList.SelectedIndex]}
+  $has=($null -ne $r)
+  $actHint.Visible=!$has
+  $active=$has -and (!$r.done)
+  $actFocus.Visible=$active;$timed=$active -and (HasTaskDeadline $r);$actS15.Visible=$timed;$actS30.Visible=$timed;$actEve.Visible=$timed -and ($r.slot -ne 'evening');$actEdit.Visible=$active;$actDone.Visible=$active;$actDel.Visible=$has
+  $actToExp.Visible=$has -and [bool]$r.done
+  $actFocus.Text=if($active -and $r.focused){'取消专注'}else{'设为专注'}
+  $doneBanner.Visible=($null -ne $script:justDone)
+  if($script:justDone){$doneBannerLbl.Text="✓ 已完成「$($script:justDone.title)」"}
+ }
+ function RefreshNav{
+  $todoCnt=@($script:rows|Where-Object {!$_.done}).Count
+  $navToday.Text="  今日待办  ($todoCnt)"
+  $navPool.Text="  待领池  ($($script:pool.Count))"
+  $navJournal.Text="  经历手记  ($($script:exps.Count))"
+  $map=@{today=@($navToday,82);pool=@($navPool,124);journal=@($navJournal,166)}
+  foreach($k in @('today','pool','journal')){
+   $btn=$map[$k][0];$on=($script:tab -eq $k)
+   StyleBtn $btn $(if($on){$C_CARD}else{$C_REC}) $(if($on){$C_INK}else{$C_SUB}) $null
+   $btn.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5,$(if($on){[Drawing.FontStyle]::Bold}else{[Drawing.FontStyle]::Regular}))
+   if($on){$navRail.Top=$map[$k][1]}
+  }
+  $pnlToday.Visible=($script:tab -eq 'today')
+  $pnlPool.Visible=($script:tab -eq 'pool')
+  $pnlJournal.Visible=($script:tab -eq 'journal')
+ }
+ function RefreshToday{
+  $raw=@(Records)
+  $script:rows=@($raw|Sort-Object @{Expression={$_.done}},@{Expression={!$_.focused}},@{Expression={!(HasTaskDeadline $_)}},@{Expression={[long]$_.end}})
+  $doneCnt=@($script:rows|Where-Object {$_.done}).Count
+  $script:todayDoneCnt=$doneCnt;$script:todayTotalCnt=$script:rows.Count
+  $tStats.Text="已完成 $doneCnt / $($script:rows.Count)"
+  $midnight=(Get-Date).Date
+  $dayStart=TicksToEpochMs ($midnight.ToUniversalTime().Ticks)
+  $script:dayShown=$midnight
+  $dayEnd=TicksToEpochMs ($midnight.AddDays(1).ToUniversalTime().Ticks)
+  $todayCount=@($script:rows | Where-Object {$_.done -and [long]$_.completedAt -ge $dayStart -and [long]$_.completedAt -lt $dayEnd}).Count
+  $capRestLbl.Text=if($todayCount){"＋  今日回望    今天完成了 $todayCount 项，想记住哪一刻？"}else{'＋  写手记    刚才的哪一刻，想留给以后？'}
+  $tPie.Invalidate()
+  $nowTicks=[datetime]::UtcNow.Ticks
+  $evening=@($script:rows|Where-Object {!$_.done -and $_.slot -eq 'evening'}).Count
+  $overdueCount=@($script:rows|Where-Object {IsTaskOverdue $_ $nowTicks}).Count
+  $script:lastOverdueCount=$overdueCount
+  $counts=@($script:rows.Count,($script:rows.Count-$doneCnt-$evening),$evening,$doneCnt,$overdueCount)
+  for($i=0;$i -lt $tFltNames.Count;$i++){
+   $tFltBtns[$i].Text=$tFltNames[$i]+'  '+$counts[$i]
+   if($i -eq 4 -and $overdueCount -gt 0){
+    if($script:taskFilter -eq 4){StyleBtn $tFltBtns[$i] $C_URGENT $C_ON_ACCENT $null}
+    else{StyleBtn $tFltBtns[$i] $C_URGENT_BG $C_URGENT $null}
+    continue
+   }
+   if($script:taskFilter -eq $i){StyleBtn $tFltBtns[$i] $C_ACCENT $C_ON_ACCENT $null}
+   else{StyleBtn $tFltBtns[$i] $C_CANVAS $C_SUB $C_LINE}
+  }
+  $script:shown=@($script:rows|Where-Object {
+   if($script:taskFilter -eq 1){(!$_.done) -and ($_.slot -ne 'evening')}
+   elseif($script:taskFilter -eq 2){(!$_.done) -and ($_.slot -eq 'evening')}
+   elseif($script:taskFilter -eq 3){$_.done}
+   elseif($script:taskFilter -eq 4){IsTaskOverdue $_ $nowTicks}
+   else{$true}
+  })
+  $taskList.BeginUpdate();$taskList.Items.Clear()
+  $selIdx=-1
+  for($i=0;$i -lt $script:shown.Count;$i++){
+   $r=$script:shown[$i]
+   [void]$taskList.Items.Add([string]$r.title)
+   if($script:selectedTaskId -and $r.id -eq $script:selectedTaskId){$selIdx=$i}
+  }
+  if($selIdx -ge 0){$taskList.SelectedIndex=$selIdx}
+  $taskList.EndUpdate()
+  $tEmpty.Text=if(!$script:rows.Count){'从一件小事开始，点「＋ 新建待办」或去待领池挑一件。'}elseif($script:taskFilter -eq 4){'没有逾期的待办。'}else{'这里暂时没有待办，可切换到「全部」。'}
+  $tEmpty.Visible=($script:shown.Count -eq 0)
+  if($tEmpty.Visible){$tEmpty.BringToFront()}
+  SyncFocusUI;SyncTaskActions;RefreshNav
+ }
+ function RefreshPool{
+  $script:pool=@(LoadPool)
+  foreach($pb in $pFltBtns){
+   if([string]$pb.Tag -eq $script:poolFilter){StyleBtn $pb $C_ACCENT $C_ON_ACCENT $null}
+   else{StyleBtn $pb $C_CANVAS $C_SUB $C_LINE}
+  }
+  $script:poolShown=@($script:pool|Where-Object {$script:poolFilter -eq '全部' -or $_.topic -eq $script:poolFilter})
+  $poolList.BeginUpdate();$poolList.Items.Clear()
+  foreach($p in $script:poolShown){[void]$poolList.Items.Add([string]$p.title)}
+  $poolList.EndUpdate()
+  if($script:poolShown.Count -gt 0){$poolList.SelectedIndex=0}
+  RefreshNav
+ }
+ function SyncJournalActions{
+  $has=($expList.SelectedIndex -ge 0 -and $expList.SelectedIndex -lt $script:expShown.Count)
+  $jActHint.Visible=!$has;$jEditBtn.Visible=$has;$jDelBtn.Visible=$has
+ }
+ function RefreshJournal([switch]$FilterOnly){
+  if(!$FilterOnly){$script:exps=@(LoadExperiences)}
+  foreach($jb in $jFltBtns){
+   if([string]$jb.Tag -eq $script:jTopic){StyleBtn $jb $C_ACCENT $C_ON_ACCENT $null}
+   else{StyleBtn $jb $C_CANVAS $C_SUB $C_LINE}
+  }
+  $q=$script:jQuery.ToLower()
+  $script:expShown=@($script:exps|Where-Object {
+   $tOk=($script:jTopic -eq '全部' -or $_.topic -eq $script:jTopic)
+   if(!$tOk){return $false}
+   if(!$q){return $true}
+   $hay=(([string]$_.title)+' '+([string]$_.body)+' '+([string]$_.topic)+' '+([string]$_.mood)+' '+([string]$_.date)+' '+([string]$_.fromTask)).ToLower()
+   $hay.Contains($q)
+  })
+  $expList.BeginUpdate();$expList.Items.Clear()
+  foreach($x in $script:expShown){[void]$expList.Items.Add([string]$x.title)}
+  $jSub.Text=if($q -or $script:jTopic -ne '全部'){"找到 $($script:expShown.Count) 篇手记"}else{"共 $($script:exps.Count) 篇    ·    搜索日期、心情或一段话"}
+  $expList.EndUpdate()
+  $jEmpty.Text=if(!$script:exps.Count){'今天有什么小事，值得再想起一次？点右上角写下第一篇。'}else{'没有找到匹配的手记。试试换个词，或切回「全部」。'}
+  $jEmpty.Visible=($script:expShown.Count -eq 0)
+  if($jEmpty.Visible){$jEmpty.BringToFront()}
+  SyncJournalActions
+  if(!$FilterOnly){RefreshNav}
+ }
+ function ApplyTheme([string]$k){
+  SetPalette $k;SaveThemeKey $k
+  $form.BackColor=$C_REC;$form.ForeColor=$C_INK
+  $side.BackColor=$C_REC;$brandMark.BackColor=$C_ACCENT;$brandLbl.ForeColor=$C_INK;$brandSub.ForeColor=$C_MUTED;$navRail.BackColor=$C_ACCENT
+  StyleBtn $btnNewMain $C_ACCENT $C_ON_ACCENT $null;StyleBtn $btnExportBk $C_CARD $C_SUB $C_LINE;StyleBtn $btnImportBk $C_CARD $C_SUB $C_LINE;StyleBtn $btnOpenDir $C_CARD $C_SUB $C_LINE;$sideStatus.ForeColor=$C_ACCENT;$thLbl.ForeColor=$C_MUTED
+  foreach($tb in $thBtns){
+   if([string]$tb.Tag -eq $script:themeKey){StyleBtn $tb $C_ACCENT $C_ON_ACCENT $null}
+   else{StyleBtn $tb $C_CARD $C_SUB $C_LINE}
+  }
+  $canvas.BackColor=$C_CANVAS;$statusLine.ForeColor=$C_MUTED
+  foreach($p in @($pnlToday,$pnlPool,$pnlJournal,$tFltPanel)){$p.BackColor=$C_CANVAS}
+  foreach($sep in @($tSep,$pSep,$jSep,$capSep)){$sep.BackColor=$C_LINE}
+  $tH1.ForeColor=$C_INK;$tDate.ForeColor=$C_MUTED;$tStats.ForeColor=$C_ACCENT;$tPie.BackColor=$C_CANVAS
+  $capRest.BackColor=$C_REC;$capRestLbl.ForeColor=$C_MUTED;$capRangeBadge.BackColor=$C_CANVAS;$capRangeBadge.ForeColor=$C_SUB
+  $capCard.BackColor=$C_CARD;$capTimeLbl.BackColor=$C_ACCENT_SOFT;$capTimeLbl.ForeColor=$C_ACCENT
+  StyleBtn $capMinus $C_REC $C_SUB $null;StyleBtn $capPlus $C_REC $C_SUB $null;StyleBtn $capClose $C_CARD $C_MUTED $null
+  $capInput.BackColor=$C_CARD;$capInput.ForeColor=$C_INK
+  foreach($tb in $capTagBtns){StyleBtn $tb $C_ACCENT_SOFT $C_ACCENT $null}
+  StyleBtn $capPhotoBtn $C_REC $C_SUB $null;$capPhotoInfo.ForeColor=$C_ACCENT;StyleBtn $capSave $C_ACCENT $C_ON_ACCENT $null
+  $focusStrip.BackColor=$C_REC;$focusRing.BackColor=$C_REC;$focusKicker.ForeColor=$C_ACCENT;$focusTitle.ForeColor=$C_INK
+  StyleBtn $tNew $C_ACCENT $C_ON_ACCENT $null
+  $taskList.BackColor=$C_CANVAS;$tEmpty.BackColor=$C_CANVAS;$tEmpty.ForeColor=$C_MUTED
+  $actBar.BackColor=$C_CARD;$actHint.ForeColor=$C_MUTED
+  StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $actS15 $C_REC $C_INK $null;StyleBtn $actS30 $C_REC $C_INK $null;StyleBtn $actEve $C_REC $C_EVE $null
+  StyleBtn $actEdit $C_CARD $C_SUB $C_LINE;StyleBtn $actDel $C_CARD $C_URGENT $C_LINE;StyleBtn $actDone $C_ACCENT $C_ON_ACCENT $null;StyleBtn $actToExp $C_ACCENT_SOFT $C_ACCENT $null
+  $doneBanner.BackColor=$C_ACCENT_SOFT;$doneBannerLbl.ForeColor=$C_ACCENT;StyleBtn $doneBannerWrite $C_ACCENT $C_ON_ACCENT $null;StyleBtn $doneBannerUndo $C_CARD $C_SUB $C_LINE;StyleBtn $doneBannerDismiss $C_ACCENT_SOFT $C_SUB $null
+  $pH1.ForeColor=$C_INK;$pSub.ForeColor=$C_MUTED;StyleBtn $pAddTpl $C_ACCENT_SOFT $C_ACCENT $null;$poolList.BackColor=$C_CANVAS;$pActBar.BackColor=$C_CARD
+  StyleBtn $pClaimDay $C_ACCENT $C_ON_ACCENT $null;StyleBtn $pClaimEve $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $pDelTpl $C_CARD $C_SUB $C_LINE
+  $jH1.ForeColor=$C_INK;$jSub.ForeColor=$C_MUTED;StyleBtn $jNewBtn $C_ACCENT $C_ON_ACCENT $null;$jSearchLbl.ForeColor=$C_MUTED;$jSearchBox.BackColor=$C_CARD;$jSearchBox.ForeColor=$C_INK
+  $expList.BackColor=$C_CANVAS;$jEmpty.BackColor=$C_CANVAS;$jEmpty.ForeColor=$C_MUTED;$jActBar.BackColor=$C_CARD;$jActHint.ForeColor=$C_MUTED
+  StyleBtn $jDelBtn $C_CARD $C_URGENT $C_LINE;StyleBtn $jEditBtn $C_ACCENT_SOFT $C_ACCENT $null
+  SyncCaptureUI;RefreshToday;RefreshPool;RefreshJournal;$form.Invalidate($true)
+  SetStatus ("已切换至「$($THEMES[$k].name)」纸本主题。")
+ }
+ function ShowExpDialog($old){
+  $d=New-Object Windows.Forms.Form
+  $d.Text=if($old){'阅读 / 编辑经历手记'}else{'写一条经历手记'}
+  $d.ClientSize=New-Object Drawing.Size(720,590);$d.StartPosition='CenterParent'
+  $d.MinimumSize=New-Object Drawing.Size(650,490);$d.MinimizeBox=$false;$d.KeyPreview=$true
+  SetDoubleBuffered $d
+  $d.BackColor=$C_CANVAS;$d.ForeColor=$C_INK;$d.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+  $null=AddCtrl $d Label '日期与时间段' 20 14 140 18
+  $tbDate=AddCtrl $d TextBox $(if($old){[string]$old.date}else{Get-Date -Format 'yyyy-MM-dd'}) 20 36 120 26;$tbDate.BorderStyle='FixedSingle';$tbDate.BackColor=$C_CARD;$tbDate.ForeColor=$C_INK
+  $tbRange=AddCtrl $d TextBox $(if($old){[string]$old.range}else{FmtRange 30}) 148 36 120 26;$tbRange.BorderStyle='FixedSingle';$tbRange.BackColor=$C_CARD;$tbRange.ForeColor=$C_INK
+  $null=AddCtrl $d Label '主题' 276 14 100 18
+  $null=AddCtrl $d Label '心情' 390 14 100 18
+  $cbTp=AddCtrl $d ComboBox '' 276 36 106 26;$cbTp.DropDownStyle='DropDownList'
+  foreach($tp in @('觉察','阅读','行动','身体','节律')){[void]$cbTp.Items.Add($tp)}
+  if($old.topic -and !$cbTp.Items.Contains($old.topic)){[void]$cbTp.Items.Add($old.topic)}
+  $cbTp.SelectedItem=if($old -and $cbTp.Items.Contains($old.topic)){$old.topic}else{'觉察'}
+  $cbMd=AddCtrl $d ComboBox '' 390 36 110 26;$cbMd.DropDownStyle='DropDownList'
+  foreach($md in @('未选择','平和','笃定','轻盈','欣喜','疲惫','低落','不安')){[void]$cbMd.Items.Add($md)}
+  if($old.mood -and !$cbMd.Items.Contains($old.mood)){[void]$cbMd.Items.Add($old.mood)}
+  $cbMd.SelectedItem=if($old.mood){$old.mood}else{'未选择'}
+  $null=AddCtrl $d Label '标题（可留空）' 20 72 200 18
+  $tbTitle=AddCtrl $d TextBox $(if($old){[string]$old.title}else{''}) 20 94 680 26;$tbTitle.BorderStyle='FixedSingle';$tbTitle.BackColor=$C_CARD;$tbTitle.ForeColor=$C_INK
+  $tbTitle.Anchor='Top,Left,Right'
+  $null=AddCtrl $d Label '内容与感受' 20 132 140 18
+  $fontDown=AddCtrl $d Button 'A−' 614 124 40 26
+  $fontUp=AddCtrl $d Button 'A+' 660 124 40 26
+  foreach($button in @($fontDown,$fontUp)){StyleBtn $button $C_REC $C_SUB $null;$button.Anchor='Top,Right'}
+  $fontDown.AccessibleName='减小正文字号';$fontUp.AccessibleName='增大正文字号'
+  $tbBody=AddCtrl $d TextBox '' 20 156 680 278
+  $tbBody.Multiline=$true;$tbBody.SetBounds(20,156,680,278);$tbBody.MaxLength=0
+  $tbBody.ScrollBars='Vertical';$tbBody.BorderStyle='FixedSingle';$tbBody.BackColor=$C_CARD;$tbBody.ForeColor=$C_INK
+  $tbBody.Anchor='Top,Bottom,Left,Right';$tbBody.AcceptsReturn=$true;$tbBody.WordWrap=$true
+  $tbBody.Font=New-Object Drawing.Font('Microsoft YaHei UI',12)
+  $originalBody=[string]$old.body
+  $initialText=$originalBody -replace '\r\n?|\n',[Environment]::NewLine
+  $tbBody.Text=$initialText
+  function ResizeStoryFont([int]$delta){
+   $size=[int]$tbBody.Font.Size+$delta
+   if($size -lt 10 -or $size -gt 22){return}
+   $previous=$tbBody.Font
+   $tbBody.Font=New-Object Drawing.Font('Microsoft YaHei UI',$size)
+   $previous.Dispose();$tbBody.ScrollToCaret()
+  }
+  $fontDown.Add_Click({ResizeStoryFont -1});$fontUp.Add_Click({ResizeStoryFont 1})
+  $photoHint=AddCtrl $d Label '照片  ·  点缩略图放大' 20 448 280 18
+  $photoHint.Anchor='Bottom,Left'
+  $btnAddPh=AddCtrl $d Button '＋ 添加照片' 608 442 92 26
+  $btnAddPh.Anchor='Bottom,Right';StyleBtn $btnAddPh $C_ACCENT_SOFT $C_ACCENT $null
+  $phStrip=New-Object Windows.Forms.FlowLayoutPanel;$phStrip.SetBounds(20,472,680,64);$phStrip.BackColor=$C_REC;$phStrip.AutoScroll=$true;$d.Controls.Add($phStrip)
+  $phStrip.Anchor='Bottom,Left,Right'
+  $script:dlgPhotos=New-Object Collections.ArrayList
+  if($old -and $old.photos){foreach($p in @($old.photos)){[void]$script:dlgPhotos.Add([string]$p)}}
+  function RenderDlgPhotos{
+   foreach($c in @($phStrip.Controls)){
+    if($c -is [Windows.Forms.Panel]){foreach($sub in @($c.Controls)){if($sub -is [Windows.Forms.PictureBox] -and $sub.Image){$sub.Image.Dispose()}}}
+   }
+   $phStrip.Controls.Clear()
+   foreach($fn in @($script:dlgPhotos)){
+    $tile=New-Object Windows.Forms.Panel;$tile.Size=New-Object Drawing.Size(56,56);$tile.Margin=New-Object Windows.Forms.Padding(4);$tile.BackColor=$C_CARD
+    $pb=New-Object Windows.Forms.PictureBox;$pb.SetBounds(0,0,56,56);$pb.SizeMode='Zoom';$pb.Cursor=[Windows.Forms.Cursors]::Hand;$pb.Tag=$fn
+    $im=LoadImageUnlocked $fn;if($im){$pb.Image=$im}
+    $pb.Add_Click({param($s,$e)ShowPhotoLightbox ([string]$s.Tag) $d})
+    $rm=New-Object Windows.Forms.Button;$rm.Text='×';$rm.SetBounds(38,0,18,18);$rm.Tag=$fn;StyleBtn $rm $C_URGENT $C_ON_ACCENT $null;$rm.Font=New-Object Drawing.Font('Microsoft YaHei UI',7.5)
+    $rm.Add_Click({param($s,$e)$script:dlgPhotos.Remove([string]$s.Tag);RenderDlgPhotos})
+    $tile.Controls.Add($rm);$tile.Controls.Add($pb);$rm.BringToFront();$phStrip.Controls.Add($tile)
+   }
+  }
+  $btnAddPh.Add_Click({
+   $ofd=New-Object Windows.Forms.OpenFileDialog;$ofd.Filter='图片文件|*.png;*.jpg;*.jpeg;*.bmp;*.gif'
+   if($ofd.ShowDialog($d) -eq [Windows.Forms.DialogResult]::OK){
+    $saved=ImportPhotoFile $ofd.FileName
+    if($saved){[void]$script:dlgPhotos.Add($saved);RenderDlgPhotos}
+   }
+  })
+  RenderDlgPhotos
+  $counter=AddCtrl $d Label '' 20 554 340 22;$counter.Anchor='Bottom,Left';$counter.ForeColor=$C_SUB
+  function UpdateWritingCount{
+   $counter.Text=('{0:N0} 字符    ·    Ctrl+S 保存' -f $tbBody.TextLength)
+  }
+  UpdateWritingCount;$tbBody.Add_TextChanged({UpdateWritingCount})
+  $btnCan=AddCtrl $d Button '关闭' 506 546 90 34;StyleBtn $btnCan $C_CARD $C_SUB $C_LINE;$btnCan.DialogResult=[Windows.Forms.DialogResult]::Cancel
+  $btnSave=AddCtrl $d Button '保存手记' 604 546 96 34;StyleBtn $btnSave $C_ACCENT $C_ON_ACCENT $null
+  $btnCan.Anchor='Bottom,Right';$btnSave.Anchor='Bottom,Right';$d.CancelButton=$btnCan
+  function JournalFields{
+   return (@($tbDate.Text,$tbRange.Text,$cbTp.Text,$cbMd.Text,$tbTitle.Text)+@($script:dlgPhotos)) -join [char]0
+  }
+  $initialFields=JournalFields
+  $d.Add_FormClosing({
+   param($sender,$eventArgs)
+   if($sender.DialogResult -eq [Windows.Forms.DialogResult]::OK){return}
+   if($tbBody.Text -cne $initialText -or (JournalFields) -cne $initialFields){
+    $confirm=[Windows.Forms.MessageBox]::Show($sender,'手记有未保存的修改。要放弃这些修改吗？','关闭手记','YesNo','Question','Button2')
+    if($confirm -ne [Windows.Forms.DialogResult]::Yes){$eventArgs.Cancel=$true;$sender.DialogResult=[Windows.Forms.DialogResult]::None}
+   }
+  })
+  $d.Add_Shown({$tbBody.Select(0,0);[void]$tbBody.Focus()})
+  $d.Add_KeyDown({param($sender,$e)if($e.Control -and $e.KeyCode -eq 'S'){$e.SuppressKeyPress=$true;$btnSave.PerformClick()}})
+  $btnSave.Add_Click({
+   $bd=if($tbBody.Text -ceq $initialText){$originalBody}else{$tbBody.Text}
+   if(!$bd.Trim()){$bd=''}
+   if(!$bd -and $script:dlgPhotos.Count -eq 0){Message '请先写下一句内容或附一张照片。';return}
+   if(!$bd){$bd='留下一帧此刻画面'}
+   $tt=$tbTitle.Text.Trim();if(!$tt){$tt=JournalHeading $bd}
+   $dtStr=$tbDate.Text.Trim();if(!$dtStr){$dtStr=Get-Date -Format 'yyyy-MM-dd'}
+   $rgStr=$tbRange.Text.Trim();if(!$rgStr){$rgStr=FmtRange 30}
+   $id=if($old){[string]$old.id}else{[guid]::NewGuid().ToString('N')}
+   $ft=if($old -and $old.fromTask){[string]$old.fromTask}else{''}
+   $item=[pscustomobject]@{id=$id;date=$dtStr;range=$rgStr;topic=[string]$cbTp.SelectedItem;mood=$(if($cbMd.SelectedIndex -gt 0){[string]$cbMd.SelectedItem}else{''});title=$tt;body=$bd;fromTask=$ft;photos=@($script:dlgPhotos)}
+   $others=@(LoadExperiences|Where-Object {$_.id -ne $id})
+   $all=@($item)+$others
+   try{WriteExperiences $all}catch{Message ('保存失败，内容仍在编辑器内。'+$_.Exception.Message);return}
+   CleanupUnusedPhotos (@($all)+@([pscustomobject]@{photos=$script:capPhotos}))
+   $d.DialogResult=[Windows.Forms.DialogResult]::OK;$d.Close()
+  })
+  try{
+   if($d.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){RefreshJournal;SetStatus '已保存经历手记。'}
+  }finally{
+   $script:dlgPhotos.Clear();RenderDlgPhotos;$d.Dispose()
+  }
+ }
+ function SwitchTab([string]$t){
+  $script:tab=$t
+  if($t -eq 'today'){RefreshToday}elseif($t -eq 'pool'){RefreshPool}else{RefreshJournal}
+ }
+
+ # ---- Task Dialog (New / Edit) ----
+ function ShowTaskDialog($old){
+  $d=New-Object Windows.Forms.Form
+  $d.Text=if($old){'编辑任务与系统提醒'}else{'新建任务与系统提醒'}
+  $d.ClientSize=New-Object Drawing.Size(480,328);$d.StartPosition='CenterParent';$d.FormBorderStyle='FixedDialog';$d.MaximizeBox=$false;$d.MinimizeBox=$false
+  $d.BackColor=$C_CANVAS;$d.ForeColor=$C_INK;$d.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+  $l1=AddCtrl $d Label '任务名称' 20 16 120 20;$l1.ForeColor=$C_SUB;$l1.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+  $tbTitle=AddCtrl $d TextBox $(if($old){[string]$old.title}else{''}) 20 38 440 28;$tbTitle.MaxLength=100;$tbTitle.BorderStyle='FixedSingle'
+  $l2=AddCtrl $d Label '主题与时段' 20 76 140 20;$l2.ForeColor=$C_SUB;$l2.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+  $cbTopic=AddCtrl $d ComboBox '' 20 98 150 26;$cbTopic.DropDownStyle='DropDownList'
+  foreach($tp in @('行动','阅读','觉察','身体','节律')){[void]$cbTopic.Items.Add($tp)}
+  if($old.topic -and !$cbTopic.Items.Contains($old.topic)){[void]$cbTopic.Items.Add($old.topic)}
+  $cbTopic.SelectedItem=if($old -and $cbTopic.Items.Contains($old.topic)){$old.topic}else{'行动'}
+  $cbSlot=AddCtrl $d ComboBox '' 184 98 150 26;$cbSlot.DropDownStyle='DropDownList'
+  [void]$cbSlot.Items.Add('日间');[void]$cbSlot.Items.Add('今晚')
+  $cbSlot.SelectedIndex=if($old -and $old.slot -eq 'evening'){1}else{0}
+  $l3=AddCtrl $d Label '截止时间（本地）' 20 134 200 20;$l3.ForeColor=$C_SUB;$l3.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+  $dtp=AddCtrl $d DateTimePicker '' 20 156 210 28;$dtp.Format='Custom';$dtp.CustomFormat='yyyy-MM-dd HH:mm'
+  $dtp.Value=if($old){[datetime]::new([long]$old.end,[DateTimeKind]::Utc).ToLocalTime()}else{(Get-Date).AddHours(2)}
+  $l4=AddCtrl $d Label '提前提醒（分钟，逗号分隔）' 246 134 220 20;$l4.ForeColor=$C_SUB;$l4.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+  $tbLeads=AddCtrl $d TextBox $(if($old){$old.leads -join ', '}else{'60, 10'}) 246 156 214 28;$tbLeads.BorderStyle='FixedSingle'
+  $deadlineBox=AddCtrl $d CheckBox '设置截止时间' 20 230 150 26
+  $deadlineBox.Checked=(!$old -or (HasTaskDeadline $old))
+  $deadlineHint=AddCtrl $d Label '提醒留空时，只显示截止时间。' 200 234 260 22
+  $deadlineHint.ForeColor=$C_MUTED
+  $deadlineControls=@($dtp,$tbLeads)
+  $qx=20
+  foreach($qt in @(@('+5分',5),@('+30分',30),@('+2小时',120),@('今晚20点',-20))){
+   $qb=AddCtrl $d Button $qt[0] $qx 192 50 24;StyleBtn $qb $C_ACCENT_SOFT $C_ACCENT $null;$qb.Font=New-Object Drawing.Font('Microsoft YaHei UI',7.5);$qb.Tag=$qt[1]
+   $qb.Add_Click({param($s,$e)$m=[int]$s.Tag;if($m -gt 0){$dtp.Value=(Get-Date).AddMinutes($m)}else{$t=(Get-Date).Date.AddHours(20);if($t -le (Get-Date)){$t=$t.AddDays(1)};$dtp.Value=$t}})
+   $deadlineControls+=$qb;$qx+=54
+  }
+  $lx=246
+  foreach($ql in @('3, 1','10','30, 10','60, 10')){
+   $lb=AddCtrl $d Button $ql $lx 192 50 24;StyleBtn $lb $C_ACCENT_SOFT $C_ACCENT $null;$lb.Font=New-Object Drawing.Font('Microsoft YaHei UI',7.5);$lb.Tag=$ql
+   $lb.Add_Click({param($s,$e)$tbLeads.Text=[string]$s.Tag})
+   $deadlineControls+=$lb;$lx+=54
+  }
+  function SyncDeadlineFields{
+   foreach($c in $deadlineControls){$c.Enabled=$deadlineBox.Checked}
+   $deadlineHint.Text=if($deadlineBox.Checked){'提醒留空时，只显示截止时间。'}else{'只记待办，不设置系统提醒。'}
+  }
+  $deadlineBox.Add_CheckedChanged({SyncDeadlineFields});SyncDeadlineFields
+  $btnCancel=AddCtrl $d Button '取消' 268 274 88 34;StyleBtn $btnCancel $C_CARD $C_SUB $C_LINE;$btnCancel.DialogResult=[Windows.Forms.DialogResult]::Cancel
+  $btnOk=AddCtrl $d Button '保存待办' 364 274 96 34;StyleBtn $btnOk $C_ACCENT $C_ON_ACCENT $null;$btnOk.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+  $btnOk.Add_Click({
+   try{
+    if(!$tbTitle.Text.Trim()){throw '请输入任务名称。'}
+    $bits=@()
+    if($deadlineBox.Checked){$bits=@($tbLeads.Text.Trim() -split '[,，、;；\s]+' | Where-Object {$_})}
+    if($bits.Count -gt 8 -or @($bits|Where-Object {$_ -notmatch '^[1-9][0-9]{0,5}$' -or [int]$_ -gt 525600}).Count){throw '提醒可留空，或填写最多 8 个 1 到 525600 之间的整数分钟数。'}
+    $ns=@($bits|ForEach-Object {[int]$_}|Sort-Object -Unique)
+    if($ns.Count -ne $bits.Count){throw '提醒分钟数不能重复。'}
+    $dt=Get-Date -Date $dtp.Value -Second 0 -Millisecond 0
+    foreach($n in $ns){if($dt.AddMinutes(-$n) -le (Get-Date)){throw '有提醒时间已过，请修改结束时间或提前分钟数。'}}
+    $slotVal=if($cbSlot.SelectedIndex -eq 1){'evening'}else{'day'}
+    $r=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');title=$tbTitle.Text.Trim();topic=[string]$cbTopic.SelectedItem;slot=$slotVal;focused=$(if($old){[bool]$old.focused}else{$false});note=$(if($old){[string]$old.note}else{''});end=$dt.ToUniversalTime().Ticks.ToString();hasDeadline=$deadlineBox.Checked;leads=$ns;done=$false}
+    if($old){CopyBackupTaskFields $old $r}
+    Plan $r
+    try{WriteRecords (@($script:rows|Where-Object {!$old -or $_.id -ne $old.id})+@($r))}catch{ClearPlan $r;throw}
+    if($old){ClearPlan $old}
+    $script:selectedTaskId=$r.id;$script:taskFilter=0;$script:justDone=$null
+    $d.DialogResult=[Windows.Forms.DialogResult]::OK;$d.Close()
+    SetStatus $(if($ns.Count){'已保存并登记 '+$ns.Count+' 次系统提醒。'}else{'待办已保存，不设提醒。'})
+   }catch{Message $_.Exception.Message}
+  })
+  if($d.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){SwitchTab 'today'}
+ }
+
+ # ---- Wire Core Interactions ----
+ $navToday.Add_Click({SwitchTab 'today'})
+ $navPool.Add_Click({SwitchTab 'pool'})
+ $navJournal.Add_Click({SwitchTab 'journal'})
+ $btnNewMain.Add_Click({ShowTaskDialog $null})
+ $btnExportBk.Add_Click({
+  try{
+   $sfd=New-Object Windows.Forms.SaveFileDialog;$sfd.Filter='向内生长备份 (*.json)|*.json';$sfd.FileName=('grow-personal-backup-'+(Get-Date -Format 'yyyyMMdd-HHmm')+'.json')
+   if($sfd.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){
+    $st=ExportBackupToFile $sfd.FileName
+    SetStatus ("已导出备份：任务 $($st.tasks) 条 · 手记 $($st.experiences) 条 · 照片 $($st.photos) 张。")
+   }
+  }catch{Message $_.Exception.Message}
+ })
+ $btnImportBk.Add_Click({
+  try{
+   $ofd=New-Object Windows.Forms.OpenFileDialog;$ofd.Filter='备份文件 (*.json)|*.json'
+   if($ofd.ShowDialog($form) -ne [Windows.Forms.DialogResult]::OK){return}
+   $plan=InspectBackupFile $ofd.FileName
+   $ans=[Windows.Forms.MessageBox]::Show($plan.summary,'导入前预览',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Information)
+   if($ans -ne [Windows.Forms.DialogResult]::Yes){SetStatus '已取消导入。';return}
+   $remCnt=CommitBackupImport $plan
+   RefreshToday;RefreshPool;RefreshJournal
+   SetStatus ("导入完成：新增任务 $($plan.newTasks.Count) · 手记 $($plan.newExps.Count) · 照片 $($plan.photoBytes.Count)，登记提醒 $remCnt 次。")
+  }catch{Message $_.Exception.Message}
+ })
+ $capRest.Add_Click({SetCaptureOpen $true});$capRestLbl.Add_Click({SetCaptureOpen $true});$capRangeBadge.Add_Click({SetCaptureOpen $true})
+ $capClose.Add_Click({SetCaptureOpen $false})
+ $capMinus.Add_Click({$script:capMins=[Math]::Max(15,$script:capMins-15);SyncCaptureUI})
+ $capPlus.Add_Click({$script:capMins=[Math]::Min(180,$script:capMins+15);SyncCaptureUI})
+ $capPhotoBtn.Add_Click({
+  $ofd=New-Object Windows.Forms.OpenFileDialog;$ofd.Filter='图片文件|*.png;*.jpg;*.jpeg;*.bmp;*.gif'
+  if($ofd.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){
+   $saved=ImportPhotoFile $ofd.FileName
+   if($saved){$script:capPhotos=@($script:capPhotos)+@($saved);SyncCaptureUI;SetStatus '已附入本地照片。'}
+  }
+ })
+ $capPhotoInfo.Add_Click({
+  if($script:capPhotos.Count -gt 0){ShowPhotoLightbox $script:capPhotos[0] $form}
+ })
+ $capInput.Add_KeyDown({
+  param($s,$e)
+  if($e.Control -and $e.KeyCode -eq 'V'){
+   $pasted=ImportClipboardPhoto
+   if($pasted){$e.SuppressKeyPress=$true;$script:capPhotos=@($script:capPhotos)+@($pasted);SyncCaptureUI;SetStatus '已从剪贴板贴入图片。'}
+  }
+ })
+ $capSave.Add_Click({
+  $raw=$capInput.Text.Trim()
+  if(!$raw -and $script:capPhotos.Count -eq 0){SetStatus '随手写一句或附一张图再存吧。';return}
+  $topic='觉察'
+  if($raw -match '(?:^|\s)#([^\s#]+)'){$topic=$Matches[1]}
+  $body=($raw -replace '(?<!\S)#[^\s#]+[ \t]*','').Trim()
+  if(!$body){$body=if($raw){$raw}else{'留下一帧此刻画面'}}
+  $range=FmtRange $script:capMins
+  $entry=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');date=(Get-Date -Format 'yyyy-MM-dd');range=$range;topic=$topic;mood=$script:capMood;title=(JournalHeading $body);body=$body;fromTask=$script:capFromTask;photos=@($script:capPhotos)}
+  $all=@($entry)+@(LoadExperiences)
+  WriteExperiences $all;$script:exps=$all
+  $capInput.Text='';$script:capMood='';$script:capFromTask='';$script:capPhotos=@();SetCaptureOpen $false;RefreshNav
+  SetStatus "已记入 $range 时间段与经历手记。"
+ })
+ foreach($duration in @($focus15,$focus25,$focus45)){
+  $duration.Tag=[int]$duration.Text.TrimEnd('m')
+  $duration.Add_Click({
+   param($sender,$eventArgs)
+   $focusTimer.Stop()
+   $focusClock.Reset()
+   $script:focusRunning=$false
+   $script:focusTotalSec=([int]$sender.Tag) * 60
+   $script:focusRemainSec=$script:focusTotalSec
+   SyncFocusPlayback $script:focusPlayer $false $true
+   SyncFocusUI
+  })
+ }
+ $focusToggle.Add_Click({
+  if($script:focusRunning){
+   $focusClock.Stop()
+   $focusTimer.Stop()
+   UpdateFocusTime
+   if(!$script:focusRunning){return}
+   $script:focusRunning=$false
+   SetStatus '已暂停专注计时。'
+  }else{
+   $script:focusRunning=$true
+   $focusClock.Start()
+   $focusTimer.Start()
+   SetStatus '正在专注…'
+  }
+  SyncFocusPlayback $script:focusPlayer $script:focusRunning $false
+  SyncFocusUI
+ })
+ $focusRing.Add_Click({$focusToggle.PerformClick()})
+ $taskList.Add_SelectedIndexChanged({
+  if($taskList.SelectedIndex -ge 0 -and $taskList.SelectedIndex -lt $script:shown.Count){
+   if($script:justDone -and $script:shown[$taskList.SelectedIndex].id -ne $script:justDone.id){$script:justDone=$null}
+   $script:selectedTaskId=$script:shown[$taskList.SelectedIndex].id}
+  SyncTaskActions
+ })
+ function ToggleSelectedTask{
+  $idx=$taskList.SelectedIndex
+  if($idx -lt 0 -or $idx -ge $script:shown.Count){return}
+  if($script:shown[$idx].done){ReopenTask $script:shown[$idx]}
+  else{CompleteSelectedTask}
+ }
+ $taskList.Add_MouseClick({
+  param($sender,$e)
+  if($e.Button -eq 'Left' -and $e.X -lt 38 -and $sender.IndexFromPoint($e.Location) -ge 0){ToggleSelectedTask}
+ })
+ $taskList.Add_KeyDown({
+  param($sender,$e)
+  if($e.KeyCode -eq 'Space'){$e.SuppressKeyPress=$true;ToggleSelectedTask}
+ })
+ $taskList.Add_MouseDoubleClick({
+  param($sender,$e)
+  if($e.Button -ne 'Left' -or $e.X -lt 38 -or $sender.IndexFromPoint($e.Location) -lt 0){return}
+  if($taskList.SelectedIndex -ge 0 -and $taskList.SelectedIndex -lt $script:shown.Count){
+   $r=$script:shown[$taskList.SelectedIndex]
+   if($r.done){OpenCaptureForTask $r}else{ShowTaskDialog $r}
+  }
+ })
+ $form.Add_KeyDown({
+  param($s,$e)
+  if($e.Control -and $e.KeyCode -eq 'N'){$e.SuppressKeyPress=$true;ShowTaskDialog $null}
+  elseif($e.Control -and $e.KeyCode -eq 'K'){$e.SuppressKeyPress=$true;SwitchTab 'journal';$jSearchBox.Focus();$jSearchBox.SelectAll()}
+  elseif($e.KeyCode -eq 'Escape'){
+   if($script:capOpen){$e.SuppressKeyPress=$true;SetCaptureOpen $false}
+   elseif($null -ne $script:justDone){$e.SuppressKeyPress=$true;$script:justDone=$null;SyncTaskActions}
+  }
+ })
+ function SnoozeSelected([object]$delta){
+  try{
+   if($taskList.SelectedIndex -lt 0 -or $taskList.SelectedIndex -ge $script:shown.Count){return}
+   $old=$script:shown[$taskList.SelectedIndex];if($old.done){return}
+   $base=[datetime]::new([long]$old.end,[DateTimeKind]::Utc).ToLocalTime()
+   $now=Get-Date;$newSlot=$old.slot
+   if($delta -eq 'evening'){
+    $newSlot='evening';$target=$now.Date.AddHours(21)
+    if($target -le $now.AddMinutes(30)){$target=$now.AddHours(3)}
+    if($base -gt $target){$target=$base}
+   }else{
+    $ref=if($base -gt $now){$base}else{$now}
+    $target=$ref.AddMinutes([int]$delta)
+   }
+   $target=Get-Date -Date $target -Second 0 -Millisecond 0
+   $ns=@($old.leads|ForEach-Object {[int]$_}|Where-Object {$target.AddMinutes(-$_) -gt $now})
+   if($ns.Count -eq 0 -and @($old.leads).Count -gt 0){$ns=@(5);if($target.AddMinutes(-5) -le $now){$target=$now.AddMinutes(15)}}
+   $r=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');title=$old.title;topic=$old.topic;slot=$newSlot;focused=[bool]$old.focused;note=$old.note;end=$target.ToUniversalTime().Ticks.ToString();hasDeadline=$true;leads=$ns;done=$false}
+   CopyBackupTaskFields $old $r;Plan $r
+   try{WriteRecords (@($script:rows|Where-Object {$_.id -ne $old.id})+@($r))}catch{ClearPlan $r;throw}
+   ClearPlan $old
+   $script:selectedTaskId=$r.id;RefreshToday
+   SetStatus $(if(!$ns.Count){'已调整截止时间，保留无提醒设置。'}elseif($delta -eq 'evening'){'已移至今晚留白，旧提醒已清除并重新登记。'}else{"已顺延 $delta 分钟，系统提醒已同步重排。"})
+  }catch{Message $_.Exception.Message}
+ }
+ $actFocus.Add_Click({
+  if($taskList.SelectedIndex -lt 0 -or $taskList.SelectedIndex -ge $script:shown.Count){return}
+  $sel=$script:shown[$taskList.SelectedIndex]
+  $enable=!$sel.focused
+  foreach($x in $script:rows){$x.focused=($enable -and $x.id -eq $sel.id -and !$x.done)}
+  WriteRecords $script:rows;RefreshToday
+  SetStatus $(if($enable){"已将「$($sel.title)」设为当前专注。"}else{'已取消专注标记。'})
+ })
+ $actS15.Add_Click({SnoozeSelected 15})
+ $actS30.Add_Click({SnoozeSelected 30})
+ $actEve.Add_Click({SnoozeSelected 'evening'})
+ $actEdit.Add_Click({if($taskList.SelectedIndex -ge 0 -and $taskList.SelectedIndex -lt $script:shown.Count){ShowTaskDialog $script:shown[$taskList.SelectedIndex]}})
+ function CompleteSelectedTask{
+  try{
+   if($taskList.SelectedIndex -lt 0 -or $taskList.SelectedIndex -ge $script:shown.Count){return}
+   $r=$script:shown[$taskList.SelectedIndex];if($r.done){return}
+   $previousFocus=$r.focused;$r.done=$true;$r.focused=$false
+   $priorStamp=$r.completedAt
+   $r | Add-Member -NotePropertyName completedAt -NotePropertyValue (TicksToEpochMs ([datetime]::UtcNow.Ticks)) -Force
+   try{WriteRecords $script:rows}catch{$r.done=$false;$r.focused=$previousFocus;$r.completedAt=$priorStamp;throw}
+   ClearPlan $r
+   $script:justDone=$r;$script:selectedTaskId=$null
+   RefreshToday;SetStatus "「$($r.title)」已完成，未触发的系统提醒已清理。"
+  }catch{Message $_.Exception.Message}
+ }
+ $actDone.Add_Click({CompleteSelectedTask})
+ function OpenCaptureForTask($t){
+  if(!$t){return}
+  $script:justDone=$null
+  if($capInput.Text.Trim() -or $script:capPhotos.Count){
+   SetCaptureOpen $true;SyncTaskActions;SetStatus '你还有一段手记没存。先保存这一段，再从已完成的待办写手记。'
+   return
+  }
+  $script:capFromTask=[string]$t.title
+  $capInput.Text="#$($t.topic) 完成了「$($t.title)」："
+  SetCaptureOpen $true;SyncTaskActions
+  $capInput.SelectionStart=$capInput.Text.Length
+ }
+ $actToExp.Add_Click({if($taskList.SelectedIndex -ge 0 -and $taskList.SelectedIndex -lt $script:shown.Count){OpenCaptureForTask $script:shown[$taskList.SelectedIndex]}})
+ $doneBannerWrite.Add_Click({OpenCaptureForTask $script:justDone})
+ $doneBannerDismiss.Add_Click({$script:justDone=$null;SyncTaskActions})
+ function ReopenTask($task){
+  try{
+   if(!$task){return}
+   $r=$script:rows|Where-Object {$_.id -eq $task.id}|Select-Object -First 1
+   if($r -and $r.done){
+    $r.done=$false
+    $r | Add-Member -NotePropertyName completedAt -NotePropertyValue 0 -Force
+    $now=Get-Date
+    $futureLeads=@($r.leads|ForEach-Object {[int]$_}|Where-Object {[datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime().AddMinutes(-$_) -gt $now})
+    if($futureLeads.Count -gt 0){$r.leads=$futureLeads;Plan $r}
+    try{WriteRecords $script:rows}catch{if($futureLeads.Count -gt 0){ClearPlan $r};throw}
+    $script:selectedTaskId=$r.id
+   }
+   $script:justDone=$null;RefreshToday;SetStatus '已撤回完成状态。'
+  }catch{RefreshToday;Message $_.Exception.Message}
+ }
+ $doneBannerUndo.Add_Click({ReopenTask $script:justDone})
+ $jNewBtn.Add_Click({ShowExpDialog $null})
+ $expList.Add_SelectedIndexChanged({SyncJournalActions})
+ $expList.Add_KeyDown({param($sender,$e)if($e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;$jEditBtn.PerformClick()}})
+ $expList.Add_DoubleClick({if($expList.SelectedIndex -ge 0 -and $expList.SelectedIndex -lt $script:expShown.Count){ShowExpDialog $script:expShown[$expList.SelectedIndex]}})
+ $jEditBtn.Add_Click({if($expList.SelectedIndex -ge 0 -and $expList.SelectedIndex -lt $script:expShown.Count){ShowExpDialog $script:expShown[$expList.SelectedIndex]}})
+ $jDelBtn.Add_Click({
+  if($expList.SelectedIndex -lt 0 -or $expList.SelectedIndex -ge $script:expShown.Count){return}
+  $x=$script:expShown[$expList.SelectedIndex]
+  $ans=[Windows.Forms.MessageBox]::Show("确定删除这条经历手记？",'删除手记',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
+  if($ans -ne [Windows.Forms.DialogResult]::Yes){return}
+  $left=@(LoadExperiences|Where-Object {$_.id -ne $x.id})
+  WriteExperiences $left;CleanupUnusedPhotos (@($left)+@([pscustomobject]@{photos=$script:capPhotos}))
+  RefreshJournal;SetStatus '已删除经历手记并清理未引用的照片附件。'
+ })
+ $actDel.Add_Click({
+  try{
+   if($taskList.SelectedIndex -lt 0 -or $taskList.SelectedIndex -ge $script:shown.Count){return}
+   $r=$script:shown[$taskList.SelectedIndex]
+   $ans=[Windows.Forms.MessageBox]::Show("确定删除「$($r.title)」？相关未触发的系统提醒也会一并取消。",'删除任务',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
+   if($ans -ne [Windows.Forms.DialogResult]::Yes){return}
+   WriteRecords (@($script:rows|Where-Object {$_.id -ne $r.id}))
+   ClearPlan $r;$script:selectedTaskId=$null;RefreshToday;SetStatus '已删除任务并清理对应系统提醒。'
+  }catch{Message $_.Exception.Message}
+ })
+ function ClaimSelected([string]$slotChoice){
+  try{
+   if($poolList.SelectedIndex -lt 0 -or $poolList.SelectedIndex -ge $script:poolShown.Count){Message '请先选择一条待领行动。';return}
+   $p=$script:poolShown[$poolList.SelectedIndex]
+   $now=Get-Date
+   $dt=if($slotChoice -eq 'evening'){$t=$now.Date.AddHours(21);if($t -le $now.AddMinutes(45)){$now.AddHours(3)}else{$t}}else{$now.AddMinutes([Math]::Max(45,[int]$p.mins+20))}
+   $dt=Get-Date -Date $dt -Second 0 -Millisecond 0
+   $ns=@($p.leads|ForEach-Object {[int]$_}|Where-Object {$dt.AddMinutes(-$_) -gt $now})
+   if($ns.Count -eq 0){$ns=@(10)}
+   $r=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');title=$p.title;topic=$p.topic;slot=$slotChoice;focused=$false;note=$p.hint;end=$dt.ToUniversalTime().Ticks.ToString();leads=$ns;done=$false}
+   Plan $r
+   try{WriteRecords (@($script:rows)+@($r))}catch{ClearPlan $r;throw}
+   $script:taskFilter=0;$script:justDone=$null;$script:selectedTaskId=$r.id;SwitchTab 'today'
+   SetStatus ("已将「$($p.title)」领入" + $(if($slotChoice -eq 'evening'){'今晚留白'}else{'今日专注'}) + '，并登记系统提醒。')
+  }catch{Message $_.Exception.Message}
+ }
+ $pClaimDay.Add_Click({ClaimSelected 'day'})
+ $pClaimEve.Add_Click({ClaimSelected 'evening'})
+ $pAddTpl.Add_Click({
+  $d=New-Object Windows.Forms.Form;$d.Text='新增待领模板';$d.ClientSize=New-Object Drawing.Size(420,236);$d.StartPosition='CenterParent';$d.FormBorderStyle='FixedDialog';$d.MaximizeBox=$false;$d.MinimizeBox=$false;$d.BackColor=$C_CANVAS;$d.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+  $null=AddCtrl $d Label '微行动名称' 18 14 120 18;$tbT=AddCtrl $d TextBox '' 18 36 384 26;$tbT.BorderStyle='FixedSingle'
+  $null=AddCtrl $d Label '主题' 18 70 60 18;$cbTp=AddCtrl $d ComboBox '' 18 92 140 24;$cbTp.DropDownStyle='DropDownList';foreach($tp in @('觉察','阅读','身体','节律')){[void]$cbTp.Items.Add($tp)};$cbTp.SelectedIndex=0
+  $null=AddCtrl $d Label '预计分钟' 176 70 80 18;$tbM=AddCtrl $d TextBox '20' 176 92 80 24;$tbM.BorderStyle='FixedSingle'
+  $null=AddCtrl $d Label '轻提示（可选）' 18 126 140 18;$tbH=AddCtrl $d TextBox '' 18 148 384 26;$tbH.BorderStyle='FixedSingle'
+  $okB=AddCtrl $d Button '保存模板' 312 188 90 32;StyleBtn $okB $C_ACCENT $C_ON_ACCENT $null
+  $okB.Add_Click({
+   if(!$tbT.Text.Trim()){Message '请输入名称';return}
+   $mins=20;if($tbM.Text -match '^[1-9][0-9]{0,2}$'){$mins=[int]$tbM.Text}
+   $item=[pscustomobject]@{id='p_'+[guid]::NewGuid().ToString('N').Substring(0,8);title=$tbT.Text.Trim();topic=[string]$cbTp.SelectedItem;mins=$mins;leads=@(10);hint=$tbH.Text.Trim()}
+   WritePool (@($item)+@(LoadPool));$d.DialogResult=[Windows.Forms.DialogResult]::OK;$d.Close()
+  })
+  if($d.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){RefreshPool;SetStatus '已加入待领池。'}
+ })
+ $pDelTpl.Add_Click({
+  if($poolList.SelectedIndex -lt 0 -or $poolList.SelectedIndex -ge $script:poolShown.Count){return}
+  $p=$script:poolShown[$poolList.SelectedIndex]
+  $left=@($script:pool|Where-Object {$_.id -ne $p.id})
+  if($left.Count -eq 0){Message '至少保留一条待领模板。';return}
+  WritePool $left;RefreshPool;SetStatus '已从待领池移除模板。'
+ })
+
+ $script:exps=@(LoadExperiences)
+ $script:pool=@(LoadPool)
+ ApplyTheme $script:themeKey
+ SetStatus '退出窗口后由 Windows 任务计划程序准点提醒 · 快捷键 Ctrl+N 新建 · Ctrl+K 搜手记'
+ $deadlineTimer=New-Object Windows.Forms.Timer
+ $deadlineTimer.Interval=60000
+ $deadlineTimer.Add_Tick({
+  $tDate.Text=(Get-Date).ToString('MM 月 dd 日 · dddd',[Globalization.CultureInfo]::GetCultureInfo('zh-CN'))
+  if($script:tab -ne 'today'){return}
+  $nowTicks=[datetime]::UtcNow.Ticks
+  $n=@($script:rows|Where-Object {IsTaskOverdue $_ $nowTicks}).Count
+  if($n -ne $script:lastOverdueCount -or $script:dayShown -ne (Get-Date).Date){RefreshToday}else{$taskList.Invalidate()}
+ })
+ $deadlineTimer.Start()
+ $form.Add_FormClosing({
+  param($sender,$eventArgs)
+  if($eventArgs.CloseReason -eq [Windows.Forms.CloseReason]::UserClosing -and ($capInput.Text.Trim() -or $script:capPhotos.Count)){
+   $answer=[Windows.Forms.MessageBox]::Show($sender,'随手记还没保存，确定要放弃并退出吗？','未保存的手记','YesNo','Question','Button2')
+   if($answer -ne [Windows.Forms.DialogResult]::Yes){
+    $eventArgs.Cancel=$true;SwitchTab 'today';SetCaptureOpen $true
+   }
+  }
+ })
+ $form.Add_FormClosed({$deadlineTimer.Dispose()})
+ $form.Add_Shown({
+  if($script:loadNote){Message $script:loadNote}
+  try{$swept=Sweep $script:rows;if($swept){SetStatus ('已清理 '+$swept+' 个已失效的系统提醒。')}}catch{Log ('sweep failed: '+$_.Exception.Message)}
+ })
+ [void]$form.ShowDialog()
+}finally{$mutex.ReleaseMutex();$mutex.Dispose()}

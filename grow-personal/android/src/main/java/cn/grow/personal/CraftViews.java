@@ -230,6 +230,7 @@ public class CraftViews {
                 hill.close();
             }
             p.setStyle(Paint.Style.FILL);
+            p.setAlpha(255);
             p.setShader(skySh);
             canvas.drawRect(b, p);
             p.setShader(glowSh);
@@ -240,6 +241,7 @@ public class CraftViews {
             canvas.drawOval(w * 0.35f, h * 0.72f, w * 1.15f, h * 0.94f, p);
             p.setColor(sc.hillFar);
             canvas.drawPath(hill, p);
+            p.setAlpha(255);
             p.setShader(veilSh);
             canvas.drawRect(b, p);
             p.setShader(null);

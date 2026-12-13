@@ -79,6 +79,19 @@ SyncFocusPlayback `$player `$false `$false
 SyncFocusPlayback `$player `$true `$false
 SyncFocusPlayback `$player `$false `$true
 if (`$player.history -ne 'play pause play stop ') { throw 'Music did not follow the timer' }
+# Task urgency and journal excerpts are shared with the WinForms views.
+`$now = [datetime]::new(2026,12,13,10,0,0)
+if ((Countdown (`$now.AddMinutes(100)) `$now) -ne '1 小时 40 分后') { throw 'Countdown rounded hours up' }
+if ((Countdown (`$now.AddMinutes(-100)) `$now) -ne '已过 1 小时') { throw 'Elapsed hours rounded up' }
+`$sampleTask = [pscustomobject]@{end=`$now.Ticks;done=`$false;leads=@();hasDeadline=`$false}
+if (IsTaskOverdue `$sampleTask `$now.Ticks) { throw 'Untimed task counted as overdue' }
+`$sampleTask.hasDeadline=`$true
+if (!(IsTaskOverdue `$sampleTask `$now.Ticks)) { throw 'Deadline without a reminder was missed' }
+`$sampleTask.done=`$true
+if (IsTaskOverdue `$sampleTask `$now.Ticks) { throw 'Completed task counted as overdue' }
+`$story = "下过雨``n天亮了" + ('风' * 50000)
+`$preview = JournalPreview ([pscustomobject]@{title=(JournalHeading `$story);body=`$story})
+if (`$preview.title -ne '下过雨' -or !`$preview.excerpt.StartsWith('天亮了') -or `$preview.excerpt.Length -gt 320) { throw 'Journal preview lost line boundaries or repeated heading' }
 # Test A: 3 Oriental paper themes
 foreach (`$k in @('xuan','linen','night')) {
   SetPalette `$k

@@ -69,20 +69,7 @@ public class GrowWidget extends AppWidgetProvider {
 
     static void updateWidgets(Context c, AppWidgetManager mgr, int[] ids) {
         Store.GlobalStats gs = Store.computeGlobalStats(c, 0);
-        ArrayList<JSONObject> active = new ArrayList<>();
-        try {
-            for (Object raw : Alarms.db(c).getAll().values()) {
-                if (raw == null) continue;
-                JSONObject t = new JSONObject(raw.toString());
-                if (!t.optBoolean("done")) active.add(t);
-            }
-            Collections.sort(active, (a, b) -> {
-                int cmp = Integer.compare(a.optInt("sortOrder", 999), b.optInt("sortOrder", 999));
-                if (cmp != 0) return cmp;
-                return Long.compare(a.optLong("createdAt", 0L), b.optLong("createdAt", 0L));
-            });
-        } catch (Throwable ignored) {}
-
+        ArrayList<JSONObject> active = TaskQueue.load(c, false);
         JSONObject topTask = active.isEmpty() ? null : active.get(0);
         String titleTxt = gs.todayMins > 0
             ? ("今日已专注 " + Store.formatDurationCn(gs.todayMins))

@@ -75,7 +75,9 @@ public class TabTodo {
             permPill.setLayoutParams(lp);
         }
 
-        addTopIconBtn(m, top, "clock", "未来倒计时", v -> showCountdownsDialog(m));
+        Button quick = m.styledButton(top, "快记", m.ACCENT_SOFT, m.ACCENT, 0, 16, 12, 8, v -> m.captureTask());
+        quick.setMinimumHeight(m.dp(38));
+        quick.setContentDescription("随手添加待办");
         addTopIconBtn(m, top, "plus", "新建待办", v -> m.editTask(null));
         addTopIconBtn(m, top, "more", "快捷菜单", v -> showQuickMenu(m));
 
@@ -1247,6 +1249,7 @@ public class TabTodo {
         addQuickTile(m, topGrid, 0xFF3E7BFA, "chart", "专注记录", v -> {
             if (holder[0] != null) holder[0].dismiss();
             m.tab = 3;
+            m.journalSessions = true;
             m.home();
         });
         addQuickTile(m, topGrid, 0xFFAF52DE, "palette", "外观调色", v -> {

@@ -142,6 +142,22 @@ def test_music():
     wait_for_music(True)
     assert locate(**row("前奏曲")).get("selected") == "true"
     press(text="收起")
+    press(text="快记")
+    press(**row("快记标题"))
+    device("input", "text", "CallBack")
+    dismiss_keyboard()
+    device("input", "keyevent", "KEYCODE_BACK")
+    press(text="快记")
+    assert locate(**row("快记标题")).get("text") == "CallBack"
+    press(text="接着做")
+    locate(text="暂停")
+    wait_for_music(True)
+    xml = command("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/tasks.xml")
+    active = sorted((t for t in (json.loads(x.text) for x in ElementTree.fromstring(xml).findall("string"))
+                     if not t.get("done")), key=lambda t: t["sortOrder"])
+    assert active[1]["title"] == "CallBack" and active[1]["leads"] == [] and not active[1]["hasDeadline"]
+    assert active[0]["title"] == "深度阅读与批注整理"
+    print("UX_CHECK capture=restored next=second timer=running music=playing", flush=True)
     press(text="暂停")
     wait_for_music(False)
     press(text="继续")

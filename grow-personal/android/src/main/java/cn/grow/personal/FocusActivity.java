@@ -329,6 +329,13 @@ public class FocusActivity extends Activity {
         icSound = new CraftViews.ActionGlyphView(this, "sound", Color.WHITE);
         btnSound = dockIconAction(bar, icSound, "音乐", v -> showAmbientSoundSheet());
 
+        dockIconAction(bar, new CraftViews.ActionGlyphView(this, "pen", Color.WHITE), "快记", v -> {
+            if (isFinishing() || isDestroyed()) return;
+            AlertDialog sheet = QuickCapture.sheet(this, Themes.byKey(Store.getThemeKey(this)), taskId, "", () -> {});
+            trackDialog(sheet);
+            sheet.show();
+        });
+
         icPlay = new CraftViews.ActionGlyphView(this, "pause", Color.WHITE);
         btnPlay = dockIconAction(bar, icPlay, "暂停", v -> {
             if (finished) showReflectionDialog();

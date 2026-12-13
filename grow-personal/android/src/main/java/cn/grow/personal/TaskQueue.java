@@ -1,0 +1,78 @@
+package cn.grow.personal;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+final class TaskQueue {
+    enum Placement { END, NEXT }
+
+    static ArrayList<JSONObject> load(Context c, boolean includeDone) {
+        ArrayList<JSONObject> rows = new ArrayList<>();
+        for (Object raw : Alarms.db(c).getAll().values()) {
+            try {
+                JSONObject t = new JSONObject(String.valueOf(raw));
+                if (!t.optString("id").isEmpty() && (includeDone || !t.optBoolean("done"))) rows.add(t);
+            } catch (JSONException ignored) {}
+        }
+        rows.sort(Comparator.comparing((JSONObject t) -> t.optBoolean("done"))
+            .thenComparingInt(t -> t.optInt("sortOrder", Integer.MAX_VALUE))
+            .thenComparingLong(t -> t.optLong("createdAt"))
+            .thenComparing(t -> t.optString("id")));
+        return rows;
+    }
+
+    static int anchor(List<JSONObject> rows, String id, String setId) {
+        int first = -1;
+        for (int i = 0; i < rows.size(); i++) {
+            JSONObject t = rows.get(i);
+            if (!setId.isEmpty() && !setId.equals(t.optString("setId"))) continue;
+            if (first < 0) first = i;
+            if (t.optString("id").equals(id)) return i;
+        }
+        return first;
+    }
+
+    static void persist(Context c, List<JSONObject> rows) throws JSONException {
+        SharedPreferences db = Alarms.db(c);
+        SharedPreferences.Editor edit = db.edit(), rollback = db.edit();
+        for (int i = 0; i < rows.size(); i++) {
+            JSONObject row = rows.get(i);
+            String id = row.getString("id");
+            String old = db.getString(id, null);
+            if (old != null && row.optInt("sortOrder", -1) == i) continue;
+            if (old == null) rollback.remove(id); else rollback.putString(id, old);
+            edit.putString(id, row.put("sortOrder", i).toString());
+        }
+        if (!edit.commit()) {
+            rollback.commit();
+            throw new JSONException("保存失败，请检查存储空间");
+        }
+        GrowWidget.refreshAll(c);
+    }
+
+    static void capture(Context c, String title, Placement placement, String currentId, String setId) throws JSONException {
+        String name = title.trim();
+        if (name.isEmpty() || name.length() > 100) throw new JSONException("请输入 1 至 100 字的待办");
+        ArrayList<JSONObject> rows = load(c, false);
+        int anchor = anchor(rows, currentId, setId);
+        int index = placement == Placement.NEXT && anchor >= 0 ? anchor + 1 : rows.size();
+        String id = UUID.randomUUID().toString();
+        long now = System.currentTimeMillis();
+        JSONObject task = new JSONObject()
+            .put("id", id).put("title", name).put("createdAt", now)
+            .put("setId", setId).put("slot", "day").put("topic", "行动")
+            .put("end", now).put("hasDeadline", false).put("leads", new JSONArray())
+            .put("focusMins", Store.getDefaultFocusMins(c)).put("focused", false)
+            .put("scene", Math.floorMod(id.hashCode(), Themes.SCENES.length))
+            .put("isHabit", false).put("done", false);
+        rows.add(index, task);
+        persist(c, rows);
+    }
+}

@@ -388,7 +388,7 @@ public class Main extends Activity {
             intent.removeExtra("openNewTask");
             tab = 0;
             home();
-            if (page != null) page.post(() -> editTask(null));
+            if (page != null) page.post(this::captureTask);
         }
     }
 
@@ -402,7 +402,7 @@ public class Main extends Activity {
         Intent in = getIntent();
         if (in != null && in.getBooleanExtra("openNewTask", false)) {
             in.removeExtra("openNewTask");
-            if (page != null) page.post(() -> editTask(null));
+            if (page != null) page.post(this::captureTask);
         }
         try { report(missing); } catch (Throwable ignored) {}
     }
@@ -600,21 +600,17 @@ public class Main extends Activity {
 
     // ---- Tasks & Reminders ----
     ArrayList<JSONObject> loadAllTasks() {
-        ArrayList<JSONObject> records = new ArrayList<>();
-        try {
-            for (Object raw : Alarms.db(this).getAll().values()) {
-                if (raw == null) continue;
-                try { records.add(new JSONObject(raw.toString())); } catch (JSONException ignored) {}
-            }
-            Collections.sort(records, (a, b) -> {
-                int c = Boolean.compare(a.optBoolean("done"), b.optBoolean("done"));
-                if (c != 0) return c;
-                c = Integer.compare(a.optInt("sortOrder", 999), b.optInt("sortOrder", 999));
-                if (c != 0) return c;
-                return Long.compare(a.optLong("createdAt", 0L), b.optLong("createdAt", 0L));
-            });
-        } catch (Exception ignored) {}
-        return records;
+        return TaskQueue.load(this, true);
+    }
+
+    void captureTask() {
+        if (isFinishing() || isDestroyed()) return;
+        AlertDialog sheet = QuickCapture.sheet(this, th, "", filterSetId, () -> {
+            todoFilter = 0;
+            home();
+        });
+        trackDialog(sheet);
+        sheet.show();
     }
 
     void toggleTaskDone(JSONObject t) {
@@ -1673,10 +1669,7 @@ public class Main extends Activity {
 
     void moveTaskOrder(JSONObject target, int delta) {
         try {
-            ArrayList<JSONObject> active = new ArrayList<>();
-            for (JSONObject r : loadAllTasks()) {
-                if (!r.optBoolean("done")) active.add(r);
-            }
+            ArrayList<JSONObject> active = TaskQueue.load(this, false);
             String tid = target.optString("id");
             int idx = -1;
             for (int i = 0; i < active.size(); i++) {
@@ -1687,14 +1680,7 @@ public class Main extends Activity {
             if (nextIdx == idx) { note(delta < 0 ? "已在最顶部" : "已在最底部"); return; }
             JSONObject moved = active.remove(idx);
             active.add(nextIdx, moved);
-            SharedPreferences.Editor ed = Alarms.db(this).edit();
-            for (int i = 0; i < active.size(); i++) {
-                JSONObject item = active.get(i);
-                item.put("sortOrder", i);
-                ed.putString(item.getString("id"), item.toString());
-            }
-            if (!ed.commit()) { note("顺序保存失败"); return; }
-            GrowWidget.refreshAll(this);
+            TaskQueue.persist(this, active);
             home();
             if (nextIdx == 0) activeScroll.scrollTo(0, 0);
         } catch (Exception e) { note(e.getMessage()); }

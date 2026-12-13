@@ -1,0 +1,62 @@
+name: Publish tested reader preview
+on:
+  push:
+    branches: ['delivery/reader-preview-1']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD: '49131778098'
+      QA: '49132204461'
+      SOURCE: 'ffc68cb0e60408abef4ba1462bf3afdf509795f9'
+      TAG: 'reader-preview-1'
+    steps:
+      - name: Verify builds, signature and package names
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/$BUILD --jq '.head_sha + " " + .conclusion')" = "$SOURCE success"
+          test "$(gh api repos/$GH_REPO/actions/runs/$QA --jq '.head_sha + " " + .conclusion')" = "5ba85532617e49cbcbb947ce5da1ebbedab9c8d4 success"
+          test "$(gh api repos/$GH_REPO/commits/main --jq .sha)" = "$SOURCE"
+          gh run download "$BUILD" -n Grow-Windows -D windows
+          gh run download "$BUILD" -n Grow-Android-preview -D android
+          gh run download "$QA" -n mobile-ui -D ui
+          gh run download "$QA" -n desktop-ui -D ui
+          test -s windows/Grow.cmd
+          test "$(ls windows/Music/*.mp3 | wc -l)" -eq 6
+          (cd windows && zip -qr ../Grow-Windows.zip Grow.cmd Music)
+          unzip -tq Grow-Windows.zip
+          cp android/*.apk Grow-Android-preview.apk
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs Grow-Android-preview.apk
+          "$tools/aapt" dump badging Grow-Android-preview.apk > app.info
+          grep -F "package: name='cn.grow.personal.focus.flow'" app.info
+          sha256sum Grow-Android-preview.apk Grow-Windows.zip > SHA256SUMS.txt
+          cat > release.md <<'NOTES'
+          ## 待办和手记有了新的打开方式
+
+          - 安卓点「清单」集中浏览，点「重点」展开第一项。清单左侧圆圈标记完成，右侧三角开始专注，置顶可调整先后。重启后保留视图选择。
+          - 安卓「待办 → ⋮ → 查找待办」可搜标题、主题、备注和步骤。查找范围为全部未完成任务，进入待办集后只查集内。
+          - Windows 用 Ctrl+F 搜索当前筛选下的任务，Enter 选中首项。按 Ctrl+↑ 或 Ctrl+↓ 调整可见任务的顺序，专注项固定在最前。用「调整时间」顺延截止。
+          - 安卓点手记正文或「静读」，Windows 双击手记或按 Enter。可以调字号、按筛选结果翻篇，点「编辑」再改内容。Windows 还可按 Alt+← 或 Alt+→ 翻篇，Esc 返回。
+          - 本次未引入新的运行时依赖，也不需要把手记或待办传到外部网站。
+
+          ## 安装前
+
+          安卓体验版采用独立包名和临时调试签名，名称为「向内生长·轻阅」，可以与正式版、今日计划和专注体验版并存，数据独立。请先在原应用导出备份，在新应用导入并核对，保留原应用。体验版后续不保证能覆盖安装，换版本前先导出备份。两边都导入同一任务并开启通知可能造成重复提醒。
+
+          Windows 沿用已有本地数据。先导出备份，关闭旧窗口，再完整解压 Grow-Windows.zip 并运行 Grow.cmd。正式版更新渠道保持不变。
+
+          下方截图均为演示数据。
+          NOTES
+          for name in list todo today reader lookup narrow focus journal desktop search desktop-reader desktop-journal wide; do
+            test -s "ui/$name.png"
+          done
+          gh release create "$TAG" --target "$SOURCE" --prerelease --latest=false --title '向内生长 · 清单与静读体验版' --notes-file release.md Grow-Android-preview.apk Grow-Windows.zip SHA256SUMS.txt ui/{list,todo,today,reader,lookup,narrow,focus,journal,desktop,search,desktop-reader,desktop-journal,wide}.png
+          gh release download "$TAG" -p Grow-Android-preview.apk -p Grow-Windows.zip -D verified
+          (cd verified && sha256sum -c ../SHA256SUMS.txt)

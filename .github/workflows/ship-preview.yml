@@ -1,0 +1,60 @@
+name: Publish tested focus preview
+on:
+  push:
+    branches: ['delivery/focus-preview-1']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD: '49121497258'
+      QA: '49121636774'
+      SOURCE: 'f77cd36a28be81144d43e639e765adeeeccd4210'
+      TAG: 'focus-preview-1'
+    steps:
+      - name: Verify builds, signature and package names
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/$BUILD --jq '.head_sha + " " + .conclusion')" = "$SOURCE success"
+          test "$(gh api repos/$GH_REPO/actions/runs/$QA --jq '.head_sha + " " + .conclusion')" = "03d5f3c81a0017c979a8988970c111d2eb9cea99 success"
+          test "$(gh api repos/$GH_REPO/commits/main --jq .sha)" = "$SOURCE"
+          gh run download "$BUILD" -n Grow-Windows -D windows
+          gh run download "$BUILD" -n Grow-Android-preview -D android
+          gh run download "$QA" -n mobile-ui -D ui
+          gh run download "$QA" -n desktop-ui -D ui
+          test -s windows/Grow.cmd
+          test "$(ls windows/Music/*.mp3 | wc -l)" -eq 6
+          (cd windows && zip -qr ../Grow-Windows.zip Grow.cmd Music)
+          unzip -tq Grow-Windows.zip
+          cp android/*.apk Grow-Android-preview.apk
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs Grow-Android-preview.apk
+          "$tools/aapt" dump badging Grow-Android-preview.apk > app.info
+          grep -F "package: name='cn.grow.personal.focus.preview'" app.info
+          sha256sum Grow-Android-preview.apk Grow-Windows.zip > SHA256SUMS.txt
+          cat > release.md <<'NOTES'
+          ## 专注时，也能随手记下一件事
+
+          - 安卓在待办页或专注页点「快记」。先记下会放到末尾，接着做会排在当前项后。输入中途退出，再打开可续写。
+          - Windows 支持拖动窗口边缘、最大化。Ctrl+J 进入快记，Enter 放到末尾，Ctrl+Enter 排在当前项后。
+          - 安卓可直接勾选下一步、撤回步骤，从「手记 → 今日回望」选一件完成的任务写感受。
+
+          ## 安装前
+
+          安卓体验版采用独立包名和临时调试签名，与正式版并存，数据独立。建议先用样例体验，勿卸载正式版。体验版后续不保证能覆盖安装，换版本前先导出备份。两边都导入同一任务并开启通知可能造成重复提醒。
+
+          Windows 沿用已有本地数据。先导出备份，关闭旧窗口，再完整解压 Grow-Windows.zip 并运行 Grow.cmd。正式版更新渠道保持不变。
+
+          下方截图均为演示数据。
+          NOTES
+          for name in todo focus quick journal reflection desktop wide desktop-journal; do
+            test -s "ui/$name.png"
+          done
+          gh release create "$TAG" --target "$SOURCE" --prerelease --latest=false --title '向内生长 · 快记与专注体验版' --notes-file release.md Grow-Android-preview.apk Grow-Windows.zip SHA256SUMS.txt ui/{todo,focus,quick,journal,reflection,desktop,wide,desktop-journal}.png
+          gh release download "$TAG" -p Grow-Android-preview.apk -p Grow-Windows.zip -D verified
+          (cd verified && sha256sum -c ../SHA256SUMS.txt)

@@ -350,7 +350,9 @@ def test_form(apk):
     press(**row("设为首项 " + first_task))
     locate(**row("任务操作 " + first_task))
     screenshot("todo-priority.png")
+    device("wm", "density", "520")
     test_music()
+    device("wm", "density", "340")
     if Path("legacy.apk").is_file():
         test_experience()
     title = "Reading-" + uuid.uuid4().hex[:6]

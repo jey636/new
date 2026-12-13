@@ -65,6 +65,16 @@ Add-Type -AssemblyName System.Drawing
 `$logFile = Join-Path `$dir 'notify.log'
 New-Item -ItemType Directory -Path `$attDir -Force | Out-Null
 $pureLib
+`$demo = @(
+ [pscustomobject]@{id='a';title='work';focused=`$true;end='90';done=`$false;leads=@(15)},
+ [pscustomobject]@{id='b';title='later';focused=`$false;end='40';done=`$false;leads=@(5)},
+ [pscustomobject]@{id='c';title='done';focused=`$false;end='20';done=`$true;leads=@()}
+)
+`$queue = @(QuickTaskRows `$demo ' call ' `$true)
+`$queue = @(QuickTaskRows `$queue 'email' `$false)
+`$ordered = @(OrderedTasks `$queue)
+if ((`$ordered.title -join ',') -cne 'work,call,later,email,done' -or `$demo[0].PSObject.Properties['sortOrder']) { throw 'Unexpected task order or input mutation' }
+if ((HasTaskDeadline `$ordered[1]) -or `$ordered[1].leads.Count -or `$ordered[0].leads[0] -ne 15) { throw 'Quick capture changed reminders' }
 `$tracks = @(FindFocusTracks '$($cmdPath.Replace("'","''"))')
 if (`$tracks.Count -ne 6 -or `$tracks[0].path -eq `$tracks[1].path) { throw 'Missing bundled music' }
 foreach (`$track in `$tracks) {

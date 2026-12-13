@@ -146,11 +146,20 @@ public class FocusActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackground(new CraftViews.FullSceneDrawable(Themes.sceneAt(sceneIdx)));
 
+        LinearLayout frame = new LinearLayout(this);
+        frame.setOrientation(LinearLayout.VERTICAL);
+        root.addView(frame, new FrameLayout.LayoutParams(-1, -1));
+        ScrollView viewport = new ScrollView(this);
+        viewport.setFillViewport(true);
+        viewport.setVerticalScrollBarEnabled(false);
+        frame.addView(viewport, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding(dp(24), dp(18), dp(24), dp(24));
-        root.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        viewport.addView(col, new ScrollView.LayoutParams(-1, -2));
+        boolean compact = getResources().getConfiguration().screenWidthDp < 380;
+        int inset = dp(compact ? 10 : 20);
+        frame.setPadding(inset, dp(12), inset, dp(10));
 
         // Top Bar
         LinearLayout top = new LinearLayout(this);
@@ -194,6 +203,8 @@ public class FocusActivity extends Activity {
             sceneBtn.setText("画卷 · " + Themes.sceneAt(sceneIdx).name);
         });
         CraftViews.attachPressScale(sceneBtn);
+        sceneBtn.setSingleLine(true);
+        sceneBtn.setEllipsize(android.text.TextUtils.TruncateAt.END);
         top.addView(sceneBtn);
 
         // Inspirational Quote (Video 00:29)
@@ -310,10 +321,19 @@ public class FocusActivity extends Activity {
         barBg.setCornerRadius(dp(28));
         barBg.setStroke(dp(1), 0x45FFFFFF);
         bar.setBackground(barBg);
-        bar.setPadding(dp(10), dp(8), dp(10), dp(8));
+        bar.setPadding(dp(2), dp(6), dp(2), dp(6));
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bLp.setMargins(dp(4), 0, dp(4), dp(8));
-        col.addView(bar, bLp);
+        frame.addView(bar, bLp);
+        viewport.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            int height = b - t;
+            quoteBox.setVisibility(height < dp(615) ? View.GONE : View.VISIBLE);
+            int size = Math.max(dp(140), Math.min(dp(236), height - dp(248)));
+            if (rLp.height != size) {
+                rLp.height = rLp.width = size;
+                ring.setLayoutParams(rLp);
+            }
+        });
 
         icKeep = new CraftViews.ActionGlyphView(this, keepOn ? "sun" : "moon", Color.WHITE);
         btnKeep = dockIconAction(bar, icKeep, keepOn ? "常亮" : "自动", v -> {
@@ -373,10 +393,10 @@ public class FocusActivity extends Activity {
                     l = in.getSystemWindowInsetLeft(); t = in.getSystemWindowInsetTop();
                     r = in.getSystemWindowInsetRight(); b = in.getSystemWindowInsetBottom();
                 }
-                int pl = dp(24) + l, pt = dp(18) + t, pr = dp(24) + r, pb = dp(24) + b;
-                if (col.getPaddingLeft() != pl || col.getPaddingTop() != pt
-                        || col.getPaddingRight() != pr || col.getPaddingBottom() != pb) {
-                    col.setPadding(pl, pt, pr, pb);
+                int pl = inset + l, pt = dp(12) + t, pr = inset + r, pb = dp(10) + b;
+                if (frame.getPaddingLeft() != pl || frame.getPaddingTop() != pt
+                        || frame.getPaddingRight() != pr || frame.getPaddingBottom() != pb) {
+                    frame.setPadding(pl, pt, pr, pb);
                 }
             } catch (Throwable ignored) {}
             return in;
@@ -407,7 +427,7 @@ public class FocusActivity extends Activity {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
-        item.setPadding(dp(4), dp(6), dp(4), dp(6));
+        item.setPadding(dp(1), dp(6), dp(1), dp(6));
         item.setOnClickListener(click);
         CraftViews.attachPressScale(item);
         item.addView(icon, new LinearLayout.LayoutParams(dp(19), dp(19)));

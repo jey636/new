@@ -30,7 +30,7 @@ now=int(device('date','+%s'))
 date=device("date","+%F")
 write("tasks",{
     "a":dict(id='a',title='把读完的书写成一页笔记',topic='阅读',scene=5,sortOrder=0,end=(now+2380)*1000,hasDeadline=True,leads=[10,5],focusMins=25,subtasks=[{'t':'选好章节','d':True},{'t':'摘下打动我的三句话','d':False},{'t':'写下自己的理解','d':False}]),
-    "b":dict(id='b',title='沿着河岸慢跑，顺路买一束花',topic='身体',scene=3,sortOrder=1,end=(now-3300)*1000,leads=[],hasDeadline=True,focusMins=20),
+    "b":dict(id='b',title='沿着河岸慢跑，顺路买一束花',topic='身体',scene=3,note='RIVER route',sortOrder=1,end=(now-3300)*1000,leads=[],hasDeadline=True,focusMins=20),
     "c":dict(id='c',title='读一章书，记录自己对这一章的看法，并找一个能和生活联系起来的例子',topic='习惯',scene=1,sortOrder=2,end=now*1000,leads=[],hasDeadline=False,focusMins=20),
     "d":dict(id='d',title='给窗台的薄荷浇水',topic='生活',done=True,completedAt=(now-150)*1000,end=now*1000,leads=[],hasDeadline=False)})
 write("experiences",{
@@ -81,6 +81,20 @@ ui['press'](**ui['row']('切换到重点视图'))
 ui['locate'](**ui['row']('完成步骤 摘下打动我的三句话'))
 assert read_tasks()==snapshot
 print('LIST_OK', flush=True)
+ui['press'](**ui['row']('快捷菜单'))
+ui['press'](text='查找待办')
+ui['press'](**ui['row']('输入待办关键词'))
+device('input','text','river')
+ui['dismiss_keyboard']()
+ui['locate'](**ui['row']('打开待办 '+read_tasks()['b']['title']))
+assert ui['find'](ui['screen'](),**ui['row']('打开待办 '+first)) is None
+shot('lookup')
+ui['press'](**ui['row']('打开待办 '+read_tasks()['b']['title']))
+ui['locate'](text='RIVER route')
+device('input','keyevent','KEYCODE_BACK')
+ui['locate'](**ui['row']('切换到清单视图'))
+assert read_tasks()==snapshot
+print('SEARCH_OK', flush=True)
 ui['press'](**ui['row']('完成步骤 摘下打动我的三句话'))
 ui['locate'](**ui['row']('完成步骤 写下自己的理解'))
 shot('progress')

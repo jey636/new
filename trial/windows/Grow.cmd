@@ -1010,7 +1010,7 @@ try{
    $info+=([string]$entry.body).Length.ToString()+' 字'
    if($entry.fromTask){$info+='来自「'+$entry.fromTask+'」'}
    $readMeta.Text=$info -join '    ·    '
-   $readBody.Text=([string]$entry.body) -replace '\r?\n',"`r`n"
+   $readBody.Text=([string]$entry.body) -replace '\r\n?|\n',"`r`n"
    $photoNames=@($entry.photos|Where-Object {$_})
    $readPhotos.Visible=$photoNames.Count -gt 0
    $readPhotos.Text="照片  $($photoNames.Count)"
@@ -1595,6 +1595,7 @@ try{
     Plan $r
     try{WriteRecords (@($script:rows|Where-Object {!$old -or $_.id -ne $old.id})+@($r))}catch{ClearPlan $r;throw}
     if($old){ClearPlan $old}
+    $findTask.Clear()
     $script:selectedTaskId=$r.id
     if($script:taskFilter -ne 5 -or $r.plannedDate -ne (TodayKey)){$script:taskFilter=0}
     $script:justDone=$null
@@ -1767,6 +1768,7 @@ try{
    $updated=@(QuickTaskRows @(Records) $quickTitle.Text $next $day)
    WriteRecords $updated
    $quickTitle.Clear()
+   $findTask.Clear()
    RefreshToday
    [void]$quickTitle.Focus()
    SetStatus $(if($next -and @($updated|Where-Object {!$_.done}).Count -gt 1){'已排在当前待办之后。'}else{'已记入待办末尾。'})

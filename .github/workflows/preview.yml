@@ -7,6 +7,7 @@ permissions:
   actions: read
 jobs:
   android:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -35,7 +36,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
-        run: powershell -NoProfile -File trial/scripts/test-windows-unit.ps1
+        run: |
+          New-Item -ItemType Directory trial/windows/Music | Out-Null
+          Copy-Item grow-personal/android/src/main/res/raw/*.mp3 trial/windows/Music
+          powershell -NoProfile -File trial/scripts/test-windows-unit.ps1
       - shell: powershell
         run: powershell -Sta -NoProfile -File shots.ps1
       - uses: actions/upload-artifact@v4

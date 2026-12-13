@@ -6,9 +6,9 @@ android {
  buildTypes {
      preview {
          initWith debug
-         applicationIdSuffix '.dayplan'
-         versionNameSuffix '-dayplan'
-         manifestPlaceholders = [appTitle: '向内生长·今日计划']
+         applicationIdSuffix '.flow'
+         versionNameSuffix '-flow'
+         manifestPlaceholders = [appTitle: '向内生长·轻阅']
      }
  }
  defaultConfig.manifestPlaceholders = [appTitle: '向内生长·专注']

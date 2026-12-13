@@ -586,12 +586,14 @@ public class TabAnalytics {
                 day.setPadding(m.dp(3), m.dp(5), 0, m.dp(9));
                 previous = date;
             }
-            addStory(m, ex);
+            addStory(m, entries, i);
         }
         moreEntries(m, entries.size());
     }
 
-    private static void addStory(Main m, JSONObject ex) {
+    private static void addStory(Main m, List<JSONObject> entries, int index) {
+        JSONObject ex = entries.get(index);
+        View.OnClickListener open = v -> JournalReader.open(m, entries, index);
         LinearLayout card = frostedCard(m);
         LinearLayout head = new LinearLayout(m);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -640,7 +642,7 @@ public class TabAnalytics {
         if (!title.isEmpty() && !title.equals(Main.headingFor(body))) {
             TextView name = m.text(card, title, 18, m.INK, true);
             name.setPadding(0, m.dp(4), 0, m.dp(6));
-            name.setTextIsSelectable(true);
+            name.setOnClickListener(open);
         }
         int count = body.codePointCount(0, body.length());
         int end = body.offsetByCodePoints(0, Math.min(count, 88));
@@ -651,7 +653,7 @@ public class TabAnalytics {
         String excerpt = clipped ? body.substring(0, end).trim() + "…" : body;
         TextView paragraph = m.text(card, excerpt, 16, m.INK, false);
         paragraph.setLineSpacing(m.dp(4), 1.18f);
-        paragraph.setTextIsSelectable(true);
+        paragraph.setOnClickListener(open);
         String fromTask = ex.optString("fromTask");
         if (!fromTask.isEmpty()) m.text(card, "来自任务  " + fromTask, 12, m.SUB, false)
             .setPadding(0, m.dp(8), 0, 0);
@@ -661,11 +663,16 @@ public class TabAnalytics {
         card.addView(footer, m.vParams(7, 0));
         TextView size = m.text(footer, count + " 字", 12, m.SUB, false);
         size.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        Button read = m.styledButton(footer, "阅读", m.ACCENT_SOFT, m.ACCENT, 0, 11, 12, 10, open);
+        read.setMinimumHeight(m.dp(42));
+        read.setContentDescription("阅读手记 " + title);
         if (clipped) {
             Button expand = m.styledButton(footer, "展开全文", Color.TRANSPARENT, m.ACCENT, 0, 10, 9, 10, v -> {
                 boolean opening = !v.isSelected();
                 v.setSelected(opening);
                 paragraph.setText(opening ? body : excerpt);
+                paragraph.setTextIsSelectable(opening);
+                if (!opening) paragraph.setOnClickListener(open);
                 ((Button)v).setText(opening ? "收起正文" : "展开全文");
                 if (!opening) card.post(() -> {
                     if (card.isAttachedToWindow() && card.getTop() < m.activeScroll.getScrollY())
@@ -678,7 +685,7 @@ public class TabAnalytics {
         Button edit = m.styledButton(footer, draft ? "继续编辑" : "编辑", m.RECESSED, m.SUB, 0, 11, 14, 10,
             v -> m.showExpDialog(ex));
         edit.setMinimumHeight(m.dp(40));
-        card.setOnClickListener(v -> m.showExpDialog(ex));
+        card.setOnClickListener(open);
     }
 
     /** Video 00:59 inline tap-to-write reflection on any Focus Session row */

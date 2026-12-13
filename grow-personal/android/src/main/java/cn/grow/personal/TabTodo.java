@@ -20,12 +20,13 @@ public class TabTodo {
         ArrayList<JSONObject> records = m.loadAllTasks();
         ArrayList<JSONObject> active = new ArrayList<>();
         ArrayList<JSONObject> doneList = new ArrayList<>();
-        int cntAll = 0, cntHabit = 0, cntRem = 0, todayDone = 0, planned = 0, minutesLeft = 0;
+        int plannedDone = 0, cntAll = 0, cntHabit = 0, cntRem = 0, todayDone = 0, planned = 0, minutesLeft = 0;
         String today = Store.todayDate();
         for (JSONObject t : records) {
             if (m.filterSetId != null && !m.filterSetId.isEmpty() && !m.filterSetId.equals(t.optString("setId"))) continue;
             if (t.optBoolean("done")) {
                 doneList.add(t);
+                if (today.equals(t.optString("plannedDate"))) plannedDone++;
                 if (t.optLong("completedAt") > 0 && today.equals(Store.dateOf(t.optLong("completedAt")))) todayDone++;
             } else {
                 boolean isH = t.optBoolean("isHabit", false);
@@ -68,20 +69,29 @@ public class TabTodo {
             m.text(titleBox, Store.shortDateLabel(), 11.5f, m.MUTED, false);
         }
 
-        boolean notify = m.notifyOn(), exact = Alarms.exact(m);
-        if (!notify || !exact) {
-            Button permPill = m.styledButton(top, "提醒权限", m.URGENT_BG, m.URGENT, 0, 14, 10, 5, v -> showPermissionSheet(m));
-            permPill.setTextSize(11.5f);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(0, 0, m.dp(6), 0);
-            permPill.setLayoutParams(lp);
-        }
+        boolean listMode = Store.settingsDb(m).getBoolean("taskListMode", false);
+        Button mode = m.styledButton(top, listMode ? "重点" : "清单", m.ELEVATED, m.SUB, m.HAIRLINE, 15, 10, 9, v -> {
+            Store.settingsDb(m).edit().putBoolean("taskListMode", !listMode).apply();
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            m.home();
+        });
+        mode.setContentDescription(listMode ? "切换到重点视图" : "切换到清单视图");
+        mode.setMinimumHeight(m.dp(40));
+        LinearLayout.LayoutParams modeSize = new LinearLayout.LayoutParams(-2, -2);
+        modeSize.rightMargin = m.dp(6);
+        mode.setLayoutParams(modeSize);
 
-        Button quick = m.styledButton(top, "快记", m.ACCENT_SOFT, m.ACCENT, 0, 16, 12, 8, v -> m.captureTask());
-        quick.setMinimumHeight(m.dp(38));
+        Button quick = m.styledButton(top, "快记", m.ACCENT_SOFT, m.ACCENT, 0, 16, 10, 8, v -> m.captureTask());
+        quick.setMinimumHeight(m.dp(40));
         quick.setContentDescription("随手添加待办");
         addTopIconBtn(m, top, "plus", "新建待办", v -> m.editTask(null));
         addTopIconBtn(m, top, "more", "快捷菜单", v -> showQuickMenu(m));
+
+        boolean notify = m.notifyOn(), exact = Alarms.exact(m);
+        if (!notify || !exact) {
+            Button permPill = m.styledButton(m.page, "提醒权限未开启  ·  去设置  ›", m.URGENT_BG, m.URGENT, 0, 12, 10, 9, v -> showPermissionSheet(m));
+            permPill.setLayoutParams(m.vParams(0, 10));
+        }
 
         // Compact Recessed Today Focus Summary Strip + 1-Tap Quick Focus CTA
         if (m.filterSetId == null || m.filterSetId.isEmpty()) {
@@ -93,16 +103,27 @@ public class TabTodo {
             todayStrip.setPadding(m.dp(15), m.dp(11), m.dp(11), m.dp(11));
             m.page.addView(todayStrip, m.vParams(0, 12));
 
+            int totalPlan = plannedDone + planned;
+            if (totalPlan > 0 && m.getResources().getConfiguration().screenWidthDp >= 360 && m.fontScale <= 1.1f) {
+                float fraction = (float) plannedDone / totalPlan;
+                CraftViews.HabitRingView ring = new CraftViews.HabitRingView(m, fraction,
+                    Math.round(fraction * 100) + "%", m.ACCENT, m.ACCENT_SOFT, m.INK);
+                ring.setContentDescription("查看今天的计划，已完成 " + plannedDone + " 项，共 " + totalPlan + " 项");
+                ring.setOnClickListener(v -> { m.todoFilter = TaskQueue.TODAY; m.home(); });
+                LinearLayout.LayoutParams ringSize = new LinearLayout.LayoutParams(m.dp(46), m.dp(46));
+                ringSize.rightMargin = m.dp(9);
+                todayStrip.addView(ring, ringSize);
+            }
             LinearLayout tInfo = new LinearLayout(m);
             tInfo.setOrientation(LinearLayout.VERTICAL);
             tInfo.setPadding(0, 0, m.dp(8), 0);
             tInfo.setOnClickListener(v -> { m.tab = 2; m.home(); });
             todayStrip.addView(tInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-            TextView progress = m.text(tInfo, "今日完成 " + todayDone + "  ·  待办 " + cntAll, 14.5f, m.INK, true);
+            TextView progress = m.text(tInfo, totalPlan > 0 ? "今日计划  " + plannedDone + " / " + totalPlan : "今日完成 " + todayDone + "  ·  待办 " + cntAll, 14.5f, m.INK, true);
             progress.setFontFeatureSettings("tnum");
             String minutes = gs.todayMins > 0 ? Store.formatDurationCn(gs.todayMins) : "0 分钟";
-            m.text(tInfo, "已专注 " + minutes + "  ·  " + gs.todayCount + " 次  ›", 12, m.SUB, false)
+            m.text(tInfo, "专注 " + minutes + "  ·  " + gs.todayCount + " 次  ›", 12, m.SUB, false)
                 .setPadding(0, m.dp(4), 0, 0);
             tInfo.setContentDescription("查看今日统计，完成 " + todayDone + " 项，已专注 " + minutes);
             LinearLayout qFocus = m.iconPillButton(todayStrip, "bolt", "自由专注", m.ACCENT, m.ON_ACCENT, 0, 15, 13, 8, 12f, v -> {
@@ -233,13 +254,15 @@ public class TabTodo {
             empty.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
             empty.setPadding(m.dp(20), m.dp(28), m.dp(20), m.dp(24));
             m.page.addView(empty, m.vParams(6, 12));
-            m.text(empty, dayView ? "今天还没有待办" : cntAll > 0 ? "当前筛选下没有待办" : "此刻手头很清净", 16, m.INK, true).setGravity(Gravity.CENTER);
-            TextView es = m.text(empty, dayView ? "可以再选一件，也可以留点空闲。" : cntAll > 0 ? "切回全部，看看其他安排。" : "写下接下来想做的一件小事。", 13, m.SUB, false);
+            boolean finished = dayView && plannedDone > 0;
+            m.text(empty, finished ? "今天的 " + plannedDone + " 项计划都完成了" : dayView ? "今天还没有待办" : cntAll > 0 ? "当前筛选下没有待办" : "此刻手头很清净", 16, m.INK, true).setGravity(Gravity.CENTER);
+            TextView es = m.text(empty, finished ? "到这里就好。可以写一句今天的收获。" : dayView ? "可以再选一件，也可以留点空闲。" : cntAll > 0 ? "切回全部，看看其他安排。" : "写下接下来想做的一件小事。", 13, m.SUB, false);
             es.setGravity(Gravity.CENTER);
             es.setPadding(0, m.dp(6), 0, m.dp(14));
             boolean filtered = cntAll > 0;
-            m.styledButton(empty, filtered && dayView ? "挑选待办" : filtered ? "查看全部" : "＋ 新建一条待办", m.ACCENT, m.ON_ACCENT, 0, 14, 18, 9, v -> {
-                if (filtered && dayView) DayPlan.open(m);
+            m.styledButton(empty, finished ? "写一篇手记" : filtered && dayView ? "挑选待办" : filtered ? "查看全部" : "＋ 新建一条待办", m.ACCENT, m.ON_ACCENT, 0, 14, 18, 9, v -> {
+                if (finished) m.showExpDialog(null);
+                else if (filtered && dayView) DayPlan.open(m);
                 else if (filtered) { m.todoFilter = 0; m.home(); }
                 else m.editTask(null);
             });
@@ -249,9 +272,29 @@ public class TabTodo {
                 int minutes = Math.max(1, Math.round(session.optInt("durationSec", 60) / 60f));
                 minutesById.merge(session.optString("taskId"), minutes, Integer::sum);
             }
-            for (int i = 0; i < active.size(); i++) {
-                JSONObject task = active.get(i);
-                addScenicTaskCard(m, task, i, minutesById.getOrDefault(task.optString("id"), 0));
+            int start = listMode ? 0 : 1;
+            if (!listMode) {
+                JSONObject lead = active.get(0);
+                addScenicTaskCard(m, lead, 0, minutesById.getOrDefault(lead.optString("id"), 0));
+            }
+            if (active.size() > start) {
+                if (!listMode) m.text(m.page, "接下来  ·  " + (active.size() - 1), 13, m.SUB, true)
+                    .setPadding(m.dp(3), m.dp(2), 0, m.dp(6));
+                LinearLayout rows = new LinearLayout(m);
+                rows.setOrientation(LinearLayout.VERTICAL);
+                rows.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
+                m.page.addView(rows, m.vParams(0, 6));
+                for (int i = start; i < active.size(); i++) {
+                    JSONObject task = active.get(i);
+                    if (i > start) {
+                        View divider = new View(m);
+                        divider.setBackgroundColor(m.HAIRLINE);
+                        LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(-1, 1);
+                        line.setMargins(m.dp(48), 0, m.dp(14), 0);
+                        rows.addView(divider, line);
+                    }
+                    addRow(m, rows, task, i, minutesById.getOrDefault(task.optString("id"), 0));
+                }
             }
         }
 
@@ -278,6 +321,70 @@ public class TabTodo {
                 expand.setText(opening ? "收起  ︿" : "展开  ﹀");
             });
         }
+    }
+
+    private static void addRow(Main m, LinearLayout parent, JSONObject task, int index, int todayMins) {
+        String title = task.optString("title");
+        int scene = task.optInt("scene", index);
+        boolean due = task.optBoolean("hasDeadline", task.optJSONArray("leads") != null && task.optJSONArray("leads").length() > 0)
+            && task.optLong("end") > 0;
+        LinearLayout row = new LinearLayout(m);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(m.dp(2), m.dp(10), m.dp(6), m.dp(10));
+        parent.addView(row, m.vParams(0, 0));
+        FrameLayout check = new FrameLayout(m);
+        check.setContentDescription("标记完成 " + title);
+        check.setOnClickListener(v -> m.toggleTaskDone(task));
+        View circle = new View(m);
+        circle.setBackground(m.round(Color.TRANSPARENT, m.SUB, 11));
+        check.addView(circle, new FrameLayout.LayoutParams(m.dp(21), m.dp(21), Gravity.CENTER));
+        row.addView(check, new LinearLayout.LayoutParams(m.dp(46), m.dp(48)));
+
+        LinearLayout info = new LinearLayout(m);
+        info.setOrientation(LinearLayout.VERTICAL);
+        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+        info.setOnClickListener(v -> showTaskDetailModal(m, task, scene));
+        info.setOnLongClickListener(v -> { showCardQuickActions(m, task, scene); return true; });
+        TextView name = m.text(info, title, 15.5f, m.INK, true);
+        name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        String meta = task.optString("topic", "行动");
+        if (m.todoFilter != TaskQueue.TODAY && Store.todayDate().equals(task.optString("plannedDate"))) meta = "今天 · " + meta;
+        if (task.optBoolean("isHabit")) meta += "  ·  习惯";
+        JSONArray steps = task.optJSONArray("subtasks");
+        if (steps != null && steps.length() > 0) {
+            int done = 0;
+            for (int i = 0; i < steps.length(); i++) if (steps.optJSONObject(i) != null && steps.optJSONObject(i).optBoolean("d")) done++;
+            meta += "  ·  步骤 " + done + "/" + steps.length();
+        }
+        if (todayMins > 0) meta += "  ·  已专注 " + todayMins + " 分钟";
+        TextView detail = m.text(info, meta, 12, m.SUB, false);
+        detail.setPadding(0, m.dp(4), 0, 0);
+        detail.setMaxLines(1);
+        detail.setEllipsize(TextUtils.TruncateAt.END);
+        if (due) {
+            DeadlineBadge badge = new DeadlineBadge(m, task.optLong("end"));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-2, -2);
+            size.topMargin = m.dp(5);
+            info.addView(badge, size);
+            badge.setOnClickListener(v -> m.editTask(task));
+        }
+
+        FrameLayout play = new FrameLayout(m);
+        play.setContentDescription("开始专注 " + title);
+        play.setOnClickListener(v -> m.launchFocus(task, scene));
+        CraftViews.ActionGlyphView glyph = new CraftViews.ActionGlyphView(m, "play", m.ACCENT);
+        glyph.setBackground(m.round(m.ACCENT_SOFT, 0, 16));
+        play.addView(glyph, new FrameLayout.LayoutParams(m.dp(32), m.dp(32), Gravity.CENTER));
+        row.addView(play, new LinearLayout.LayoutParams(m.dp(44), m.dp(48)));
+        Button pin = m.styledButton(row, index == 0 ? "•••" : "置顶", Color.TRANSPARENT, m.SUB, 0, 12, 3, 8, v -> {
+            if (index == 0) showCardQuickActions(m, task, scene);
+            else m.moveTaskOrder(task, -Integer.MAX_VALUE);
+        });
+        pin.setContentDescription((index == 0 ? "任务操作 " : "设为首项 ") + title);
+        pin.setMinimumWidth(m.dp(44));
+        pin.setMinimumHeight(m.dp(48));
+        pin.setOnLongClickListener(v -> { showCardQuickActions(m, task, scene); return true; });
     }
 
     private static void addCompleted(Main m, LinearLayout archive, List<JSONObject> doneList) {
@@ -395,7 +502,6 @@ public class TabTodo {
     static void addScenicTaskCard(Main m, JSONObject t, int idx, int todayMins) {
         int sceneIdx = t.optInt("scene", idx);
         Themes.Scene scene = Themes.sceneAt(sceneIdx);
-        boolean first = idx == 0;
         boolean habit = t.optBoolean("isHabit");
         int minutes = Math.max(1, t.optInt("focusMins", 25));
         int goal = habit && t.optInt("habitGoalMins") > 0 ? t.optInt("habitGoalMins") : minutes;
@@ -403,13 +509,13 @@ public class TabTodo {
         JSONArray leads = t.optJSONArray("leads");
         int alerts = leads == null ? 0 : leads.length();
         boolean dated = t.optBoolean("hasDeadline", alerts > 0) && t.optLong("end") > 0;
-        int ink = first ? Color.WHITE : m.INK;
-        int sub = first ? 0xF2FFFFFF : m.SUB;
+        int ink = Color.WHITE;
+        int sub = 0xF2FFFFFF;
         LinearLayout card = new LinearLayout(m);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(first ? contrastScene(m, scene, 22) : CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
-        int pad = m.dp(first ? 18 : 14);
-        card.setPadding(pad, m.dp(first ? 14 : 8), pad, m.dp(first ? 16 : 11));
+        card.setBackground(contrastScene(m, scene, 22));
+        int pad = m.dp(18);
+        card.setPadding(pad, m.dp(14), pad, m.dp(16));
         card.setOnClickListener(v -> showTaskDetailModal(m, t, sceneIdx));
         card.setOnLongClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
@@ -421,33 +527,19 @@ public class TabTodo {
         LinearLayout header = new LinearLayout(m);
         header.setGravity(Gravity.CENTER_VERTICAL);
         card.addView(header, m.vParams(0, 0));
-        if (!first) {
-            View swatch = new View(m);
-            swatch.setBackground(new CraftViews.ScenicCardDrawable(scene, m.dp(6)));
-            LinearLayout.LayoutParams square = new LinearLayout.LayoutParams(m.dp(20), m.dp(20));
-            square.setMargins(0, 0, m.dp(7), 0);
-            header.addView(swatch, square);
-        }
         String topic = t.optString("topic", "专注");
         if (m.todoFilter != TaskQueue.TODAY && Store.todayDate().equals(t.optString("plannedDate"))) topic = "今天 · " + topic;
-        TextView category = m.text(header, (first ? "当前重点   /   " : "") + (habit ? "习惯 · " : "") + topic, 12, sub, true);
+        TextView category = m.text(header, "当前重点   /   " + (habit ? "习惯 · " : "") + topic, 12, sub, true);
         category.setMaxLines(1);
         category.setEllipsize(TextUtils.TruncateAt.END);
         category.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        if (!first) {
-            Button pin = m.styledButton(header, "设为首项", Color.TRANSPARENT, m.SUB, 0, 10, 6, 8,
-                v -> m.moveTaskOrder(t, -Integer.MAX_VALUE));
-            pin.setTextSize(12 * m.fontScale);
-            pin.setMinimumHeight(m.dp(40));
-            pin.setContentDescription("设为首项 " + title);
-        }
         FrameLayout more = new FrameLayout(m);
         more.addView(new CraftViews.ActionGlyphView(m, "more", ink), new FrameLayout.LayoutParams(m.dp(18), m.dp(18), Gravity.CENTER));
         more.setContentDescription("任务操作 " + title);
         more.setOnClickListener(v -> showCardQuickActions(m, t, sceneIdx));
         header.addView(more, new LinearLayout.LayoutParams(m.dp(40), m.dp(40)));
 
-        TextView name = m.text(card, title, first ? 22 : 17, ink, true);
+        TextView name = m.text(card, title, 22, ink, true);
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setLineSpacing(m.dp(2), 1);
@@ -476,8 +568,8 @@ public class TabTodo {
             ProgressBar bar = new ProgressBar(m, null, android.R.attr.progressBarStyleHorizontal);
             bar.setMax(habit ? goal : total);
             bar.setProgress(habit ? todayMins : done);
-            bar.setProgressTintList(android.content.res.ColorStateList.valueOf(first ? Color.WHITE : m.ACCENT));
-            bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(first ? 0x50FFFFFF : m.HAIRLINE));
+            bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+            bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x50FFFFFF));
             LinearLayout.LayoutParams track = new LinearLayout.LayoutParams(-1, m.dp(6));
             track.topMargin = m.dp(6);
             card.addView(bar, track);
@@ -489,7 +581,7 @@ public class TabTodo {
             final int index = nextIndex;
             boolean all = index < 0;
             String next = all ? "" : steps.optJSONObject(index).optString("t");
-            TextView hint = m.text(line, all ? "✓  步骤已全部完成" : "□  下一步  " + next, first ? 14 : 13, sub, false);
+            TextView hint = m.text(line, all ? "✓  步骤已全部完成" : "□  下一步  " + next, 14, sub, false);
             hint.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
             hint.setGravity(Gravity.CENTER_VERTICAL);
             hint.setMinHeight(m.dp(42));
@@ -519,23 +611,23 @@ public class TabTodo {
                 undo.setMinimumHeight(m.dp(42));
             }
         } else if (!t.optString("note").trim().isEmpty()) {
-            TextView hint = m.text(card, t.optString("note").trim(), first ? 14 : 13, sub, false);
+            TextView hint = m.text(card, t.optString("note").trim(), 14, sub, false);
             hint.setPadding(0, m.dp(7), 0, 0);
-            hint.setMaxLines(first ? 2 : 1);
+            hint.setMaxLines(2);
             hint.setEllipsize(TextUtils.TruncateAt.END);
         }
         LinearLayout actions = new LinearLayout(m);
         actions.setGravity(Gravity.CENTER_VERTICAL);
-        card.addView(actions, m.vParams(total > 0 ? 5 : first ? 17 : 10, 0));
-        Button start = m.styledButton(actions, "专注 " + minutes + " 分钟", first ? Color.WHITE : m.ACCENT_SOFT,
-            first ? 0xFF15354C : m.INK, 0, 14, 4, 10, v -> m.launchFocus(t, sceneIdx));
+        card.addView(actions, m.vParams(total > 0 ? 5 : 17, 0));
+        Button start = m.styledButton(actions, "专注 " + minutes + " 分钟", Color.WHITE_SOFT,
+            0xFF15354C, 0, 14, 4, 10, v -> m.launchFocus(t, sceneIdx));
         start.setContentDescription("开始专注 " + title);
         start.setMinimumHeight(m.dp(44));
         LinearLayout.LayoutParams startSize = new LinearLayout.LayoutParams(0, -2, 1.15f);
         startSize.rightMargin = m.dp(10);
         start.setLayoutParams(startSize);
-        Button doneBtn = m.styledButton(actions, "✓  标记完成", first ? 0x30132335 : Color.TRANSPARENT,
-            ink, first ? 0xA0FFFFFF : m.HAIRLINE, 14, 4, 10, v -> m.toggleTaskDone(t));
+        Button doneBtn = m.styledButton(actions, "✓  标记完成", 0x30132335,
+            ink, 0xA0FFFFFF, 14, 4, 10, v -> m.toggleTaskDone(t));
         doneBtn.setMinimumHeight(m.dp(44));
         doneBtn.setContentDescription("标记完成 " + title);
         doneBtn.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));

@@ -228,6 +228,11 @@ def test_experience():
     entries = ElementTree.fromstring(command("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/experiences.xml"))
     assert any(json.loads(entry.text).get("body") == paragraph + "\nLastLine" and
                json.loads(entry.text).get("topic") == "阅读" for entry in entries.findall("string"))
+    press(text="阅读")
+    locate(text=paragraph + "\nLastLine")
+    press(**row("放大正文字号"))
+    press(**row("缩小正文字号"))
+    press(text="‹ 返回")
     press(text="展开全文")
     locate(text=paragraph + "\nLastLine")
     if find(screen(), text="收起正文") is None:
@@ -375,7 +380,13 @@ def test_form(apk):
         if item.get("title") == first_task:
             assert item.pop("plannedDate") == device("date", "+%F")
         assert item == baseline[key]
+    changed_with_date = task_values()
     press(**row("全部待办"))
+    press(**row("切换到清单视图"))
+    locate(**row("开始专注 " + second_task))
+    press(**row("切换到重点视图"))
+    locate(**row("设为首项 " + second_task))
+    assert task_values() == changed_with_date
     print("PLAN_CHECK cancel=clean date=local alarms=unchanged", flush=True)
     device("wm", "density", "520")
     def button_bounds(node):

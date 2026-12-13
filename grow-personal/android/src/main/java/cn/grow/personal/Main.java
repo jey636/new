@@ -1152,7 +1152,7 @@ public class Main extends Activity {
         Button close = styledButton(box, "关闭预览", RECESSED, SUB, 0, 14, 14, 10, v -> d.dismiss());
         close.setLayoutParams(vParams(0, 0));
         d.setOnDismissListener(dlg -> bmp.recycle());
-        if (flushDraft == null) trackDialog(d);
+        if (flushDraft == null && !(activeDialog instanceof JournalReader)) trackDialog(d);
         d.show();
     }
 

@@ -41,6 +41,18 @@ launch()
 if ui['find'](ui['screen'](),text='知道了') is not None:
     ui['press'](text='知道了')
 shot('todo')
+ui['press'](**ui['row']('完成步骤 摘下打动我的三句话'))
+ui['locate'](**ui['row']('完成步骤 写下自己的理解'))
+shot('progress')
+ui['press'](**ui['row']('完成步骤 写下自己的理解'))
+ui['locate'](text='✓  步骤已全部完成')
+ui['press'](**ui['row']('撤回步骤 写下自己的理解'))
+ui['locate'](**ui['row']('完成步骤 写下自己的理解'))
+xml = ET.fromstring(cmd("exec-out", "run-as", pkg, "cat", "shared_prefs/tasks.xml"))
+task=json.loads(xml.find("string[@name='a']").text)
+assert [i['d'] for i in task['subtasks']] == [True, True, False]
+assert not task.get('done') and task['leads']==[10,5]
+print('STEP_PROGRESS_OK',flush=True)
 ui['press'](text='手记')
 shot('journal')
 ui['press'](text='今日回望')

@@ -207,7 +207,25 @@ def test_experience():
     entries = ElementTree.fromstring(command("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/experiences.xml"))
     assert any(json.loads(entry.text).get("body") == paragraph + "\nLastLine" and
                json.loads(entry.text).get("topic") == "阅读" for entry in entries.findall("string"))
-    print("UX_CHECK draft=restart_ok journal=multiline_ok", flush=True)
+    press(text="展开全文")
+    locate(text="收起正文")
+    press(text="收起正文")
+    locate(text="展开全文")
+    press(text="月历")
+    locate(text="一")
+    press(text="月历")
+    press(text="搜索")
+    press(**row("搜索内容"))
+    device("input", "text", "LastLine")
+    dismiss_keyboard()
+    press(text="查找")
+    locate(text="展开全文")
+    press(text="清除筛选")
+    press(text="专注记录")
+    assert locate(text="专注记录").get("selected") == "true"
+    press(text="手记本")
+    screenshot("journal-feed.png")
+    print("UX_CHECK draft=restart_ok journal=multiline_ok expand=ok search=ok calendar=ok", flush=True)
 
     press(text="待办集")
     press(text="＋ 新建待办集")
@@ -288,6 +306,13 @@ def test_form(apk):
         subprocess.run([sys.executable, str(Path(__file__).with_name("test-android-csv.py")), "--migration"], check=True)
         device("am", "force-stop", PACKAGE)
         device("am", "start", "-W", "-n", PACKAGE + "/cn.grow.personal.Main")
+    first_task = "深度阅读与批注整理"
+    second_task = "安静伸展与十分钟深呼吸"
+    press(**row("设为首项 " + second_task))
+    locate(**row("设为首项 " + first_task))
+    press(**row("设为首项 " + first_task))
+    locate(**row("任务操作 " + first_task))
+    screenshot("todo-priority.png")
     test_music()
     if Path("legacy.apk").is_file():
         test_experience()

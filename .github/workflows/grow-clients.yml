@@ -38,12 +38,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle --no-daemon assembleDebug
+      - run: gradle --no-daemon assembleDebug assemblePreview
         working-directory: grow-personal/android
       - uses: actions/upload-artifact@v4
         with:
           name: Grow-Android-debug
           path: grow-personal/android/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Grow-Android-preview
+          path: grow-personal/android/build/outputs/apk/preview/*.apk
           if-no-files-found: error
       - name: Check the previous APK for the migration test
         env:

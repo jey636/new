@@ -46,6 +46,8 @@ public class Main extends Activity {
     int todoFilter = 0; // 0=全部, 1=习惯, 2=带提醒
     int setsSubTab = 0; // 0=待办集, 1=待领池
     int statsRangeMode = 0; // 0=日, 1=周, 2=月
+    boolean journalCalendar, journalSearch, journalSessions;
+    int journalLimit = 12;
     int calMonthOffset = 0;
     String calSelectedDate = "";
     String filterSetId = "";
@@ -1434,6 +1436,13 @@ public class Main extends Activity {
                     .put("fromTask", original != null ? original.optString("fromTask", "") : "")
                     .put("photos", phOut);
                 if (!Store.saveExperience(this, exp)) { note("未能保存，请检查存储空间。正文仍在编辑器中。"); return; }
+                if (tab == 3) {
+                    journalSessions = journalSearch = journalCalendar = false;
+                    journalQuery = "";
+                    if (!calSelectedDate.isEmpty()) calSelectedDate = exp.optString("date");
+                    if (!"全部".equals(journalTopic)) journalTopic = selTopic[0];
+                    activeScroll.scrollTo(0, 0);
+                }
                 clearDraft.run();
                 note("已保存手记");
             } catch (Exception e) { note("未能保存，请重试"); }
@@ -1670,13 +1679,20 @@ public class Main extends Activity {
                 item.put("sortOrder", i);
                 ed.putString(item.getString("id"), item.toString());
             }
-            ed.commit();
+            if (!ed.commit()) { note("顺序保存失败"); return; }
+            GrowWidget.refreshAll(this);
             home();
+            if (nextIdx == 0) activeScroll.scrollTo(0, 0);
         } catch (Exception e) { note(e.getMessage()); }
     }
 
     @Override public void onBackPressed() {
         if (!showingCrashReport) {
+            if (tab == 3 && (journalCalendar || journalSearch)) {
+                journalCalendar = journalSearch = false;
+                home();
+                return;
+            }
             if (filterSetId != null && !filterSetId.isEmpty()) {
                 filterSetId = "";
                 tab = 1;

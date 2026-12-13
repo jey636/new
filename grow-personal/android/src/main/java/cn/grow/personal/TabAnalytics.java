@@ -27,6 +27,9 @@ public class TabAnalytics {
         h1.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Button calBtn = m.styledButton(top, "月历记录 ›", m.ACCENT_SOFT, m.ACCENT, 0, 14, 12, 6, v -> {
             m.tab = 3;
+            m.journalCalendar = true;
+            m.journalSearch = false;
+            m.journalSessions = true;
             m.home();
         });
         calBtn.setTextSize(12);
@@ -217,25 +220,37 @@ public class TabAnalytics {
         return h + "h " + rem + "m";
     }
 
-    // ---- Tab 3: 月历专注历史 + 经历手记时间轴 (Video 00:59 + Flow 2/3) ----
+
     static void renderJournalTab(Main m) {
         LinearLayout top = new LinearLayout(m);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         m.page.addView(top, m.vParams(2, 10));
-        TextView h1 = m.text(top, "专注手记", 24, m.INK, true);
+        TextView h1 = m.text(top, "经历手记", 24, m.INK, true);
         h1.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button newBtn = m.styledButton(top, Store.drafts(m).contains("new") ? "继续草稿" : "＋ 写手记", m.ACCENT_SOFT, m.ACCENT, 0, 14, 12, 7, v -> m.showExpDialog(null));
+        Button newBtn = m.styledButton(top, Store.drafts(m).contains("new") ? "继续草稿" : "＋ 写手记", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 11, v -> m.showExpDialog(null));
         newBtn.setTextSize(12);
         CraftViews.attachPressScale(newBtn);
 
-        // 1-Tap Quick-Write Strip directly on the page (no dialog needed!)
+        LinearLayout paper = new LinearLayout(m);
+        paper.setOrientation(LinearLayout.VERTICAL);
+        paper.setBackground(TabTodo.contrastScene(m, Themes.sceneAt(Calendar.getInstance().get(Calendar.DAY_OF_YEAR)), 20));
+        paper.setPadding(m.dp(16), m.dp(15), m.dp(16), m.dp(14));
+        m.page.addView(paper, m.vParams(2, 12));
+        String selected = m.calSelectedDate.isEmpty() ? Store.todayDate() : m.calSelectedDate;
+        TextView day = m.text(paper, dateHeading(selected), 13, Color.WHITE, true);
+        day.setFontFeatureSettings("tnum");
+        String[] prompts = {"今天，什么让你停下了脚步？", "有哪句话，你还想再读一遍？", "今天最想记住哪一个瞬间？",
+            "有什么小事让你松了口气？", "给今天的自己留一句话吧。", "哪件小事，值得再做一次？", "此刻，你留意到了什么？"};
+        int which = Math.floorMod(selected.hashCode(), prompts.length);
+        TextView prompt = m.text(paper, prompts[which], 17, Color.WHITE, false);
+        prompt.setTypeface(Typeface.SERIF);
+        prompt.setPadding(0, m.dp(7), 0, m.dp(13));
         LinearLayout quickWrite = new LinearLayout(m);
-        quickWrite.setOrientation(LinearLayout.HORIZONTAL);
         quickWrite.setGravity(Gravity.CENTER_VERTICAL);
-        quickWrite.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
-        quickWrite.setPadding(m.dp(14), m.dp(6), m.dp(8), m.dp(6));
-        m.page.addView(quickWrite, m.vParams(0, 12));
+        quickWrite.setBackground(m.round(m.ELEVATED, 0, 14));
+        quickWrite.setPadding(m.dp(12), m.dp(4), m.dp(5), m.dp(4));
+        paper.addView(quickWrite, m.vParams(0, 0));
 
         EditText quickInput = new EditText(m);
         quickInput.setBackground(null);
@@ -246,7 +261,8 @@ public class TabAnalytics {
             @Override public void afterTextChanged(android.text.Editable s) {}
         });
         quickInput.setSingleLine(true);
-        quickInput.setHint("随手记一句此刻心得或闪念…");
+        quickInput.setHint("随手记一句…");
+        quickInput.setContentDescription("随手记");
         quickInput.setHintTextColor(m.MUTED);
         quickInput.setTextColor(m.INK);
         quickInput.setTextSize(13.5f);
@@ -272,49 +288,82 @@ public class TabAnalytics {
                     .put("photos", new JSONArray());
                 if (!Store.saveExperience(m, exp)) { m.note("未能保存，请检查存储空间"); return; }
                 m.quickNote = "";
+                m.journalQuery = "";
+                m.journalSearch = m.journalCalendar = m.journalSessions = false;
+                hideKeyboard(m, quickInput);
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 m.note("已记入 " + dStr + " 的手记");
                 m.home();
-            } catch (Exception ignored) {}
+            } catch (Exception error) { m.note("保存失败，请重试"); }
         });
-        quickSave.setTextSize(12);
+        quickSave.setMinimumHeight(m.dp(40));
+        quickSave.setTextSize(13 * m.fontScale);
         CraftViews.attachPressScale(quickSave);
 
         ArrayList<JSONObject> sessions = Store.loadSessions(m);
         ArrayList<JSONObject> exps = Store.loadExperiences(m);
-        HashSet<String> activeDates = new HashSet<>();
-        for (JSONObject s : sessions) activeDates.add(s.optString("date"));
-        for (JSONObject e : exps) activeDates.add(e.optString("date"));
-
-        // Interactive Monthly Calendar Card (Video 00:59)
-        renderCalendarCard(m, activeDates);
-
-        // Search input row
-        LinearLayout searchRow = new LinearLayout(m);
-        searchRow.setOrientation(LinearLayout.HORIZONTAL);
-        searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        searchRow.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 14));
-        searchRow.setPadding(m.dp(12), m.dp(4), m.dp(8), m.dp(4));
-        m.page.addView(searchRow, m.vParams(0, 10));
-
-        EditText searchInput = new EditText(m);
-        searchInput.setBackground(null);
-        searchInput.setSingleLine(true);
-        searchInput.setHint("按关键词、日期或任务名搜索手记…");
-        searchInput.setHintTextColor(m.MUTED);
-        searchInput.setTextColor(m.INK);
-        searchInput.setTextSize(13.5f);
-        searchInput.setText(m.journalQuery);
-        searchInput.setSelection(m.journalQuery.length());
-        searchInput.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        searchRow.addView(searchInput);
-
-        Button searchBtn = m.styledButton(searchRow, m.journalQuery.isEmpty() ? "搜索" : "清除", m.RECESSED, m.SUB, 0, 10, 10, 5, v -> {
-            if (m.journalQuery.isEmpty()) m.journalQuery = searchInput.getText().toString().trim();
-            else m.journalQuery = "";
-            m.home();
-        });
-        searchBtn.setTextSize(11.5f);
+        LinearLayout tools = new LinearLayout(m);
+        tools.setGravity(Gravity.CENTER_VERTICAL);
+        m.page.addView(tools, m.vParams(0, 8));
+        Button stories = m.styledButton(tools, "手记本", Color.TRANSPARENT, m.journalSessions ? m.SUB : m.INK,
+            0, 12, 5, 10, v -> {
+                if (m.journalSessions) { m.journalSessions = false; m.home(); }
+            });
+        Button focus = m.styledButton(tools, "专注记录", Color.TRANSPARENT, m.journalSessions ? m.INK : m.SUB,
+            0, 12, 5, 10, v -> {
+                if (!m.journalSessions) { m.journalSessions = true; m.home(); }
+            });
+        stories.setSelected(!m.journalSessions);
+        focus.setSelected(m.journalSessions);
+        Button current = m.journalSessions ? focus : stories;
+        current.setTextSize(15 * m.fontScale);
+        current.setBackground(m.round(m.ELEVATED, 0, 12));
+        tools.addView(new View(m), new LinearLayout.LayoutParams(0, 1, 1));
+        Button calendar = m.styledButton(tools, "月历", m.journalCalendar ? m.ACCENT : m.ELEVATED,
+            m.journalCalendar ? m.ON_ACCENT : m.SUB, 0, 11, 9, 10, v -> {
+                m.journalCalendar = !m.journalCalendar;
+                m.journalSearch = false;
+                m.home();
+            });
+        calendar.setSelected(m.journalCalendar);
+        Button search = m.styledButton(tools, "搜索", m.journalSearch ? m.ACCENT : Color.TRANSPARENT,
+            m.journalSearch ? m.ON_ACCENT : m.SUB, 0, 11, 8, 10, v -> {
+                m.journalSearch = !m.journalSearch;
+                m.journalCalendar = false;
+                m.home();
+            });
+        search.setSelected(m.journalSearch);
+        if (m.journalCalendar) {
+            HashSet<String> activeDates = new HashSet<>();
+            for (JSONObject item : m.journalSessions ? sessions : exps) activeDates.add(item.optString("date"));
+            renderCalendarCard(m, activeDates);
+        }
+        if (m.journalSearch) {
+            LinearLayout row = frostedCard(m);
+            row.setPadding(m.dp(12), m.dp(4), m.dp(6), m.dp(4));
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            EditText field = new EditText(m);
+            field.setBackground(null);
+            field.setSingleLine(true);
+            field.setHint("正文、日期、心境或任务名");
+            field.setContentDescription("搜索内容");
+            field.setHintTextColor(m.MUTED);
+            field.setTextColor(m.INK);
+            field.setTextSize(14 * m.fontScale);
+            field.setText(m.journalQuery);
+            field.setSelection(field.length());
+            field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+            row.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
+            Button go = m.styledButton(row, "查找", m.ACCENT_SOFT, m.ACCENT, 0, 11, 13, 10, v -> {
+                m.journalQuery = field.getText().toString().trim();
+                m.journalSearch = false;
+                m.journalLimit = 12;
+                hideKeyboard(m, field);
+                m.home();
+            });
+            field.setOnEditorActionListener((v, id, event) -> go.performClick());
+        }
 
         // Topic chips
         HorizontalScrollView hsv = new HorizontalScrollView(m);
@@ -324,47 +373,61 @@ public class TabAnalytics {
         hsv.addView(catRow);
         m.page.addView(hsv, m.vParams(0, 12));
 
-        for (String c : new String[]{"全部", "觉察", "阅读", "行动", "身体", "节律"}) {
+        LinkedHashSet<String> topics = new LinkedHashSet<>(Arrays.asList("全部", "觉察", "阅读", "行动", "身体", "节律"));
+        for (JSONObject item : m.journalSessions ? sessions : exps) {
+            String topic = item.optString("topic").trim();
+            if (!topic.isEmpty()) topics.add(topic);
+        }
+        for (String c : topics) {
             boolean on = c.equals(m.journalTopic);
             Button cb = m.styledButton(catRow, c, on ? m.ACCENT : m.ELEVATED, on ? m.ON_ACCENT : m.SUB, on ? 0 : m.HAIRLINE, 12, 11, 6, v -> {
+                m.journalLimit = 12;
                 m.journalTopic = c;
                 m.home();
             });
-            cb.setTextSize(12);
+            cb.setSelected(on);
+            cb.setTextSize(12 * m.fontScale);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMargins(0, 0, m.dp(6), 0);
             cb.setLayoutParams(lp);
         }
 
-        // Active date / filter summary banner
-        if (!m.calSelectedDate.isEmpty() || !"全部".equals(m.journalTopic) || !m.journalQuery.isEmpty()) {
-            LinearLayout fRow = new LinearLayout(m);
-            fRow.setOrientation(LinearLayout.HORIZONTAL);
-            fRow.setGravity(Gravity.CENTER_VERTICAL);
-            m.page.addView(fRow, m.vParams(0, 8));
-            String fTxt = m.calSelectedDate.isEmpty() ? "当前筛选结果" : ("正在查看 " + m.calSelectedDate + " 的专注与手记");
-            TextView ft = m.text(fRow, fTxt, 12, m.SUB, true);
-            ft.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView clr = m.text(fRow, "查看全部", 12, m.ACCENT, true);
-            clr.setOnClickListener(v -> { m.calSelectedDate = ""; m.journalTopic = "全部"; m.journalQuery = ""; m.home(); });
+        boolean filtered = !m.calSelectedDate.isEmpty() || !"全部".equals(m.journalTopic) || !m.journalQuery.isEmpty();
+        if (filtered) {
+            LinearLayout row = new LinearLayout(m);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            m.page.addView(row, m.vParams(0, 6));
+            ArrayList<String> filters = new ArrayList<>();
+            if (!m.calSelectedDate.isEmpty()) filters.add(m.calSelectedDate);
+            if (!"全部".equals(m.journalTopic)) filters.add("#" + m.journalTopic);
+            if (!m.journalQuery.isEmpty()) filters.add("「" + m.journalQuery + "」");
+            TextView label = m.text(row, String.join(" · ", filters), 13, m.SUB, true);
+            label.setMaxLines(2);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            label.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            m.styledButton(row, "清除筛选", Color.TRANSPARENT, m.ACCENT, 0, 10, 8, 10, v -> clearFilters(m));
+        }
+        String q = m.journalQuery.toLowerCase(Locale.ROOT);
+        if (!m.journalSessions) {
+            renderStories(m, exps, filtered, q);
+            return;
         }
 
-        // 1. Focus Sessions for selected date (or recent 5 when unfiltered)
         ArrayList<JSONObject> shownSess = new ArrayList<>();
-        String q = m.journalQuery.toLowerCase(Locale.ROOT);
         for (JSONObject s : sessions) {
             if (!m.calSelectedDate.isEmpty() && !m.calSelectedDate.equals(s.optString("date"))) continue;
+            if (!"全部".equals(m.journalTopic) && !m.journalTopic.equals(s.optString("topic"))) continue;
             if (!q.isEmpty()) {
                 String hay = (s.optString("taskTitle") + " " + s.optString("reflection") + " " + s.optString("date")).toLowerCase(Locale.ROOT);
                 if (!hay.contains(q)) continue;
             }
             shownSess.add(s);
-            if (m.calSelectedDate.isEmpty() && q.isEmpty() && shownSess.size() >= 4) break;
+
         }
         if (!shownSess.isEmpty()) {
             m.text(m.page, "专注时间轴", 13, m.SUB, true).setPadding(m.dp(2), m.dp(2), 0, m.dp(6));
             SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.US);
-            for (JSONObject s : shownSess) {
+            for (JSONObject s : shownSess.subList(0, Math.min(m.journalLimit, shownSess.size()))) {
                 LinearLayout row = new LinearLayout(m);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
@@ -392,6 +455,7 @@ public class TabAnalytics {
                 LinearLayout mid = new LinearLayout(m);
                 mid.setOrientation(LinearLayout.VERTICAL);
                 row.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                m.text(mid, dateHeading(s.optString("date")), 12, m.SUB, false);
                 m.text(mid, s.optString("taskTitle", "安静专注"), 14.5f, m.INK, true);
                 String ref = s.optString("reflection");
                 m.text(mid, ref.isEmpty() ? "点击补充本次专注心得 ✎" : ref, 12, ref.isEmpty() ? m.MUTED : m.SUB, false)
@@ -403,59 +467,167 @@ public class TabAnalytics {
             }
         }
 
-        // 2. Experience Journal Entries (with Photos & Lightbox)
-        ArrayList<JSONObject> shownExps = new ArrayList<>();
+        if (shownSess.isEmpty()) emptyJournal(m, filtered, "完成一段专注，时间和心得会留在这里。");
+        moreEntries(m, shownSess.size());
+    }
+
+    private static void hideKeyboard(Main m, View field) {
+        android.view.inputmethod.InputMethodManager keyboard = m.getSystemService(android.view.inputmethod.InputMethodManager.class);
+        if (keyboard != null) keyboard.hideSoftInputFromWindow(field.getWindowToken(), 0);
+    }
+
+    private static String dateHeading(String date) {
+        try {
+            java.time.LocalDate d = java.time.LocalDate.parse(date);
+            java.time.LocalDate now = java.time.LocalDate.now();
+            String pattern = d.getYear() == now.getYear() ? "M月d日  E" : "yyyy年M月d日  E";
+            return (d.equals(now) ? "今天  ·  " : d.equals(now.minusDays(1)) ? "昨天  ·  " : "")
+                + d.format(java.time.format.DateTimeFormatter.ofPattern(pattern, Locale.CHINA));
+        } catch (java.time.DateTimeException invalid) { return date.isEmpty() ? "未注明日期" : date; }
+    }
+
+    private static void clearFilters(Main m) {
+        m.calSelectedDate = m.journalQuery = "";
+        m.journalTopic = "全部";
+        m.journalCalendar = m.journalSearch = false;
+        m.journalLimit = 12;
+        m.home();
+    }
+
+    private static void moreEntries(Main m, int count) {
+        if (count <= m.journalLimit) return;
+        m.styledButton(m.page, "再看 " + Math.min(count - m.journalLimit, 12) + " 条", m.ELEVATED, m.SUB, 0, 14, 10, 14,
+            v -> { m.journalLimit += 12; m.home(); }).setLayoutParams(m.vParams(0, 10));
+    }
+
+    private static void emptyJournal(Main m, boolean filtered, String hint) {
+        LinearLayout empty = frostedCard(m);
+        empty.setGravity(Gravity.CENTER_HORIZONTAL);
+        m.text(empty, filtered ? "没有符合条件的记录" : hint, 14, m.SUB, false).setGravity(Gravity.CENTER);
+        if (filtered) m.styledButton(empty, "查看全部", m.ACCENT_SOFT, m.ACCENT, 0, 12, 16, 10, v -> clearFilters(m))
+            .setLayoutParams(m.vParams(10, 0));
+    }
+
+    private static void renderStories(Main m, List<JSONObject> exps, boolean filtered, String q) {
+        ArrayList<JSONObject> entries = new ArrayList<>();
         for (JSONObject ex : exps) {
             if (!m.calSelectedDate.isEmpty() && !m.calSelectedDate.equals(ex.optString("date"))) continue;
             if (!"全部".equals(m.journalTopic) && !m.journalTopic.equals(ex.optString("topic"))) continue;
             if (!q.isEmpty()) {
-                String hay = (ex.optString("title") + " " + ex.optString("body") + " " + ex.optString("topic") + " " + ex.optString("date") + " " + ex.optString("fromTask")).toLowerCase(Locale.ROOT);
-                if (!hay.contains(q)) continue;
+                String hay = String.join(" ", ex.optString("title"), ex.optString("body"), ex.optString("date"),
+                    ex.optString("topic"), ex.optString("fromTask"), ex.optString("mood"));
+                if (!hay.toLowerCase(Locale.ROOT).contains(q)) continue;
             }
-            shownExps.add(ex);
+            entries.add(ex);
         }
-
-        m.text(m.page, "经历手记 · " + shownExps.size(), 13, m.SUB, true).setPadding(m.dp(2), m.dp(8), 0, m.dp(6));
-        if (shownExps.isEmpty()) {
-            LinearLayout empty = frostedCard(m);
-            empty.setGravity(Gravity.CENTER_HORIZONTAL);
-            m.text(empty, "当前日期或筛选下暂无手记", 14, m.INK, true).setGravity(Gravity.CENTER);
-            m.text(empty, "点右上角「＋ 写手记」记录此刻心得与照片", 12, m.MUTED, false).setPadding(0, m.dp(4), 0, 0);
+        entries.sort((a,b) -> b.optString("date").compareTo(a.optString("date")));
+        if (entries.isEmpty()) {
+            emptyJournal(m, filtered, "从一句话或一张照片开始，留住今天。");
             return;
         }
-
-        for (JSONObject ex : shownExps) {
-            LinearLayout card = frostedCard(m);
-            card.setOnClickListener(v -> m.showExpDialog(ex));
-            CraftViews.attachPressScale(card);
-            TextView meta = m.text(card, ex.optString("date") + " · " + ex.optString("range") + " · #" + ex.optString("topic") + " · " + ex.optString("mood", "平和"), 11.5f, m.ACCENT, true);
-            meta.setFontFeatureSettings("tnum");
-            String t = ex.optString("title");
-            if (!t.isEmpty()) {
-                TextView tvT = m.text(card, t, 15.5f, m.INK, true);
-                tvT.setPadding(0, m.dp(4), 0, m.dp(2));
+        String previous = null;
+        for (int i = 0; i < Math.min(entries.size(), m.journalLimit); i++) {
+            JSONObject ex = entries.get(i);
+            String date = ex.optString("date");
+            if (!date.equals(previous)) {
+                TextView day = m.text(m.page, dateHeading(date), 15, m.INK, true);
+                day.setPadding(m.dp(3), m.dp(5), 0, m.dp(9));
+                previous = date;
             }
-            String body = ex.optString("body");
-            TextView summary = m.text(card, body, 13.5f, m.SUB, false);
-            summary.setMaxLines(4);
-            summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            summary.setPadding(0, m.dp(2), 0, 0);
-            if (Store.drafts(m).contains("entry:" + ex.optString("id"))) {
-                m.text(card, "有未保存的修改 · 继续编辑 ›", 12, m.ACCENT, true);
-            } else if (body.length() > 80 || body.split("\\n", 5).length >= 5) {
-                m.text(card, body.codePointCount(0, body.length()) + " 字 · 查看全文 ›", 12, m.ACCENT, true);
-            }
-            JSONArray phArr = ex.optJSONArray("photos");
-            if (phArr != null && phArr.length() > 0) {
-                ArrayList<String> phList = new ArrayList<>();
-                for (int i = 0; i < phArr.length(); i++) phList.add(phArr.optString(i));
-                m.addPhotoThumbStrip(card, phList, false, null);
-            }
-            String fromTask = ex.optString("fromTask");
-            if (!fromTask.isEmpty()) {
-                m.text(card, "✓ 沉淀自：" + fromTask, 11.5f, m.MUTED, false).setPadding(0, m.dp(5), 0, 0);
-            }
+            addStory(m, ex);
         }
+        moreEntries(m, entries.size());
+    }
+
+    private static void addStory(Main m, JSONObject ex) {
+        LinearLayout card = frostedCard(m);
+        LinearLayout head = new LinearLayout(m);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        card.addView(head, m.vParams(0, 7));
+        String mood = ex.optString("mood");
+        String topic = ex.optString("topic");
+        if (!mood.isEmpty()) {
+            TextView feeling = m.text(head, mood, 12, m.th.dark ? m.INK : 0xFF24394A, true);
+            int color = "笃定".equals(mood) ? 0xFFFCE5C7 : "轻盈".equals(mood) ? 0xFFE9E2FF : 0xFFD9F2E9;
+            feeling.setBackground(m.round(m.th.dark ? m.RECESSED : color, 0, 9));
+            feeling.setPadding(m.dp(9), m.dp(5), m.dp(9), m.dp(5));
+            feeling.setMaxWidth(m.dp(96));
+            feeling.setSingleLine(true);
+        }
+        TextView category = m.text(head, topic.isEmpty() ? "" : "  #" + topic, 12.5f, m.SUB, true);
+        category.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        category.setSingleLine(true);
+        category.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView time = m.text(head, ex.optString("range"), 12, m.SUB, false);
+        time.setFontFeatureSettings("tnum");
+        time.setMaxWidth(m.dp(120));
+        time.setMaxLines(1);
+        time.setEllipsize(android.text.TextUtils.TruncateAt.END);
+
+        JSONArray photos = ex.optJSONArray("photos");
+        if (photos != null && photos.length() > 0) {
+            String fn = photos.optString(0);
+            Bitmap cover = Store.loadPhoto(m, fn, 400);
+            if (cover != null) {
+                ImageView image = new ImageView(m);
+                image.setImageBitmap(cover);
+                image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                image.setBackground(m.round(m.RECESSED, 0, 13));
+                image.setClipToOutline(true);
+                image.setContentDescription("查看手记照片");
+                image.setOnClickListener(v -> m.showPhotoLightbox(fn));
+                LinearLayout.LayoutParams lp = m.vParams(3, 9);
+                lp.height = m.dp(154);
+                card.addView(image, lp);
+            }
+            ArrayList<String> rest = new ArrayList<>();
+            for (int i = cover == null ? 0 : 1; i < photos.length(); i++) rest.add(photos.optString(i));
+            if (!rest.isEmpty()) m.addPhotoThumbStrip(card, rest, false, null);
+        }
+        String title = ex.optString("title"), body = ex.optString("body");
+        if (!title.isEmpty() && !title.equals(Main.headingFor(body))) {
+            TextView name = m.text(card, title, 18, m.INK, true);
+            name.setPadding(0, m.dp(4), 0, m.dp(6));
+            name.setTextIsSelectable(true);
+        }
+        TextView paragraph = m.text(card, body, 16, m.INK, false);
+        paragraph.setLineSpacing(m.dp(4), 1.18f);
+        paragraph.setTextIsSelectable(true);
+        paragraph.setMaxLines(5);
+        paragraph.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        String fromTask = ex.optString("fromTask");
+        if (!fromTask.isEmpty()) m.text(card, "来自任务  " + fromTask, 12, m.SUB, false)
+            .setPadding(0, m.dp(8), 0, 0);
+
+        LinearLayout footer = new LinearLayout(m);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        card.addView(footer, m.vParams(7, 0));
+        TextView size = m.text(footer, body.codePointCount(0, body.length()) + " 字", 12, m.SUB, false);
+        size.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        Button expand = m.styledButton(footer, "展开全文", Color.TRANSPARENT, m.ACCENT, 0, 10, 9, 10, v -> {
+            boolean opening = paragraph.getMaxLines() == 5;
+            paragraph.setMaxLines(opening ? Integer.MAX_VALUE : 5);
+            paragraph.setEllipsize(opening ? null : android.text.TextUtils.TruncateAt.END);
+            ((Button)v).setText(opening ? "收起正文" : "展开全文");
+            if (!opening) card.post(() -> {
+                if (card.isAttachedToWindow() && card.getTop() < m.activeScroll.getScrollY())
+                    m.activeScroll.scrollTo(0, card.getTop());
+            });
+        });
+        expand.setVisibility(View.GONE);
+        paragraph.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            android.text.Layout layout = paragraph.getLayout();
+            if (layout == null || paragraph.getMaxLines() != 5) return;
+            int lines = layout.getLineCount();
+            boolean clipped = lines > 5 || (lines > 0 && (layout.getEllipsisCount(lines - 1) > 0
+                || layout.getLineEnd(lines - 1) < body.length()));
+            expand.setVisibility(clipped ? View.VISIBLE : View.GONE);
+        });
+        boolean draft = Store.drafts(m).contains("entry:" + ex.optString("id"));
+        Button edit = m.styledButton(footer, draft ? "继续编辑" : "编辑", m.RECESSED, m.SUB, 0, 11, 14, 10,
+            v -> m.showExpDialog(ex));
+        edit.setMinimumHeight(m.dp(40));
+        card.setOnClickListener(v -> m.showExpDialog(ex));
     }
 
     /** Video 00:59 inline tap-to-write reflection on any Focus Session row */
@@ -628,6 +800,8 @@ public class TabAnalytics {
 
                 cell.setOnClickListener(v -> {
                     m.calSelectedDate = isSel ? "" : dateStr;
+                    m.journalCalendar = false;
+                    m.journalLimit = 12;
                     m.home();
                 });
             }

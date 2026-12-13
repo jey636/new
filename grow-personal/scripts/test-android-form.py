@@ -378,6 +378,11 @@ def test_form(apk):
     press(**row("全部待办"))
     print("PLAN_CHECK cancel=clean date=local alarms=unchanged", flush=True)
     device("wm", "density", "520")
+    def button_bounds(node):
+        return list(map(int, re.findall(r"-?\d+", node.get("bounds"))))
+    reminder_bounds = button_bounds(locate(text="提醒"))
+    plan_bounds = button_bounds(locate(text="安排今天"))
+    assert reminder_bounds[2] <= plan_bounds[0] and reminder_bounds[2] - reminder_bounds[0] >= 40 * 520 / 160
     test_music()
     device("wm", "density", "340")
     if Path("legacy.apk").is_file():

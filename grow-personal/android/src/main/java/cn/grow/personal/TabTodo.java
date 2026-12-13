@@ -116,14 +116,17 @@ public class TabTodo {
         LinearLayout filterRow = new LinearLayout(m);
         filterRow.setOrientation(LinearLayout.HORIZONTAL);
         filterRow.setGravity(Gravity.CENTER_VERTICAL);
-        HorizontalScrollView filters = new HorizontalScrollView(m);
-        filters.setHorizontalScrollBarEnabled(false);
-        filters.addView(filterRow);
+        android.content.res.Configuration cfg = m.getResources().getConfiguration();
+        float scale = cfg.fontScale * m.fontScale;
+        boolean stack = cfg.screenWidthDp < 320 || scale > 1.2f;
+        boolean compact = cfg.screenWidthDp < 372 || scale > 1.05f || cntAll > 99;
         LinearLayout toolbar = new LinearLayout(m);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         m.page.addView(toolbar, m.vParams(0, 10));
-        toolbar.addView(filters, new LinearLayout.LayoutParams(0, -2, 1));
-        Button plan = m.styledButton(toolbar, "安排今天", m.ACCENT_SOFT, m.ACCENT, 0, 13, 10, 9, v -> DayPlan.open(m));
+        if (stack) toolbar.setOrientation(LinearLayout.VERTICAL);
+        toolbar.addView(filterRow, new LinearLayout.LayoutParams(stack ? -1 : 0, -2, stack ? 0f : 1f));
+        Button plan = m.styledButton(toolbar, "安排今天", m.ACCENT_SOFT, m.ACCENT, 0, 13, compact ? 6 : 10, 9, v -> DayPlan.open(m));
+        if (stack) plan.setLayoutParams(m.vParams(6, 0));
         plan.setMinimumHeight(m.dp(40));
         String[] fltNames = {
             cntAll > 0 ? ("全部 " + cntAll) : "全部",
@@ -133,11 +136,13 @@ public class TabTodo {
         };
         for (int fi : new int[]{0, TaskQueue.TODAY, 1, 2}) {
             boolean on = m.todoFilter == fi;
-            Button fb = m.styledButton(filterRow, fltNames[fi],
+            String label = fltNames[fi];
+            if (compact && (fi == 1 || fi == 2 || cntAll > 9 || scale > 1.05f)) label = label.split(" ")[0];
+            Button fb = m.styledButton(filterRow, label,
                 on ? m.ACCENT : (m.liquidGlass ? m.th.glassCard : m.ELEVATED),
                 on ? m.ON_ACCENT : m.SUB,
                 on ? 0 : (m.liquidGlass ? m.th.glassStroke : m.HAIRLINE),
-                16, 13, 6, v -> {
+                16, 1, 6, v -> {
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     m.todoFilter = fi;
                     m.home();
@@ -145,12 +150,12 @@ public class TabTodo {
             fb.setSelected(on);
             if (fi == TaskQueue.TODAY) fb.setContentDescription("今天的计划");
             if (fi == 0) fb.setContentDescription("全部待办");
-            if (on) filters.post(() -> filters.scrollTo(Math.max(0, fb.getRight() - filters.getWidth()), 0));
+            if (fi == 1 || fi == 2) fb.setContentDescription(fltNames[fi]);
             fb.setTextSize(13 * m.fontScale);
             fb.setMinimumHeight(m.dp(38));
             CraftViews.attachPressScale(fb);
-            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            flp.setMargins(0, 0, m.dp(7), 0);
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, -2, 1f);
+            flp.setMargins(0, 0, stack && fi == 2 ? 0 : m.dp(compact ? 4 : 6), 0);
             fb.setLayoutParams(flp);
         }
 

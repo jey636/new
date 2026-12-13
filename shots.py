@@ -53,9 +53,16 @@ ui['press'](text='保存计划')
 ui['locate'](text='今天还剩 2 项  ·  预计 45 分钟')
 shot('today')
 ui['press'](**ui['row']('设为首项 '+other))
-assert [read_tasks()[i]['sortOrder'] for i in 'abc']==[2,1,0]
+ui['locate'](**ui['row']('设为首项 '+first))
+def check_order(expected):
+    raw = read_tasks()
+    actual = [raw[i]['sortOrder'] for i in 'abc']
+    assert actual == expected,actual
+check_order([2,1,0])
+shot('swapped')
 ui['press'](**ui['row']('设为首项 '+first))
-assert [read_tasks()[i]['sortOrder'] for i in 'abc']==[0,1,2]
+ui['locate'](**ui['row']('设为首项 '+other))
+check_order([0,1,2])
 assert read_tasks()['a']['leads']==[10,5]
 device('am','force-stop',pkg)
 launch()
@@ -116,4 +123,19 @@ items = sorted([t for t in (json.loads(x.text) for x in xml.findall("string")) i
 assert [t["title"] for t in items][1::3]==['CallBack','BuyTea'],items
 assert [items[i]['id'] for i in (0,2,3)]==['a','b','c'] and items[0]['leads']==[10,5]
 assert all(not items[i]['hasDeadline'] and not items[i]['leads'] for i in (1,4))
+ui['press'](**ui['row']('今天的计划'))
+ui['press'](**ui['row']('随手添加待办'))
+ui['locate'](text='添加到今天')
+ui['press'](**ui['row']('快记标题'))
+device('input','text','TodayOnly')
+ui['dismiss_keyboard']()
+ui['press'](text='接着做')
+ui['locate'](text='今天还剩 3 项  ·  预计 1 小时 10 分钟')
+today_items = sorted([t for t in read_tasks().values() if t.get('plannedDate')==date],key=lambda x:x["sortOrder"])
+assert [t['title'] for t in today_items]==[first,'TodayOnly',other]
+ui['press'](text='安排今天')
+ui['press'](**ui['row']('安排 TodayOnly'))
+ui['press'](text='保存计划')
+ui['locate'](text='今天还剩 2 项  ·  预计 45 分钟')
+assert 'plannedDate' not in read_tasks()[today_items[1]['id']]
 print('PREVIEW_OK')

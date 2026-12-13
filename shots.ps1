@@ -41,6 +41,9 @@ $demo=@'
  $taskList.SelectedIndex=1
  $actPlan.PerformClick()
  if($script:shown.Count -ne 1 -or $planTime.Text -notlike '*25 分钟*'){throw 'remove from day'}
+ $quickTitle.Text='出门前拿上书'
+ $quickNext.PerformClick()
+ if($script:shown.Count -ne 2 -or $script:shown[1].title -ne '出门前拿上书' -or $script:shown[0].end -ne $due -or !$script:focusRunning){throw 'today quick capture'}
  $tFltBtns[0].PerformClick()
  $taskList.SelectedIndex=0
  Capture 'desktop'

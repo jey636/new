@@ -476,14 +476,20 @@ function OrderedTasks($rows){
   @{Expression={if($null -ne $_.sortOrder){[long]$_.sortOrder}else{[long]::MaxValue}}},
   @{Expression={!(HasTaskDeadline $_)}},@{Expression={[long]$_.end}},id
 }
-function QuickTaskRows($rows,[string]$text,[bool]$next){
+function QuickTaskRows($rows,[string]$text,[bool]$next,[string]$day=''){
  $title=$text.Trim()
  if(!$title -or $title.Length -gt 100){throw '请输入 1 至 100 字的待办。'}
  $ordered=@(OrderedTasks $rows)
  $active=@($ordered|Where-Object {!$_.done})
- $at=if($next -and $active.Count){1}else{$active.Count}
+ $at=$active.Count
+ if($next){
+  for($i=0;$i -lt $active.Count;$i++){
+   if(!$day -or $active[$i].plannedDate -eq $day){$at=$i+1;break}
+  }
+ }
  $now=[datetime]::UtcNow.Ticks
  $newTask=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');title=$title;topic='行动';slot='day';focused=$false;note='';end=$now.ToString();createdAt=(TicksToEpochMs $now);hasDeadline=$false;leads=@();done=$false;sortOrder=$at}
+ if($day){$newTask|Add-Member -NotePropertyName plannedDate -NotePropertyValue $day}
  for($i=0;$i -le $active.Count;$i++){
   if($i -eq $at){$newTask}
   if($i -lt $active.Count){
@@ -1430,7 +1436,9 @@ try{
     Plan $r
     try{WriteRecords (@($script:rows|Where-Object {!$old -or $_.id -ne $old.id})+@($r))}catch{ClearPlan $r;throw}
     if($old){ClearPlan $old}
-    $script:selectedTaskId=$r.id;$script:taskFilter=0;$script:justDone=$null
+    $script:selectedTaskId=$r.id
+    if($script:taskFilter -ne 5 -or $r.plannedDate -ne (TodayKey)){$script:taskFilter=0}
+    $script:justDone=$null
     $d.DialogResult=[Windows.Forms.DialogResult]::OK;$d.Close()
     SetStatus $(if($ns.Count){'已保存并登记 '+$ns.Count+' 次系统提醒。'}else{'待办已保存，不设提醒。'})
    }catch{Message $_.Exception.Message}
@@ -1579,7 +1587,8 @@ try{
  function SaveQuickTask([bool]$next){
   if(!$quickTitle.Text.Trim()){[void]$quickTitle.Focus();return}
   try{
-   $updated=@(QuickTaskRows @(Records) $quickTitle.Text $next)
+   $day=if($script:tab -eq 'today' -and $script:taskFilter -eq 5){TodayKey}else{''}
+   $updated=@(QuickTaskRows @(Records) $quickTitle.Text $next $day)
    WriteRecords $updated
    $quickTitle.Clear()
    RefreshToday

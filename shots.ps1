@@ -31,6 +31,16 @@ $demo=@'
  $quickEnd.PerformClick()
  if($script:shown[-1].title -ne '整理这周的手记' -or $script:shown[-1].hasDeadline){throw 'queue append'}
  Capture 'desktop'
+ $before=$taskList.Size
+ $form.ClientSize=New-Object Drawing.Size(1140,800)
+ [Windows.Forms.Application]::DoEvents()
+ if($taskList.Width -le $before.Width -or $taskList.Height -le $before.Height){throw 'resize'}
+ SetCaptureOpen $true
+ if($taskList.Bottom -ge $actBar.Top){throw 'list overlaps toolbar'}
+ SetCaptureOpen $false
+ if($taskList.Bottom -ne $actBar.Top-8){throw 'collapsed list height'}
+ Capture 'wide'
+ $form.ClientSize=New-Object Drawing.Size(920,668)
  $focusToggle.PerformClick()
  $tFltBtns[4].PerformClick()
  if($script:shown.Count -ne 1){throw 'filter overdue'}

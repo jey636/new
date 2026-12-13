@@ -585,7 +585,7 @@ try{
  # ---- Main Calm Desktop Shell (Fluent 2 Inspired Left Rail + Borderless Paper Canvas) ----
  $form=New-Object Windows.Forms.Form
  $form.Text='向内生长 · 个人专注与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
- $form.FormBorderStyle='FixedSingle';$form.MaximizeBox=$false;$form.BackColor=$C_REC;$form.ForeColor=$C_INK;$form.KeyPreview=$true
+ $form.FormBorderStyle='Sizable';$form.MaximizeBox=$true;$form.MinimumSize=$form.Size;$form.BackColor=$C_REC;$form.ForeColor=$C_INK;$form.KeyPreview=$true
  $form.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  function SetDoubleBuffered($c){
   try{$prop=[Windows.Forms.Control].GetProperty('DoubleBuffered',[Reflection.BindingFlags]'Instance,NonPublic');if($prop){$prop.SetValue($c,$true,$null)}}catch{}
@@ -1032,7 +1032,7 @@ try{
   $tFltPanel.Top=178+$yOff
   $tSep.Top=210+$yOff
   $taskList.Top=216+$yOff
-  $taskList.Height=342-$yOff
+  $taskList.Height=$actBar.Top-$taskList.Top-8
  }
  function SetCaptureOpen([bool]$open){
   $script:capOpen=$open;SyncCaptureUI
@@ -1698,6 +1698,18 @@ try{
   WritePool $left;RefreshPool;SetStatus '已从待领池移除模板。'
  })
 
+ $side.Anchor='Top,Bottom,Left'
+ foreach($ctrl in @($btnNewMain,$thLbl,$btnExportBk,$btnImportBk,$btnOpenDir,$sideStatus)+$thBtns){$ctrl.Anchor='Bottom,Left'}
+ foreach($ctrl in @($canvas,$pnlToday,$pnlPool,$pnlJournal,$taskList,$poolList,$expList)){
+  $ctrl.Anchor='Top,Bottom,Left,Right'
+ }
+ foreach($ctrl in @($statusLine,$actBar,$pActBar,$jActBar,$doneBanner)){$ctrl.Anchor='Bottom,Left,Right'}
+ foreach($ctrl in @($tPie,$tStats,$capRangeBadge,$capClose,$capSave,$focusMusic,$focus15,$focus25,$focus45,$focusToggle,$tNew,
+   $actDel,$actDone,$actToExp,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pAddTpl,$pClaimDay,$pClaimEve,$jNewBtn,$jDelBtn,$jEditBtn)){
+  $ctrl.Anchor='Top,Right'
+ }
+ foreach($ctrl in @($capRest,$capRestLbl,$capCard,$capInput,$capSep,$focusStrip,$focusTitle,$tFltPanel,$tSep,$tEmpty,
+   $doneBannerLbl,$pSep,$jSep,$jSearchBox,$jEmpty)){$ctrl.Anchor='Top,Left,Right'}
  $script:exps=@(LoadExperiences)
  $script:pool=@(LoadPool)
  ApplyTheme $script:themeKey

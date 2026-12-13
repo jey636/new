@@ -3,7 +3,7 @@ from xml.etree import ElementTree as ET
 from pathlib import Path
 
 ui=runpy.run_path("grow-personal/scripts/test-android-form.py")
-pkg='cn.grow.personal.focus.preview'
+pkg='cn.grow.personal.focus.dayplan'
 device,cmd=ui['device'],ui['command']
 assert device('getprop','ro.kernel.qemu')=='1'
 cmd('install','-t',sys.argv[1])
@@ -40,6 +40,29 @@ write("focus_sessions",{"s":dict(id="s",date=date,startMs=(now-1600)*1000,endMs=
 launch()
 if ui['find'](ui['screen'](),text='知道了') is not None:
     ui['press'](text='知道了')
+def read_tasks():
+    xml = ET.fromstring(cmd("exec-out", "run-as", pkg, "cat", "shared_prefs/tasks.xml"))
+    return {x.get('name'):json.loads(x.text) for x in xml.findall("string")}
+first, other = read_tasks()['a']['title'], read_tasks()['c']['title']
+ui['press'](text='安排今天')
+ui['press'](**ui['row']('安排 '+first))
+ui['press'](**ui['row']('安排 '+other))
+ui['locate'](text='已选 2 项  ·  预计 45 分钟')
+shot('planner')
+ui['press'](text='保存计划')
+ui['locate'](text='今天还剩 2 项  ·  预计 45 分钟')
+shot('today')
+ui['press'](**ui['row']('设为首项 '+other))
+assert [read_tasks()[i]['sortOrder'] for i in 'abc']==[2,1,0]
+ui['press'](**ui['row']('设为首项 '+first))
+assert [read_tasks()[i]['sortOrder'] for i in 'abc']==[0,1,2]
+assert read_tasks()['a']['leads']==[10,5]
+device('am','force-stop',pkg)
+launch()
+ui['press'](**ui['row']('今天的计划'))
+ui['locate'](text='今天还剩 2 项  ·  预计 45 分钟')
+ui['press'](**ui['row']('全部待办'))
+print('PLAN_OK',flush=True)
 shot('todo')
 ui['press'](**ui['row']('完成步骤 摘下打动我的三句话'))
 ui['locate'](**ui['row']('完成步骤 写下自己的理解'))

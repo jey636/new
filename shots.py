@@ -3,7 +3,7 @@ from xml.etree import ElementTree as ET
 from pathlib import Path
 
 ui=runpy.run_path("grow-personal/scripts/test-android-form.py")
-pkg='cn.grow.personal.focus.dayplan'
+pkg='cn.grow.personal.focus.flow'
 device,cmd=ui['device'],ui['command']
 assert device('getprop','ro.kernel.qemu')=='1'
 cmd('install','-t',sys.argv[1])
@@ -71,6 +71,16 @@ ui['locate'](text='今天还剩 2 项  ·  预计 45 分钟')
 ui['press'](**ui['row']('全部待办'))
 print('PLAN_OK',flush=True)
 shot('todo')
+snapshot = read_tasks()
+ui['press'](**ui['row']('切换到清单视图'))
+ui['locate'](**ui['row']('标记完成 '+other))
+shot('list')
+device('am','force-stop',pkg)
+launch()
+ui['press'](**ui['row']('切换到重点视图'))
+ui['locate'](**ui['row']('完成步骤 摘下打动我的三句话'))
+assert read_tasks()==snapshot
+print('LIST_OK', flush=True)
 ui['press'](**ui['row']('完成步骤 摘下打动我的三句话'))
 ui['locate'](**ui['row']('完成步骤 写下自己的理解'))
 shot('progress')
@@ -85,6 +95,19 @@ assert not task.get('done') and task['leads']==[10,5]
 print('STEP_PROGRESS_OK',flush=True)
 ui['press'](text='手记')
 shot('journal')
+ui['press'](text='风吹过来的时候')
+ui['locate'](text='1 / 2')
+assert ui['locate'](text='上一篇').get('enabled')=='false'
+shot('reader')
+ui['press'](text='下一篇')
+ui['locate'](text='在页边写字')
+assert ui['locate'](text='下一篇').get('enabled')=='false'
+ui['press'](**ui['row']('放大正文字号'))
+ui['press'](**ui['row']('缩小正文字号'))
+ui['press'](text='上一篇')
+ui['locate'](text='风吹过来的时候')
+ui['press'](text='‹ 返回')
+print('READER_OK', flush=True)
 ui['press'](text='今日回望')
 ui['locate'](**ui['row']('回顾任务 给窗台的薄荷浇水'))
 shot('reflection')

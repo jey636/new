@@ -488,7 +488,9 @@ public class TabAnalytics {
         completed.sort((a,b) -> Long.compare(b.optLong("completedAt"), a.optLong("completedAt")));
         int minutes = 0, notes = 0;
         for (JSONObject session : sessions) {
-            if (date.equals(session.optString("date"))) minutes += Math.max(1, Math.round(session.optInt("durationSec", 60) / 60f));
+            String day = session.optString("date");
+            if (day.isEmpty() && session.optLong("endMs") > 0) day = Store.dateOf(session.optLong("endMs"));
+            if (date.equals(day)) minutes += Math.max(1, Math.round(session.optInt("durationSec", 60) / 60f));
         }
         for (JSONObject entry : entries) if (date.equals(entry.optString("date"))) notes++;
         ScrollView scroll = new ScrollView(m);

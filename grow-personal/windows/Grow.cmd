@@ -142,7 +142,7 @@ function ExportBackupToFile([string]$destPath){
   }
   $outExps+=[pscustomobject]@{
    id=[string]$x.id;date=[string]$x.date;range=[string]$x.range;topic=[string]$x.topic;
-   mood=$(if($x.mood){[string]$x.mood}else{'平和'});title=[string]$x.title;body=[string]$x.body;
+   mood=[string]$x.mood;title=[string]$x.title;body=[string]$x.body;
    fromTask=$(if($x.fromTask){[string]$x.fromTask}else{''});photos=@($xPhotos)
   }
  }
@@ -240,7 +240,7 @@ function InspectBackupFile([string]$srcPath){
    if($seenExpId.ContainsKey($eid) -or $seenExpKey.ContainsKey($ekey)){$skipExps++;continue}
    $seenExpId[$eid]=$true;$seenExpKey[$ekey]=$true
    $tp=if($it.PSObject.Properties['topic'] -and $it.topic){[string]$it.topic}else{'觉察'}
-   $md=if($it.PSObject.Properties['mood'] -and $it.mood){[string]$it.mood}else{'平和'}
+   $md=[string]$it.mood
    $tt=if($it.PSObject.Properties['title'] -and $it.title){[string]$it.title}else{$bd.Substring(0,[Math]::Min(24,$bd.Length))}
    $ft=if($it.PSObject.Properties['fromTask'] -and $it.fromTask){[string]$it.fromTask}else{''}
    $ph=@();if($it.PSObject.Properties['photos'] -and $null -ne $it.photos){foreach($p in @($it.photos)){$pn=[IO.Path]::GetFileName([string]$p);if($pn){$ph+=$pn;$needPhotos[$pn]=$true}}}
@@ -579,7 +579,7 @@ try{
  # State
  $script:rows=@();$script:shown=@();$script:exps=@();$script:expShown=@();$script:pool=@();$script:poolShown=@()
  $script:tab='today';$script:taskFilter=0;$script:poolFilter='全部';$script:jTopic='全部';$script:jQuery=''
- $script:capOpen=$false;$script:capMins=30;$script:capMood='平和';$script:capFromTask='';$script:capPhotos=@()
+ $script:capOpen=$false;$script:capMins=30;$script:capMood='';$script:capFromTask='';$script:capPhotos=@()
  $script:justDone=$null;$script:todayDoneCnt=0;$script:todayTotalCnt=0
  $script:focusTotalSec=25*60;$script:focusRemainSec=25*60;$script:focusRunning=$false
  $script:selectedTaskId=$null
@@ -621,7 +621,7 @@ try{
  # ======== VIEW 1: TODAY FOCUS ========
  $pnlToday=New-Object Windows.Forms.Panel;$pnlToday.SetBounds(0,0,728,632);$pnlToday.BackColor=$C_CANVAS;$canvas.Controls.Add($pnlToday)
  $tH1=AddCtrl $pnlToday Label '今日待办' 32 20 150 32;$tH1.ForeColor=$C_INK;$tH1.Font=New-Object Drawing.Font('Microsoft YaHei UI',16,[Drawing.FontStyle]::Bold)
- $tDate=AddCtrl $pnlToday Label (Get-Date -Format 'MM 月 dd 日 · dddd') 162 29 180 20;$tDate.ForeColor=$C_MUTED;$tDate.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+ $tDate=AddCtrl $pnlToday Label ((Get-Date).ToString('MM 月 dd 日 · dddd',[Globalization.CultureInfo]::GetCultureInfo('zh-CN'))) 162 29 180 20;$tDate.ForeColor=$C_MUTED;$tDate.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
  $tPie=New-Object Windows.Forms.Panel;$tPie.SetBounds(556,28,18,18);$tPie.BackColor=$C_CANVAS;$pnlToday.Controls.Add($tPie)
  SetDoubleBuffered $tPie
  $tPie.Add_Paint({
@@ -650,7 +650,7 @@ try{
  $mx=316
  foreach($md in @('平和','笃定','轻盈')){
   $mb=AddCtrl $capCard Button $md $mx 10 48 22;$mb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8);$mb.Tag=$md
-  $mb.Add_Click({param($s,$e)$script:capMood=[string]$s.Tag;SyncCaptureUI})
+  $mb.Add_Click({param($s,$e)$script:capMood=if($script:capMood -eq $s.Tag){''}else{[string]$s.Tag};SyncCaptureUI})
   $capMoodBtns+=$mb;$mx+=52
  }
  $capClose=AddCtrl $capCard Button '收起' 606 10 44 22;StyleBtn $capClose $C_CARD $C_MUTED $null;$capClose.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
@@ -1061,6 +1061,7 @@ try{
   $tStats.Text="已完成 $doneCnt / $($script:rows.Count)"
   $midnight=(Get-Date).Date
   $dayStart=TicksToEpochMs ($midnight.ToUniversalTime().Ticks)
+  $script:dayShown=$midnight
   $dayEnd=TicksToEpochMs ($midnight.AddDays(1).ToUniversalTime().Ticks)
   $todayCount=@($script:rows | Where-Object {$_.done -and [long]$_.completedAt -ge $dayStart -and [long]$_.completedAt -lt $dayEnd}).Count
   $capRestLbl.Text=if($todayCount){"＋  今日回望    今天完成了 $todayCount 项，想记住哪一刻？"}else{'＋  写手记    刚才的哪一刻，想留给以后？'}
@@ -1193,9 +1194,9 @@ try{
   if($old.topic -and !$cbTp.Items.Contains($old.topic)){[void]$cbTp.Items.Add($old.topic)}
   $cbTp.SelectedItem=if($old -and $cbTp.Items.Contains($old.topic)){$old.topic}else{'觉察'}
   $cbMd=AddCtrl $d ComboBox '' 390 36 110 26;$cbMd.DropDownStyle='DropDownList'
-  foreach($md in @('平和','笃定','轻盈','欣喜','疲惫','低落','不安')){[void]$cbMd.Items.Add($md)}
+  foreach($md in @('未选择','平和','笃定','轻盈','欣喜','疲惫','低落','不安')){[void]$cbMd.Items.Add($md)}
   if($old.mood -and !$cbMd.Items.Contains($old.mood)){[void]$cbMd.Items.Add($old.mood)}
-  $cbMd.SelectedItem=if($old -and $cbMd.Items.Contains($old.mood)){$old.mood}else{'平和'}
+  $cbMd.SelectedItem=if($old.mood){$old.mood}else{'未选择'}
   $null=AddCtrl $d Label '标题（可留空）' 20 72 200 18
   $tbTitle=AddCtrl $d TextBox $(if($old){[string]$old.title}else{''}) 20 94 680 26;$tbTitle.BorderStyle='FixedSingle';$tbTitle.BackColor=$C_CARD;$tbTitle.ForeColor=$C_INK
   $tbTitle.Anchor='Top,Left,Right'
@@ -1283,7 +1284,7 @@ try{
    $rgStr=$tbRange.Text.Trim();if(!$rgStr){$rgStr=FmtRange 30}
    $id=if($old){[string]$old.id}else{[guid]::NewGuid().ToString('N')}
    $ft=if($old -and $old.fromTask){[string]$old.fromTask}else{''}
-   $item=[pscustomobject]@{id=$id;date=$dtStr;range=$rgStr;topic=[string]$cbTp.SelectedItem;mood=[string]$cbMd.SelectedItem;title=$tt;body=$bd;fromTask=$ft;photos=@($script:dlgPhotos)}
+   $item=[pscustomobject]@{id=$id;date=$dtStr;range=$rgStr;topic=[string]$cbTp.SelectedItem;mood=$(if($cbMd.SelectedIndex -gt 0){[string]$cbMd.SelectedItem}else{''});title=$tt;body=$bd;fromTask=$ft;photos=@($script:dlgPhotos)}
    $others=@(LoadExperiences|Where-Object {$_.id -ne $id})
    $all=@($item)+$others
    try{WriteExperiences $all}catch{Message ('保存失败，内容仍在编辑器内。'+$_.Exception.Message);return}
@@ -1428,7 +1429,7 @@ try{
   $entry=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');date=(Get-Date -Format 'yyyy-MM-dd');range=$range;topic=$topic;mood=$script:capMood;title=(JournalHeading $body);body=$body;fromTask=$script:capFromTask;photos=@($script:capPhotos)}
   $all=@($entry)+@(LoadExperiences)
   WriteExperiences $all;$script:exps=$all
-  $capInput.Text='';$script:capFromTask='';$script:capPhotos=@();SetCaptureOpen $false;RefreshNav
+  $capInput.Text='';$script:capMood='';$script:capFromTask='';$script:capPhotos=@();SetCaptureOpen $false;RefreshNav
   SetStatus "已记入 $range 时间段与经历手记。"
  })
  foreach($duration in @($focus15,$focus25,$focus45)){
@@ -1654,13 +1655,22 @@ try{
  $deadlineTimer=New-Object Windows.Forms.Timer
  $deadlineTimer.Interval=60000
  $deadlineTimer.Add_Tick({
-  $tDate.Text=Get-Date -Format 'MM 月 dd 日 · dddd'
+  $tDate.Text=(Get-Date).ToString('MM 月 dd 日 · dddd',[Globalization.CultureInfo]::GetCultureInfo('zh-CN'))
   if($script:tab -ne 'today'){return}
   $nowTicks=[datetime]::UtcNow.Ticks
   $n=@($script:rows|Where-Object {IsTaskOverdue $_ $nowTicks}).Count
-  if($n -ne $script:lastOverdueCount){RefreshToday}else{$taskList.Invalidate()}
+  if($n -ne $script:lastOverdueCount -or $script:dayShown -ne (Get-Date).Date){RefreshToday}else{$taskList.Invalidate()}
  })
  $deadlineTimer.Start()
+ $form.Add_FormClosing({
+  param($sender,$eventArgs)
+  if($eventArgs.CloseReason -eq [Windows.Forms.CloseReason]::UserClosing -and ($capInput.Text.Trim() -or $script:capPhotos.Count)){
+   $answer=[Windows.Forms.MessageBox]::Show($sender,'随手记还没保存，确定要放弃并退出吗？','未保存的手记','YesNo','Question','Button2')
+   if($answer -ne [Windows.Forms.DialogResult]::Yes){
+    $eventArgs.Cancel=$true;SwitchTab 'today';SetCaptureOpen $true
+   }
+  }
+ })
  $form.Add_FormClosed({$deadlineTimer.Dispose()})
  $form.Add_Shown({
   if($script:loadNote){Message $script:loadNote}

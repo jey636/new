@@ -77,6 +77,8 @@ public class Main extends Activity {
     ArrayList<String> dlgPhotos = null;
     Runnable dlgPhotoRefresh = null;
     JSONObject justCompleted = null;
+    String lastStepTask = "";
+    int lastStepIndex = -1;
 
     ScrollView activeScroll = null;
     int lastScrollTab = 0;
@@ -627,6 +629,7 @@ public class Main extends Activity {
             if (nextDone) {
                 Alarms.plan(this, copy, true);
                 Alarms.cancelTaskNotifications(this, copy.optString("id"), copy);
+                lastStepTask = "";
                 justCompleted = copy;
                 page.performHapticFeedback(Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.LONG_PRESS);
                 activeScroll.scrollTo(0, 0);
@@ -914,6 +917,7 @@ public class Main extends Activity {
 
         text(more, "子步骤清单（每行一条，可选）", 13, SUB, true);
         EditText etSubs = new EditText(this);
+        etSubs.setContentDescription("子步骤内容");
         etSubs.setMinLines(2);
         etSubs.setMaxLines(5);
         etSubs.setGravity(Gravity.TOP | Gravity.START);
@@ -921,7 +925,7 @@ public class Main extends Activity {
         etSubs.setHintTextColor(MUTED); etSubs.setTextColor(INK); etSubs.setTextSize(13.5f);
         etSubs.setBackground(round(RECESSED, HAIRLINE, 12));
         etSubs.setPadding(dp(12), dp(9), dp(12), dp(9));
-        final HashMap<String, Boolean> oldSubDone = new HashMap<>();
+        final HashMap<String, ArrayDeque<Boolean>> oldSubDone = new HashMap<>();
         if (old != null && old.optJSONArray("subtasks") != null) {
             JSONArray sa = old.optJSONArray("subtasks");
             StringBuilder sb = new StringBuilder();
@@ -930,7 +934,7 @@ public class Main extends Activity {
                 if (item == null) continue;
                 String stTxt = item.optString("t").trim();
                 if (stTxt.isEmpty()) continue;
-                oldSubDone.put(stTxt, item.optBoolean("d", false));
+                oldSubDone.computeIfAbsent(stTxt, key -> new ArrayDeque<>()).add(item.optBoolean("d", false));
                 if (sb.length() > 0) sb.append("\n");
                 sb.append(stTxt);
             }
@@ -1025,10 +1029,12 @@ public class Main extends Activity {
                 long end = reminders.deadline();
                 JSONArray subsOut = new JSONArray();
                 String rawSubs = etSubs.getText().toString();
+                Map<String, ArrayDeque<Boolean>> remaining = new HashMap<>();
+                oldSubDone.forEach((label, states) -> remaining.put(label, new ArrayDeque<>(states)));
                 for (String line : rawSubs.split("\\r?\\n")) {
                     String step = line.trim();
                     if (!step.isEmpty() && subsOut.length() < 20) {
-                        boolean wasD = oldSubDone.containsKey(step) && Boolean.TRUE.equals(oldSubDone.get(step));
+                        boolean wasD = remaining.containsKey(step) && Boolean.TRUE.equals(remaining.get(step).poll());
                         subsOut.put(new JSONObject().put("t", step).put("d", wasD));
                     }
                 }
@@ -1050,6 +1056,7 @@ public class Main extends Activity {
                     .put("sortOrder", old != null ? old.optInt("sortOrder", 0) : 0);
                 SharedPreferences tasks = Alarms.db(this);
                 String previous = tasks.getString(id, null);
+                if (id.equals(lastStepTask)) lastStepTask = "";
                 boolean commitAttempted = false;
                 try {
                     if (old != null) Alarms.plan(this, old, true);

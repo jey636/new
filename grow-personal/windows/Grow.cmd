@@ -1059,6 +1059,11 @@ try{
   $doneCnt=@($script:rows|Where-Object {$_.done}).Count
   $script:todayDoneCnt=$doneCnt;$script:todayTotalCnt=$script:rows.Count
   $tStats.Text="已完成 $doneCnt / $($script:rows.Count)"
+  $midnight=(Get-Date).Date
+  $dayStart=TicksToEpochMs ($midnight.ToUniversalTime().Ticks)
+  $dayEnd=TicksToEpochMs ($midnight.AddDays(1).ToUniversalTime().Ticks)
+  $todayCount=@($script:rows | Where-Object {$_.done -and [long]$_.completedAt -ge $dayStart -and [long]$_.completedAt -lt $dayEnd}).Count
+  $capRestLbl.Text=if($todayCount){"＋  今日回望    今天完成了 $todayCount 项，想记住哪一刻？"}else{'＋  写手记    刚才的哪一刻，想留给以后？'}
   $tPie.Invalidate()
   $nowTicks=[datetime]::UtcNow.Ticks
   $evening=@($script:rows|Where-Object {!$_.done -and $_.slot -eq 'evening'}).Count
@@ -1346,7 +1351,7 @@ try{
     if(!$tbTitle.Text.Trim()){throw '请输入任务名称。'}
     $bits=@()
     if($deadlineBox.Checked){$bits=@($tbLeads.Text.Trim() -split '[,，、;；\s]+' | Where-Object {$_})}
-    if($bits.Count -gt 8 -or @($bits|Where-Object {$_ -notmatch '^[1-9][0-9]{0,5}$'}).Count){throw '提醒可留空，或填写最多 8 个正整数分钟数。'}
+    if($bits.Count -gt 8 -or @($bits|Where-Object {$_ -notmatch '^[1-9][0-9]{0,5}$' -or [int]$_ -gt 525600}).Count){throw '提醒可留空，或填写最多 8 个 1 到 525600 之间的整数分钟数。'}
     $ns=@($bits|ForEach-Object {[int]$_}|Sort-Object -Unique)
     if($ns.Count -ne $bits.Count){throw '提醒分钟数不能重复。'}
     $dt=Get-Date -Date $dtp.Value -Second 0 -Millisecond 0
@@ -1536,7 +1541,9 @@ try{
    if($taskList.SelectedIndex -lt 0 -or $taskList.SelectedIndex -ge $script:shown.Count){return}
    $r=$script:shown[$taskList.SelectedIndex];if($r.done){return}
    $previousFocus=$r.focused;$r.done=$true;$r.focused=$false
-   try{WriteRecords $script:rows}catch{$r.done=$false;$r.focused=$previousFocus;throw}
+   $priorStamp=$r.completedAt
+   $r | Add-Member -NotePropertyName completedAt -NotePropertyValue (TicksToEpochMs ([datetime]::UtcNow.Ticks)) -Force
+   try{WriteRecords $script:rows}catch{$r.done=$false;$r.focused=$previousFocus;$r.completedAt=$priorStamp;throw}
    ClearPlan $r
    $script:justDone=$r;$script:selectedTaskId=$null
    RefreshToday;SetStatus "「$($r.title)」已完成，未触发的系统提醒已清理。"
@@ -1564,6 +1571,7 @@ try{
    $r=$script:rows|Where-Object {$_.id -eq $task.id}|Select-Object -First 1
    if($r -and $r.done){
     $r.done=$false
+    $r | Add-Member -NotePropertyName completedAt -NotePropertyValue 0 -Force
     $now=Get-Date
     $futureLeads=@($r.leads|ForEach-Object {[int]$_}|Where-Object {[datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime().AddMinutes(-$_) -gt $now})
     if($futureLeads.Count -gt 0){$r.leads=$futureLeads;Plan $r}

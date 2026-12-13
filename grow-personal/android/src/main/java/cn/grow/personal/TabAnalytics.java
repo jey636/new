@@ -232,18 +232,28 @@ public class TabAnalytics {
         newBtn.setTextSize(12);
         CraftViews.attachPressScale(newBtn);
 
+        ArrayList<JSONObject> sessions = Store.loadSessions(m);
+        ArrayList<JSONObject> exps = Store.loadExperiences(m);
         LinearLayout paper = new LinearLayout(m);
         paper.setOrientation(LinearLayout.VERTICAL);
         paper.setBackground(TabTodo.contrastScene(m, Themes.sceneAt(Calendar.getInstance().get(Calendar.DAY_OF_YEAR)), 20));
         paper.setPadding(m.dp(16), m.dp(15), m.dp(16), m.dp(14));
         m.page.addView(paper, m.vParams(2, 12));
         String selected = m.calSelectedDate.isEmpty() ? Store.todayDate() : m.calSelectedDate;
-        TextView day = m.text(paper, dateHeading(selected), 13, Color.WHITE, true);
+        LinearLayout dateRow = new LinearLayout(m);
+        dateRow.setGravity(Gravity.CENTER_VERTICAL);
+        paper.addView(dateRow, m.vParams(0, 0));
+        TextView day = m.text(dateRow, dateHeading(selected), 13, Color.WHITE, true);
+        day.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        boolean today = selected.equals(Store.todayDate());
+        Button recall = m.styledButton(dateRow, today ? "今日回望" : "当日回望", 0x28FFFFFF, Color.WHITE,
+            0x62FFFFFF, 12, 12, 8, v -> showReview(m, selected, sessions, exps));
+        recall.setMinimumHeight(m.dp(38));
         day.setFontFeatureSettings("tnum");
         String[] prompts = {"今天，什么让你停下了脚步？", "有哪句话，你还想再读一遍？", "今天最想记住哪一个瞬间？",
             "有什么小事让你松了口气？", "给今天的自己留一句话吧。", "哪件小事，值得再做一次？", "此刻，你留意到了什么？"};
         int which = Math.floorMod(selected.hashCode(), prompts.length);
-        TextView prompt = m.text(paper, prompts[which], 17, Color.WHITE, false);
+        TextView prompt = m.text(paper, today ? prompts[which] : "这一天，哪一刻还留在记忆里？", 17, Color.WHITE, false);
         prompt.setTypeface(Typeface.SERIF);
         prompt.setPadding(0, m.dp(7), 0, m.dp(13));
         LinearLayout quickWrite = new LinearLayout(m);
@@ -281,7 +291,7 @@ public class TabAnalytics {
                     .put("date", dStr)
                     .put("range", Store.formatRange(15))
                     .put("topic", tp)
-                    .put("mood", "平和")
+                    .put("mood", "")
                     .put("title", Main.headingFor(txt))
                     .put("body", txt)
                     .put("fromTask", "")
@@ -300,8 +310,6 @@ public class TabAnalytics {
         quickSave.setTextSize(13 * m.fontScale);
         CraftViews.attachPressScale(quickSave);
 
-        ArrayList<JSONObject> sessions = Store.loadSessions(m);
-        ArrayList<JSONObject> exps = Store.loadExperiences(m);
         LinearLayout tools = new LinearLayout(m);
         tools.setGravity(Gravity.CENTER_VERTICAL);
         m.page.addView(tools, m.vParams(0, 8));
@@ -471,6 +479,48 @@ public class TabAnalytics {
         moreEntries(m, shownSess.size());
     }
 
+    private static void showReview(Main m, String date, List<JSONObject> sessions, List<JSONObject> entries) {
+        ArrayList<JSONObject> completed = new ArrayList<>();
+        for (JSONObject task : m.loadAllTasks()) {
+            long stamp = task.optLong("completedAt");
+            if (task.optBoolean("done") && stamp > 0 && date.equals(Store.dateOf(stamp))) completed.add(task);
+        }
+        completed.sort((a,b) -> Long.compare(b.optLong("completedAt"), a.optLong("completedAt")));
+        int minutes = 0, notes = 0;
+        for (JSONObject session : sessions) {
+            if (date.equals(session.optString("date"))) minutes += Math.max(1, Math.round(session.optInt("durationSec", 60) / 60f));
+        }
+        for (JSONObject entry : entries) if (date.equals(entry.optString("date"))) notes++;
+        ScrollView scroll = new ScrollView(m);
+        LinearLayout sheet = new LinearLayout(m);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(20));
+        scroll.addView(sheet);
+        m.text(sheet, dateHeading(date), 19, m.INK, true);
+        String summary = "完成 " + completed.size() + " 项  ·  专注 " + Store.formatDurationCn(minutes) + "  ·  手记 " + notes + " 篇";
+        m.text(sheet, summary, 13, m.SUB, false).setPadding(0, m.dp(8), 0, m.dp(14));
+        String question = !completed.isEmpty() ? "做完哪件事时，你最有成就感？" :
+            minutes > 0 ? "这段专注里，你发现了什么？" : "这一天，有什么想留给自己？";
+        m.text(sheet, question, 16, m.INK, true).setPadding(0, 0, 0, m.dp(8));
+        AlertDialog dialog = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, scroll, true, true);
+        for (JSONObject task : completed) {
+            String title = task.optString("title");
+            String label = Main.clockOnly(task.optLong("completedAt")) + "    " + title + "   ›";
+            Button button = m.styledButton(sheet, label, m.RECESSED, m.INK, 0, 12, 14, 13, v -> {
+                dialog.dismiss();
+                m.showExpDialogForTask(task, date);
+            });
+            button.setContentDescription("回顾任务 " + title);
+            button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            button.setLayoutParams(m.vParams(0, 7));
+        }
+        m.styledButton(sheet, Store.drafts(m).contains("new") ? "继续草稿" : "写一篇手记", m.ACCENT, m.ON_ACCENT, 0, 14, 10, 13,
+            v -> { dialog.dismiss(); m.showExpDialog(null); }).setLayoutParams(m.vParams(8, 0));
+        m.styledButton(sheet, "关闭", Color.TRANSPARENT, m.SUB, 0, 12, 10, 12, v -> dialog.dismiss()).setLayoutParams(m.vParams(6, 0));
+        m.trackDialog(dialog);
+        dialog.show();
+    }
+
     private static void hideKeyboard(Main m, View field) {
         android.view.inputmethod.InputMethodManager keyboard = m.getSystemService(android.view.inputmethod.InputMethodManager.class);
         if (keyboard != null) keyboard.hideSoftInputFromWindow(field.getWindowToken(), 0);
@@ -590,11 +640,16 @@ public class TabAnalytics {
             name.setPadding(0, m.dp(4), 0, m.dp(6));
             name.setTextIsSelectable(true);
         }
-        TextView paragraph = m.text(card, body, 16, m.INK, false);
+        int count = body.codePointCount(0, body.length());
+        int end = body.offsetByCodePoints(0, Math.min(count, 88));
+        for (int i = 0, breaks = 0; i < end; i++) {
+            if (body.charAt(i) == '\n' && ++breaks == 4) end = i;
+        }
+        boolean clipped = end < body.length();
+        String excerpt = clipped ? body.substring(0, end).trim() + "…" : body;
+        TextView paragraph = m.text(card, excerpt, 16, m.INK, false);
         paragraph.setLineSpacing(m.dp(4), 1.18f);
         paragraph.setTextIsSelectable(true);
-        paragraph.setMaxLines(5);
-        paragraph.setEllipsize(android.text.TextUtils.TruncateAt.END);
         String fromTask = ex.optString("fromTask");
         if (!fromTask.isEmpty()) m.text(card, "来自任务  " + fromTask, 12, m.SUB, false)
             .setPadding(0, m.dp(8), 0, 0);
@@ -602,27 +657,21 @@ public class TabAnalytics {
         LinearLayout footer = new LinearLayout(m);
         footer.setGravity(Gravity.CENTER_VERTICAL);
         card.addView(footer, m.vParams(7, 0));
-        TextView size = m.text(footer, body.codePointCount(0, body.length()) + " 字", 12, m.SUB, false);
+        TextView size = m.text(footer, count + " 字", 12, m.SUB, false);
         size.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        Button expand = m.styledButton(footer, "展开全文", Color.TRANSPARENT, m.ACCENT, 0, 10, 9, 10, v -> {
-            boolean opening = paragraph.getMaxLines() == 5;
-            paragraph.setMaxLines(opening ? Integer.MAX_VALUE : 5);
-            paragraph.setEllipsize(opening ? null : android.text.TextUtils.TruncateAt.END);
-            ((Button)v).setText(opening ? "收起正文" : "展开全文");
-            if (!opening) card.post(() -> {
-                if (card.isAttachedToWindow() && card.getTop() < m.activeScroll.getScrollY())
-                    m.activeScroll.scrollTo(0, card.getTop());
+        if (clipped) {
+            Button expand = m.styledButton(footer, "展开全文", Color.TRANSPARENT, m.ACCENT, 0, 10, 9, 10, v -> {
+                boolean opening = !v.isSelected();
+                v.setSelected(opening);
+                paragraph.setText(opening ? body : excerpt);
+                ((Button)v).setText(opening ? "收起正文" : "展开全文");
+                if (!opening) card.post(() -> {
+                    if (card.isAttachedToWindow() && card.getTop() < m.activeScroll.getScrollY())
+                        m.activeScroll.scrollTo(0, card.getTop());
+                });
             });
-        });
-        expand.setVisibility(View.GONE);
-        paragraph.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
-            android.text.Layout layout = paragraph.getLayout();
-            if (layout == null || paragraph.getMaxLines() != 5) return;
-            int lines = layout.getLineCount();
-            boolean clipped = lines > 5 || (lines > 0 && (layout.getEllipsisCount(lines - 1) > 0
-                || layout.getLineEnd(lines - 1) < body.length()));
-            expand.setVisibility(clipped ? View.VISIBLE : View.GONE);
-        });
+            expand.setMinimumHeight(m.dp(42));
+        }
         boolean draft = Store.drafts(m).contains("entry:" + ex.optString("id"));
         Button edit = m.styledButton(footer, draft ? "继续编辑" : "编辑", m.RECESSED, m.SUB, 0, 11, 14, 10,
             v -> m.showExpDialog(ex));

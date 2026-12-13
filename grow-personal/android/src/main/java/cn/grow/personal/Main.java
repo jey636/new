@@ -32,7 +32,7 @@ public class Main extends Activity {
 
     static final int[] PRESET_LEADS = {1, 3, 10, 30, 60, 1440};
     static final String[] TOPICS = {"行动", "阅读", "觉察", "身体", "节律"};
-    static final String[] MOODS = {"平和", "笃定", "轻盈"};
+    static final String[] MOODS = {"平和", "笃定", "轻盈", "欣喜", "疲惫", "低落", "不安"};
     static final int REQ_PICK_EXP_PHOTO = 102;
     static final int REQ_EXPORT_BACKUP = 103;
     static final int REQ_IMPORT_BACKUP = 104;
@@ -1086,13 +1086,17 @@ public class Main extends Activity {
 
     // ---- Experience Journal & Local Photos ----
     void showExpDialogForTask(JSONObject t) {
+        showExpDialogForTask(t, Store.todayDate());
+    }
+
+    void showExpDialogForTask(JSONObject t, String date) {
         try {
             JSONObject draft = new JSONObject()
                 .put("id", "")
-                .put("date", Store.todayDate())
-                .put("range", Store.formatRange(Math.max(10, t.optInt("focusMins", 25))))
+                .put("date", date)
+                .put("range", t.optLong("completedAt") > 0 ? clockOnly(t.optLong("completedAt")) : clockOnly(System.currentTimeMillis()))
                 .put("topic", t.optString("topic", "行动"))
-                .put("mood", "笃定")
+                .put("mood", "")
                 .put("title", "完成了「" + t.optString("title") + "」")
                 .put("body", "")
                 .put("fromTask", t.optString("title")).put("taskId", t.optString("id"));
@@ -1222,7 +1226,7 @@ public class Main extends Activity {
             editor.postDelayed(flushDraft, 450);
         };
         final String[] selTopic = {old != null ? old.optString("topic", "觉察") : ("全部".equals(journalTopic) ? "觉察" : journalTopic)};
-        final String[] selMood = {old != null ? old.optString("mood", "平和") : "平和"};
+        final String[] selMood = {old != null ? old.optString("mood") : ""};
 
         text(form, "日期与时间段", 13, SUB, true);
         LinearLayout dtRow = new LinearLayout(this);
@@ -1272,7 +1276,10 @@ public class Main extends Activity {
 
         LinearLayout moodRow = new LinearLayout(this);
         moodRow.setOrientation(LinearLayout.HORIZONTAL);
-        form.addView(moodRow, vParams(0, 10));
+        HorizontalScrollView moodScroll = new HorizontalScrollView(this);
+        moodScroll.setHorizontalScrollBarEnabled(false);
+        moodScroll.addView(moodRow);
+        form.addView(moodScroll, vParams(0, 10));
         final Button[] mBtns = new Button[MOODS.length];
         Runnable syncM = () -> {
             for (int i = 0; i < MOODS.length; i++) {
@@ -1283,7 +1290,7 @@ public class Main extends Activity {
         };
         for (int i = 0; i < MOODS.length; i++) {
             final int idx = i;
-            mBtns[i] = styledButton(moodRow, MOODS[i], RECESSED, SUB, 0, 9, 12, 5, v -> { selMood[0] = MOODS[idx]; syncM.run(); changed.run(); });
+            mBtns[i] = styledButton(moodRow, MOODS[i], RECESSED, SUB, 0, 9, 12, 5, v -> { selMood[0] = MOODS[idx].equals(selMood[0]) ? "" : MOODS[idx]; syncM.run(); changed.run(); });
             mBtns[i].setTextSize(11.5f);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMargins(0, 0, dp(6), 0);

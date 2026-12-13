@@ -854,7 +854,7 @@ public class Store {
                     .put("createdAt", it.optLong("createdAt", System.currentTimeMillis() - i))
                     .put("date", dt).put("range", rg)
                     .put("topic", it.optString("topic").isEmpty() ? "觉察" : it.optString("topic"))
-                    .put("mood", it.optString("mood").isEmpty() ? "平和" : it.optString("mood"))
+                    .put("mood", it.optString("mood"))
                     .put("title", title).put("body", bd)
                     .put("fromTask", it.optString("fromTask", ""))
                     .put("photos", phOut);

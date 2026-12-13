@@ -208,8 +208,13 @@ def test_experience():
     assert any(json.loads(entry.text).get("body") == paragraph + "\nLastLine" and
                json.loads(entry.text).get("topic") == "阅读" for entry in entries.findall("string"))
     press(text="展开全文")
+    locate(text=paragraph + "\nLastLine")
+    if find(screen(), text="收起正文") is None:
+        device("input", "swipe", "520", "1680", "520", "890", "380")
     locate(text="收起正文")
     press(text="收起正文")
+    if find(screen(), text="月历") is None:
+        device("input", "swipe", "520", "600", "520", "1850", "280")
     locate(text="展开全文")
     press(text="月历")
     locate(text="一")
@@ -267,7 +272,13 @@ def test_experience():
     locate(text="＋ 新建待办集")
     assert find(screen(), **row("管理待办集 ReadingPlan")) is None
     assert task_snapshot() == expected, "Deleting a set must only detach its members"
-    print("UX_CHECK membership=ok create_in_set=ok complete_undo=ok", flush=True)
+    press(text="手记")
+    press(text="今日回望")
+    press(**row("回顾任务 ExtraChapter"))
+    locate(text="完成了「ExtraChapter」")
+    dismiss_keyboard()
+    press(text="‹ 返回")
+    print("UX_CHECK membership=ok create_in_set=ok complete_undo=ok review=ok", flush=True)
 
     press(text="待办")
     press(text="自由专注")

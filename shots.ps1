@@ -30,6 +30,19 @@ $demo=@'
  $quickTitle.Text='整理这周的手记'
  $quickEnd.PerformClick()
  if($script:shown[-1].title -ne '整理这周的手记' -or $script:shown[-1].hasDeadline){throw 'queue append'}
+ $taskList.SelectedIndex=0
+ $due=$script:shown[0].end
+ $actPlan.PerformClick()
+ $taskList.SelectedIndex=2
+ $actPlan.PerformClick()
+ $tFltBtns[5].PerformClick()
+ if($script:shown.Count -ne 2 -or $script:shown[0].end -ne $due -or !$script:focusRunning -or $planTime.Text -notlike '*50 分钟*'){throw 'today filter or deadline'}
+ Capture 'day-desktop'
+ $taskList.SelectedIndex=1
+ $actPlan.PerformClick()
+ if($script:shown.Count -ne 1 -or $planTime.Text -notlike '*25 分钟*'){throw 'remove from day'}
+ $tFltBtns[0].PerformClick()
+ $taskList.SelectedIndex=0
  Capture 'desktop'
  $before=$taskList.Size
  $form.ClientSize=New-Object Drawing.Size(1140,800)

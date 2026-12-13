@@ -75,6 +75,13 @@ $pureLib
 `$ordered = @(OrderedTasks `$queue)
 if ((`$ordered.title -join ',') -cne 'work,call,later,email,done' -or `$demo[0].PSObject.Properties['sortOrder']) { throw 'Unexpected task order or input mutation' }
 if ((HasTaskDeadline `$ordered[1]) -or `$ordered[1].leads.Count -or `$ordered[0].leads[0] -ne 15) { throw 'Quick capture changed reminders' }
+`$summary = PlanSummary @(
+ [pscustomobject]@{plannedDate='2026-12-13';focusMins=20},
+ [pscustomobject]@{plannedDate='2026-12-13'},
+ [pscustomobject]@{plannedDate='2026-12-13';done=`$true},
+ [pscustomobject]@{plannedDate='2026-12-12';focusMins=300}
+) '2026-12-13'
+if (`$summary.left -ne 2 -or `$summary.done -ne 1 -or `$summary.minutes -ne 45) { throw 'Day plan scope' }
 `$tracks = @(FindFocusTracks '$($cmdPath.Replace("'","''"))')
 if (`$tracks.Count -ne 6 -or `$tracks[0].path -eq `$tracks[1].path) { throw 'Missing bundled music' }
 foreach (`$track in `$tracks) {
@@ -108,7 +115,7 @@ foreach (`$k in @('xuan','linen','night')) {
   if (`$script:themeKey -ne `$k) { throw "Theme switch failed for `$k" }
 }
 # Test B: Corrupt tasks.json recovery from .bak + .corrupt-* preservation
-`$goodTask = @([pscustomobject]@{id='t1';title='恢复验证';topic='行动';slot='day';focused=`$false;note='';end=([DateTime]::UtcNow.AddHours(2).Ticks.ToString());leads=@(10);done=`$false})
+`$goodTask = @([pscustomobject]@{id='t1';title='恢复验证';plannedDate='2026-12-13';topic='行动';slot='day';focused=`$false;note='';end=([DateTime]::UtcNow.AddHours(2).Ticks.ToString());leads=@(10);done=`$false})
 WriteRecords `$goodTask
 WriteRecords `$goodTask
 [IO.File]::WriteAllText(`$db, '{BROKEN_JSON', [Text.UTF8Encoding]::new(`$false))

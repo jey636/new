@@ -966,9 +966,99 @@ try{
  $jActBar=New-Object Windows.Forms.Panel;$jActBar.SetBounds(32,566,664,52);$jActBar.BackColor=$C_CARD
  $jActBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
  $pnlJournal.Controls.Add($jActBar)
- $jActHint=AddCtrl $jActBar Label '双击或按 Enter 打开手记，Ctrl+K 搜索往事' 14 16 360 20;$jActHint.ForeColor=$C_MUTED;$jActHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
- $jDelBtn=AddCtrl $jActBar Button '删除手记' 472 11 82 30;StyleBtn $jDelBtn $C_CARD $C_URGENT $C_LINE;$jDelBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5);$jDelBtn.Visible=$false
- $jEditBtn=AddCtrl $jActBar Button '阅读 / 编辑' 560 11 90 30;StyleBtn $jEditBtn $C_ACCENT_SOFT $C_ACCENT $null;$jEditBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold);$jEditBtn.Visible=$false
+ $jActHint=AddCtrl $jActBar Label '双击或按 Enter 阅读，Ctrl+K 搜索，Esc 返回' 14 16 360 20;$jActHint.ForeColor=$C_MUTED;$jActHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $jDelBtn=AddCtrl $jActBar Button '删除手记' 382 11 82 30;StyleBtn $jDelBtn $C_CARD $C_URGENT $C_LINE;$jDelBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5);$jDelBtn.Visible=$false
+ $jEditBtn=AddCtrl $jActBar Button '编辑手记' 470 11 82 30;StyleBtn $jEditBtn $C_ACCENT_SOFT $C_ACCENT $null;$jEditBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold);$jEditBtn.Visible=$false
+
+ $jRead=AddCtrl $jActBar Button '阅读' 560 11 90 30;$jRead.Visible=$false
+ $reader=New-Object Windows.Forms.Panel
+ $reader.SetBounds(0,0,728,632);$reader.Visible=$false;$reader.Anchor='Top,Bottom,Left,Right'
+ $pnlJournal.Controls.Add($reader)
+ SetDoubleBuffered $reader
+ $readBack=AddCtrl $reader Button '‹ 返回手记' 32 20 100 34
+ $readPos=AddCtrl $reader Label '' 150 26 242 26
+ $readSmaller=AddCtrl $reader Button 'A−' 494 20 44 34
+ $readLarger=AddCtrl $reader Button 'A＋' 544 20 44 34
+ $readEdit=AddCtrl $reader Button '编辑手记' 600 20 96 34
+ $readStamp=AddCtrl $reader Label '' 58 86 612 24
+ $readStamp.Font=New-Object Drawing.Font('Microsoft YaHei UI',10,[Drawing.FontStyle]::Bold)
+ $readTitle=AddCtrl $reader Label '' 56 118 616 46
+ $readTitle.AutoEllipsis=$true;$readTitle.Font=New-Object Drawing.Font('Microsoft YaHei UI',19,[Drawing.FontStyle]::Bold)
+ $readMeta=AddCtrl $reader Label '' 58 172 612 21
+ $readMeta.AutoEllipsis=$true
+ $readMark=New-Object Windows.Forms.Panel;$readMark.SetBounds(58,208,44,3);$reader.Controls.Add($readMark)
+ $readBody=AddCtrl $reader RichTextBox '' 58 239 618 302
+ $readBody.ReadOnly=$true;$readBody.DetectUrls=$false;$readBody.BorderStyle='None';$readBody.ScrollBars='Vertical'
+ $readBody.AccessibleName='手记全文'
+ $readBody.Font=New-Object Drawing.Font('Microsoft YaHei UI',13)
+ $readBody.Anchor='Top,Bottom,Left,Right'
+ $readPrev=AddCtrl $reader Button '‹ 上一篇' 58 570 108 34
+ $readNext=AddCtrl $reader Button '下一篇 ›' 562 570 108 34
+ $readPhotos=AddCtrl $reader Button '照片' 184 570 96 34
+ $readPrev.Anchor='Bottom,Left';$readNext.Anchor='Bottom,Right';$readPhotos.Anchor='Bottom,Left'
+ foreach($c in @($readStamp,$readTitle,$readMeta)){$c.Anchor='Top,Left,Right'}
+ foreach($c in @($readEdit,$readSmaller,$readLarger)){$c.Anchor='Top,Right'}
+ $script:readSize=13
+ function ShowReading([int]$index){
+  if($index -lt 0 -or $index -ge $script:expShown.Count){return}
+  $reader.SuspendLayout()
+  try{
+   $expList.SelectedIndex=$index
+   $entry=$script:expShown[$index]
+   $readPos.Text="第 $($index+1) 篇   /   共 $($script:expShown.Count) 篇"
+   $readTitle.Text=(JournalPreview $entry).title
+   $readStamp.Text=([string]$entry.date)+'     '+$entry.range
+   $info=@()
+   if($entry.topic){$info+='#'+$entry.topic}
+   if($entry.mood){$info+=[string]$entry.mood}
+   $info+=([string]$entry.body).Length.ToString()+' 字'
+   if($entry.fromTask){$info+='来自「'+$entry.fromTask+'」'}
+   $readMeta.Text=$info -join '    ·    '
+   $readBody.Text=[string]$entry.body
+   $photoNames=@($entry.photos|Where-Object {$_})
+   $readPhotos.Visible=$photoNames.Count -gt 0
+   $readPhotos.Text="照片  $($photoNames.Count)"
+   $readPrev.Enabled=$index -gt 0;$readNext.Enabled=$index+1 -lt $script:expShown.Count
+   $reader.Visible=$true;$reader.BringToFront()
+   foreach($c in $pnlJournal.Controls){if($c -ne $reader){$c.Enabled=$false}}
+   $readBody.Select(0,0);$readBody.ScrollToCaret()
+   [void]$readBody.Focus()
+   SetStatus 'Esc 返回手记    ·    Alt + ← / → 翻篇    ·    可选择并复制正文'
+  }finally{$reader.ResumeLayout()}
+ }
+ function CloseReading{
+  if(!$reader.Visible){return}
+  $reader.Visible=$false
+  foreach($c in $pnlJournal.Controls){if($c -ne $reader){$c.Enabled=$true}}
+  [void]$expList.Focus()
+  SetStatus '双击或按 Enter 阅读手记。'
+ }
+ function ChangeReadSize([int]$by){
+  $script:readSize=[Math]::Max(10,[Math]::Min(22,$script:readSize+$by))
+  $oldSize=$readBody.Font
+  $readBody.Font=New-Object Drawing.Font('Microsoft YaHei UI',$script:readSize)
+  $oldSize.Dispose()
+  $readSmaller.Enabled=$script:readSize -gt 10;$readLarger.Enabled=$script:readSize -lt 22
+ }
+ $readBack.Add_Click({CloseReading})
+ $readSmaller.Add_Click({ChangeReadSize -1})
+ $readLarger.Add_Click({ChangeReadSize 1})
+ $readPrev.Add_Click({ShowReading ($expList.SelectedIndex-1)})
+ $readNext.Add_Click({ShowReading ($expList.SelectedIndex+1)})
+ $readEdit.Add_Click({CloseReading;$jEditBtn.PerformClick()})
+ $readPhotos.Add_Click({
+  $menu=New-Object Windows.Forms.ContextMenuStrip
+  $i=0
+  foreach($file in $script:expShown[$expList.SelectedIndex].photos){
+   if(!$file){continue}
+   $i++
+   $item=$menu.Items.Add("第 $i 张");$item.Tag=$file
+   $item.Add_Click({param($s,$e)ShowPhotoLightbox $s.Tag $form})
+  }
+  $menu.Add_Closed({param($s,$e)$s.Dispose()})
+  $menu.Show($readPhotos,[Drawing.Point]::new(0,0),[Windows.Forms.ToolStripDropDownDirection]::AboveRight)
+ })
+ $jRead.Add_Click({ShowReading $expList.SelectedIndex})
 
  # ---- Fonts & OwnerDraw Rendering (AntiAlias + ClearType + Rounded-Square Craft) ----
  foreach($dbCtrl in @($side,$canvas,$pnlToday,$pnlPool,$pnlJournal,$focusStrip,$taskList,$poolList,$expList,$actBar,$doneBanner,$capCard,$capRest)){SetDoubleBuffered $dbCtrl}
@@ -1142,6 +1232,8 @@ try{
   $actDelay.Visible=$active -and (HasTaskDeadline $r)
   $delayMenu.Items[2].Available=($r.slot -ne 'evening')
   $actUp.Visible=$active -and !$r.focused;$actDown.Visible=$active -and !$r.focused
+  $moveStart=if($actDelay.Visible){304}else{196}
+  $actUp.Left=$moveStart;$actDown.Left=$moveStart+38
   $actEdit.Visible=$active;$actDone.Visible=$active;$actDel.Visible=$has
   $actToExp.Visible=$has -and [bool]$r.done
   $actFocus.Text=if($active -and $r.focused){'取消专注'}else{'设为专注'}
@@ -1240,9 +1332,10 @@ try{
  }
  function SyncJournalActions{
   $has=($expList.SelectedIndex -ge 0 -and $expList.SelectedIndex -lt $script:expShown.Count)
-  $jActHint.Visible=!$has;$jEditBtn.Visible=$has;$jDelBtn.Visible=$has
+  $jActHint.Visible=!$has;$jRead.Visible=$has;$jEditBtn.Visible=$has;$jDelBtn.Visible=$has
  }
  function RefreshJournal([switch]$FilterOnly){
+  CloseReading
   if(!$FilterOnly){$script:exps=@(LoadExperiences)}
   foreach($jb in $jFltBtns){
    if([string]$jb.Tag -eq $script:jTopic){StyleBtn $jb $C_ACCENT $C_ON_ACCENT $null}
@@ -1303,6 +1396,12 @@ try{
   StyleBtn $pClaimDay $C_ACCENT $C_ON_ACCENT $null;StyleBtn $pClaimEve $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $pDelTpl $C_CARD $C_SUB $C_LINE
   $jH1.ForeColor=$C_INK;$jSub.ForeColor=$C_MUTED;StyleBtn $jNewBtn $C_ACCENT $C_ON_ACCENT $null;$jSearchLbl.ForeColor=$C_MUTED;$jSearchBox.BackColor=$C_CARD;$jSearchBox.ForeColor=$C_INK
   $expList.BackColor=$C_CANVAS;$jEmpty.BackColor=$C_CANVAS;$jEmpty.ForeColor=$C_MUTED;$jActBar.BackColor=$C_CARD;$jActHint.ForeColor=$C_MUTED
+  StyleBtn $jRead $C_ACCENT $C_ON_ACCENT $null
+  $reader.BackColor=$C_CARD;$readBody.BackColor=$C_CARD;$readBody.ForeColor=$C_INK
+  $readStamp.ForeColor=$C_ACCENT;$readTitle.ForeColor=$C_INK;$readMeta.ForeColor=$C_SUB
+  $readPos.ForeColor=$C_SUB;$readMark.BackColor=$C_ACCENT
+  foreach($c in @($readPrev,$readNext,$readSmaller,$readLarger,$readPhotos,$readBack)){StyleBtn $c $C_REC $C_SUB $null}
+  StyleBtn $readEdit $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $jDelBtn $C_CARD $C_URGENT $C_LINE;StyleBtn $jEditBtn $C_ACCENT_SOFT $C_ACCENT $null
   SyncCaptureUI;RefreshToday;RefreshPool;RefreshJournal;$form.Invalidate($true)
   SetStatus ("已切换至「$($THEMES[$k].name)」纸本主题。")
@@ -1428,6 +1527,7 @@ try{
   }
  }
  function SwitchTab([string]$t){
+  CloseReading
   $script:tab=$t
   if($t -eq 'today'){RefreshToday}elseif($t -eq 'pool'){RefreshPool}else{RefreshJournal}
  }
@@ -1675,6 +1775,12 @@ try{
  $quickNext.Add_Click({SaveQuickTask $true})
  $form.Add_KeyDown({
   param($s,$e)
+  if($reader.Visible){
+   if($e.KeyCode -eq 'Escape'){$e.SuppressKeyPress=$true;CloseReading;return}
+   if($e.Alt -and $e.KeyCode -eq 'Left'){$e.SuppressKeyPress=$true;$readPrev.PerformClick();return}
+   if($e.Alt -and $e.KeyCode -eq 'Right'){$e.SuppressKeyPress=$true;$readNext.PerformClick();return}
+   if($e.Control -and $e.KeyCode -in @('K','F')){CloseReading}
+  }
   if($e.Control -and $e.KeyCode -eq 'F'){
    $e.SuppressKeyPress=$true
    if($script:tab -eq 'journal'){[void]$jSearchBox.Focus();$jSearchBox.SelectAll()}
@@ -1775,8 +1881,8 @@ try{
  $doneBannerUndo.Add_Click({ReopenTask $script:justDone})
  $jNewBtn.Add_Click({ShowExpDialog $null})
  $expList.Add_SelectedIndexChanged({SyncJournalActions})
- $expList.Add_KeyDown({param($sender,$e)if($e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;$jEditBtn.PerformClick()}})
- $expList.Add_DoubleClick({if($expList.SelectedIndex -ge 0 -and $expList.SelectedIndex -lt $script:expShown.Count){ShowExpDialog $script:expShown[$expList.SelectedIndex]}})
+ $expList.Add_KeyDown({param($sender,$e)if($e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;$jRead.PerformClick()}})
+ $expList.Add_DoubleClick({ShowReading $expList.SelectedIndex})
  $jEditBtn.Add_Click({if($expList.SelectedIndex -ge 0 -and $expList.SelectedIndex -lt $script:expShown.Count){ShowExpDialog $script:expShown[$expList.SelectedIndex]}})
  $jDelBtn.Add_Click({
   if($expList.SelectedIndex -lt 0 -or $expList.SelectedIndex -ge $script:expShown.Count){return}
@@ -1845,7 +1951,7 @@ try{
  }
  foreach($ctrl in @($statusLine,$actBar,$pActBar,$jActBar,$doneBanner)){$ctrl.Anchor='Bottom,Left,Right'}
  foreach($ctrl in @($planTime,$tPie,$tStats,$capRangeBadge,$capClose,$capSave,$focusMusic,$focus15,$focus25,$focus45,$focusToggle,$findClear,
-   $actEdit,$actDel,$actDone,$actToExp,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pAddTpl,$pClaimDay,$pClaimEve,$jNewBtn,$jDelBtn,$jEditBtn)){
+   $actEdit,$actDel,$actDone,$actToExp,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pAddTpl,$pClaimDay,$pClaimEve,$jNewBtn,$jDelBtn,$jEditBtn,$jRead)){
   $ctrl.Anchor='Top,Right'
  }
  foreach($ctrl in @($capRest,$capRestLbl,$capCard,$capInput,$capSep,$focusStrip,$focusTitle,$tFltPanel,$findTask,$tSep,$tEmpty,

@@ -47,6 +47,20 @@ $demo=@'
  $tFltBtns[0].PerformClick()
  $taskList.SelectedIndex=0
  Capture 'desktop'
+ $findTask.Text='一'
+ if($script:shown.Count -lt 3){throw 'title search'}
+ $taskList.SelectedIndex=2
+ $moving=$script:shown[2].id
+ $actUp.PerformClick()
+ if($script:shown[1].id -ne $moving -or !$script:focusRunning){throw 'move under search changed focus'}
+ Capture 'search'
+ $actDown.PerformClick()
+ $findTask.Text='NO_MATCH'
+ if($script:shown.Count -or !$tEmpty.Visible){throw 'empty search'}
+ $findClear.PerformClick()
+ if(!$script:shown.Count){throw 'clear search'}
+ $taskList.SelectedIndex=0
+ Write-Host 'FILTER_OK'
  $before=$taskList.Size
  $form.ClientSize=New-Object Drawing.Size(1140,800)
  [Windows.Forms.Application]::DoEvents()
@@ -70,8 +84,26 @@ $demo=@'
  WriteExperiences @([pscustomobject]@{title='风吹过来的时候';body='傍晚没有戴耳机，走了平时那条路。桥下有人在练萨克斯，曲子断断续续，风却把每个音都送了过来。我在栏杆边多站了一会儿。';topic='觉察';date='2026-12-13';mood='轻盈';range='17:10-17:35';fromTask='沿着河岸散步'},[pscustomobject]@{title='在页边写字';body='以前总怕把书弄脏，今天第一次在空白处写了一个问号。后来翻到下一章，竟然找到了答案。';topic='阅读';date='2026-12-12';mood='平和';range='09:10-09:25'})
  SwitchTab 'journal'
  Capture 'desktop-journal'
+ $expList.SelectedIndex=0
+ $jRead.PerformClick()
+ if(!$reader.Visible -or $readPrev.Enabled -or !$readNext.Enabled){throw 'missing reader controls'}
+ Capture 'desktop-reader'
+ $original=$readBody.Text
+ $readLarger.PerformClick()
+ if($readBody.Font.Size -ne 14){throw 'font increase'}
+ $readSmaller.PerformClick()
+ $readNext.PerformClick()
+ if($readBody.Text -eq $original -or $readNext.Enabled){throw 'page boundary'}
+ $readPrev.PerformClick()
+ if($readBody.Text -ne $original){throw 'previous page'}
+ $readBack.PerformClick()
+ if($reader.Visible -or $expList.SelectedIndex -ne 0){throw 'return to feed'}
  $jSearchBox.Text='轻盈'
  if($script:expShown.Count -ne 1){throw 'mood filter'}
+ $expList.SelectedIndex=0;$jRead.PerformClick()
+ if($readPrev.Enabled -or $readNext.Enabled -or $readBody.Text -ne $original){throw 'reader escaped mood filter'}
+ $readBack.PerformClick()
+ Write-Host 'READING_OK'
  $form.Close()
  Write-Host 'WINDOWS_PREVIEW_OK'
 '@

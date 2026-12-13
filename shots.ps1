@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'trial'
 $dir=Join-Path $env:LOCALAPPDATA 'GrowPersonal'
 [void](New-Item -ItemType Directory -Force $dir)

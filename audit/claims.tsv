@@ -1,0 +1,127 @@
+文件	原始行	类别	陈述	执行位置或处理
+README.md	3	R	CI 徽章	grow-clients.yml
+README.md	4	R	最新版徽章	保留用户下载链接
+README.md	5	R	平台矩阵	失效的页面锚点，删除
+README.md	7	J	安静、流光、纸本审美	未达到保留门槛
+README.md	7	M	本地优先	存储与联网边界见 147–148
+README.md	8	M	Android 无第三方运行库	build.gradle checkOfflineRuntime
+README.md	8	M	零账号追踪	约束联网入口，无法从静态扫描证明零追踪，删除绝对承诺
+README.md	8	R	专注、习惯、提醒、手记	Main/TabTodo/TabAnalytics
+README.md	8	M	跨端数据互通	backup-roundtrip 覆盖 Android 导出和 Windows 导入再导出
+README.md	16	M	安卓版本范围	verify-repo.mjs minSdk 26，targetSdk ≥35，不承诺逐版本实测
+README.md	16	R	安装包与安装方法	用户下载入口
+README.md	17	R	Windows 运行路径与存储位置	Grow.cmd，用户安装保留
+README.md	18	R	网页提醒模块与算法	deadline-reminders.js
+README.md	22	M	两个包共存、旧库不变、导入记录	test-android-csv.py check_migration
+README.md	22	J	先备份，核实再停旧通知	用户安全步骤，不作智能体指令
+README.md	26	R	表头、编码、日期格式与操作路径	CsvTaskImport，用户保留示例
+README.md	26	M	提前分钟、预览取消、去重、确认保存	test-android-csv.py run，同名不同截止及重复导入
+README.md	31	R	六个配色及名称	Themes
+README.md	31	M	画布缓存	verify-repo.mjs 缓存模式检查，不能证明 120 Hz 无抖动，删除承诺
+README.md	32	R	总时长、次数、连续天数	TabTodo
+README.md	32	M	自由专注入口	test-android-form.py test_music
+README.md	33	R	修改名称和颜色、下一项	TabTodo.manageSet
+README.md	33	M	待办集新建、归类、进度、删除不删除任务	test-android-form.py test_experience 新增删除前后全量任务比对
+README.md	34	M	完成、撤销与到点提醒	test-android-form.py test_experience / closed_app_delivery
+README.md	37	M	单调时钟	verify-repo.mjs elapsedRealtime，删除绝不丢秒承诺
+README.md	37	R	正倒计时、调时、休息、结束音	FocusActivity / AmbientAudio
+README.md	38	R	环境音和默认音乐设置	TabProfile / FocusActivity
+README.md	38	M	选曲、播放、暂停	test-android-form.py test_music
+README.md	39	R	Windows 选曲、本地文件	Grow.cmd
+README.md	39	M	Windows 音乐打包	grow-clients.yml windows
+README.md	40	M	两首曲目可用	test_music 和 Windows 打包，仅验证存在及 Android 播放
+README.md	40	J	录音作者、许可与来源	用户署名保留
+README.md	41	R	四首曲名对照	音源说明保留
+README.md	41	J	来源及授权依据	用户署名保留
+README.md	44	M	最多八次提醒	test-android-csv.py 第九个被拒，test-deadline-reminders.mjs
+README.md	44	R	五个预设	TaskReminderEditor
+README.md	44	M	关应用后提醒、开机升级恢复	closed_app_delivery，verify-repo.mjs 接收器检查，未实测所有省电策略
+README.md	45	R	通知栏三个操作	Alarms，实际为标记完成，删除过期文字
+README.md	45	M	顺延 30 分钟	test-deadline-reminders.mjs 网页委托，未声称覆盖原生点按
+README.md	46	R	固定小组件、同步、快捷操作	GrowWidget / TabProfile
+README.md	46	M	小组件资源、PendingIntent	verify-repo.mjs
+README.md	49	M	三个统计范围及明细	test-android-form.py test_experience
+README.md	49	R	环图、图例、环比	TabAnalytics
+README.md	50	R	编辑器入口与字段	Main.showExpDialog
+README.md	50	M	重启恢复编辑、草稿不进备份	test_experience / test-android-csv.py export_android_backup
+README.md	51	R	快写、月历、检索、照片、勋章	TabAnalytics / TabProfile
+README.md	54	R	圆角、按压动画	CraftViews
+README.md	54	M	统一弹窗	verify-repo.mjs AlertDialog.Builder
+README.md	54	J	美学评价	未达到保留门槛
+README.md	55	R	材质数、色盘、透明度、跟随系统	Themes / TabProfile
+README.md	55	M	外观切换	test-android-form.py test_experience
+README.md	56	R	手动更新入口	TabProfile / Updater
+README.md	56	M	公开安装包更新	test-installed-update.yml
+README.md	64	M	SDK 原生无运行依赖	checkOfflineRuntime
+README.md	65	R	界面和组件结构	Main / GrowWidget
+README.md	66	M	计时与音频	verify-repo.mjs / test_music
+README.md	67	R	通知调度及快捷动作	Alarms
+README.md	68	R	本机存储与照片	Store
+README.md	69	M	公开更新	test-installed-update.yml
+README.md	70	R	Android 调用关系	Main / Alarms / FocusActivity
+README.md	71	R	Android 调用关系	Main / Alarms / FocusActivity
+README.md	72	R	Android 调用关系	Main / Alarms / FocusActivity
+README.md	73	R	Android 调用关系	Main / Alarms / FocusActivity
+README.md	76	R	Windows 框架、双缓冲	Grow.cmd
+README.md	77	R	Windows 框架、双缓冲	Grow.cmd
+README.md	78	M	损坏恢复	test-windows-unit.ps1
+README.md	79	R	Windows 存储关系	Grow.cmd
+README.md	82	M	备份格式与重复导入	backup-roundtrip，移除无损的过度承诺
+README.md	83	R	发布路径	grow-clients.yml / android-channel.yml
+README.md	85	M	跨端备份连通	backup-roundtrip 仅 Android 到 Windows
+README.md	86	M	跨端备份连通	backup-roundtrip 仅 Android 到 Windows
+README.md	87	R	下载数据流	Updater
+README.md	95	R	.	Git 树 / grow-clients.yml
+README.md	96	R	├── .github/workflows/	Git 树 / grow-clients.yml
+README.md	97	R	│   └── grow-clients.yml                 # CI 门禁校验 + Android APK 升级检查 + 自动发布 Release	Git 树 / grow-clients.yml
+README.md	98	R	└── grow-personal/	Git 树 / grow-clients.yml
+README.md	99	M	SDK 约束	verify-repo.mjs
+README.md	100	R	│   └── src/main/	Git 树及直接实现
+README.md	101	R	│       ├── AndroidManifest.xml	Git 树及直接实现
+README.md	102	R	│       ├── res/                     # 自适应图标、通知矢量图与 4x2 桌面小组件布局	Git 树及直接实现
+README.md	103	R	│       └── java/cn/grow/personal/	Git 树及直接实现
+README.md	104	R	│           ├── Main.java            # 5-Tab 流光主框架、崩溃自愈保护、待办/手记编辑流	Git 树及直接实现
+README.md	105	R	│           ├── TabTodo.java         # 待办画卷卡片、子步骤勾选、详情浮层、待办集与倒计时	Git 树及直接实现
+README.md	106	R	│           ├── FocusActivity.java   # 全屏呼吸圆环计时器、正倒计时、休息模式	Git 树及直接实现
+README.md	107	R	│           ├── AmbientAudio.java    # 8 种离线实时 PCM 白噪音与完成颂钵音合成器	Git 树及直接实现
+README.md	108	R	│           ├── TabAnalytics.java    # 统计仪表盘图表、月历专注时间轴与一键快写手记	Git 树及直接实现
+README.md	109	R	│           ├── TabProfile.java      # 全内联直选设置、外观主题调色工作台、勋章馆	Git 树及直接实现
+README.md	110	R	│           ├── CraftViews.java      # 自定义 Canvas 渲染库与 26dp 无边框毛玻璃弹窗容器	Git 树及直接实现
+README.md	111	R	│           ├── Themes.java          # 4 套东方纸本/流光主题、6 幅风景色盘与 7 色强调色	Git 树及直接实现
+README.md	112	R	│           ├── Alarms.java          # 精确闹钟调度、开机恢复与通知栏快捷动作处理	Git 树及直接实现
+README.md	113	R	│           ├── GrowWidget.java      # Android 桌面小组件提供器与一键固定主屏支持	Git 树及直接实现
+README.md	114	R	│           ├── Updater.java         # 应用内直连自更新器与 Cookie/访问凭证管理面板	Git 树及直接实现
+README.md	115	R	│           ├── ApkProvider.java     # 零依赖只读安装包 ContentProvider	Git 树及直接实现
+README.md	116	R	│           └── Store.java           # 本地存储、连续天数/统计聚合、跨端 JSON 备份引擎	Git 树及直接实现
+README.md	117	R	├── windows/	Git 树及直接实现
+README.md	118	R	│   └── Grow.cmd                     # Windows 零安装单文件原生桌面端	Git 树及直接实现
+README.md	119	R	├── deadline-reminders.js            # 截止时间多节点提醒核心逻辑模块	Git 树及直接实现
+README.md	120	R	└── scripts/                         # 自动化静态不变量门禁与单元测试套件	grow-clients.yml
+README.md	121	R	├── verify-repo.mjs	grow-clients.yml
+README.md	122	R	├── test-deadline-reminders.mjs	grow-clients.yml
+README.md	123	R	└── test-windows-unit.ps1	grow-clients.yml
+README.md	130	M	PendingIntent、系统栏、符号引用、缓存、弹窗、联网	verify-repo.mjs 与 Android 编译，逐调用检查 immutable，不能证明零分配
+README.md	133	M	运行仓库校验	grow-clients.yml lint-and-test
+README.md	134	M	运行仓库校验	grow-clients.yml lint-and-test
+README.md	136	M	运行提醒测试	grow-clients.yml lint-and-test
+README.md	137	M	运行提醒测试	grow-clients.yml lint-and-test
+README.md	139	M	运行 Windows 测试	grow-clients.yml windows
+README.md	140	M	运行 Windows 测试	grow-clients.yml windows
+README.md	147	M	本地记录、草稿隔离、运行依赖	allowBackup=false / checkOfflineRuntime / export_android_backup，删除绝对承诺
+README.md	148	M	联网限更新组件和 HTTPS	verify-repo.mjs / usesCleartextTraffic=false / Updater，手动触发只作用户说明
+README.md	148	R	检查更新与测试入口	TabProfile / Updater
+grow-personal/README.md	3	M	本机存储及联网更新	见根 147–148
+grow-personal/README.md	4	R	Windows 用法与路径	见根 17
+grow-personal/README.md	5	R	旧下载渠道和版本说明	见根 16、22，改为 latest
+grow-personal/README.md	6	R	提醒模块链接	见根 18
+grow-personal/README.md	10	M	三条测试命令	grow-clients.yml
+grow-personal/README.md	11	M	三条测试命令	grow-clients.yml
+grow-personal/README.md	12	M	三条测试命令	grow-clients.yml
+grow-personal/deadline-reminders.js	1	R	网页版待接入	删除过期说明
+grow-personal/deadline-reminders.js	2	R	不存在的 app.js 与加载顺序	仓库没有该入口
+grow-personal/deadline-reminders.js	2	M	状态校验	test-deadline-reminders.mjs validDeadline
+grow-personal/deadline-reminders.js	3	R	动作标识与入口签名	handleDeadlineAction / handleDeadlineSubmit
+grow-personal/deadline-reminders.js	4	R	动作标识与入口签名	handleDeadlineAction / handleDeadlineSubmit
+grow-personal/deadline-reminders.js	5	M	显隐与提醒重绘	test-deadline-reminders.mjs，未连接网页主循环
+grow-personal/deadline-reminders.js	6	R	关闭网站后手动导入日历	已有界面提示
+grow-personal/deadline-reminders.js	8	R	绝对时间和分钟单位	validDeadline / deadlineMinute

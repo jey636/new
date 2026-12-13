@@ -228,7 +228,7 @@ def test_experience():
     entries = ElementTree.fromstring(command("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/experiences.xml"))
     assert any(json.loads(entry.text).get("body") == paragraph + "\nLastLine" and
                json.loads(entry.text).get("topic") == "阅读" for entry in entries.findall("string"))
-    press(text="阅读")
+    press(text="静读")
     locate(text=paragraph + "\nLastLine")
     press(**row("放大正文字号"))
     press(**row("缩小正文字号"))

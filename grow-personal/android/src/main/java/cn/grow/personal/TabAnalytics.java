@@ -663,7 +663,7 @@ public class TabAnalytics {
         card.addView(footer, m.vParams(7, 0));
         TextView size = m.text(footer, count + " 字", 12, m.SUB, false);
         size.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        Button read = m.styledButton(footer, "阅读", m.ACCENT_SOFT, m.ACCENT, 0, 11, 12, 10, open);
+        Button read = m.styledButton(footer, "静读", m.ACCENT_SOFT, m.ACCENT, 0, 11, 12, 10, open);
         read.setMinimumHeight(m.dp(42));
         read.setContentDescription("阅读手记 " + title);
         if (clipped) {
@@ -672,7 +672,7 @@ public class TabAnalytics {
                 v.setSelected(opening);
                 paragraph.setText(opening ? body : excerpt);
                 paragraph.setTextIsSelectable(opening);
-                if (!opening) paragraph.setOnClickListener(open);
+                paragraph.setOnClickListener(opening ? null : open);
                 ((Button)v).setText(opening ? "收起正文" : "展开全文");
                 if (!opening) card.post(() -> {
                     if (card.isAttachedToWindow() && card.getTop() < m.activeScroll.getScrollY())

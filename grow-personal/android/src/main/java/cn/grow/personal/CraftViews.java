@@ -290,7 +290,10 @@ public class CraftViews {
             s.setStrokeWidth(Math.max(2f, w * 0.068f));
             p.setColor(Color.WHITE);
 
-            if ("palette".equals(glyph)) {
+            if ("search".equals(glyph)) {
+                canvas.drawCircle(cx - u * .2f, cy - u * .2f, u * .78f, s);
+                canvas.drawLine(cx + u * .38f, cy + u * .38f, cx + u * 1.06f, cy + u * 1.06f, s);
+            } else if ("palette".equals(glyph)) {
                 canvas.drawCircle(cx, cy, u * 1.1f, s);
                 canvas.drawCircle(cx - u * 0.42f, cy - u * 0.25f, u * 0.19f, p);
                 canvas.drawCircle(cx + u * 0.12f, cy - u * 0.46f, u * 0.19f, p);

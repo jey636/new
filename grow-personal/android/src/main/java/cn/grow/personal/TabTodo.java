@@ -763,6 +763,15 @@ public class TabTodo {
         bStat.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         CraftViews.attachPressScale(bStat);
 
+        String memo = t.optString("note").trim();
+        if (!memo.isEmpty()) {
+            TextView note = m.text(body, memo, 14, m.INK, false);
+            note.setBackground(m.round(m.RECESSED, 0, 16));
+            note.setPadding(m.dp(14), m.dp(12), m.dp(14), m.dp(12));
+            note.setLayoutParams(m.vParams(0, 10));
+            note.setTextIsSelectable(true);
+        }
+
         // Interactive Subtasks Checklist Card (if task has subtasks)
         final JSONArray subs = t.optJSONArray("subtasks");
         if (subs != null && subs.length() > 0) {
@@ -1372,9 +1381,9 @@ public class TabTodo {
             if (holder[0] != null) holder[0].dismiss();
             TabProfile.showThemePicker(m);
         });
-        addQuickTile(m, topGrid, 0xFFF5A623, "key", "更新Cookie", v -> {
+        addQuickTile(m, topGrid, 0xFF158776, "search", "查找待办", v -> {
             if (holder[0] != null) holder[0].dismiss();
-            Updater.showCredentialSheet(m);
+            TaskSearch.open(m);
         });
 
         Button bNote = m.styledButton(box, "✎  快速记一条经历手记", m.RECESSED, m.INK, 0, 14, 14, 12, v -> {

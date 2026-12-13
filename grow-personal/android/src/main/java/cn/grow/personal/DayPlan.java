@@ -33,7 +33,7 @@ final class DayPlan {
         summary.setPadding(0, m.dp(7), 0, m.dp(12));
         EditText search = new EditText(m);
         search.setSingleLine(true);
-        search.setHint("按标题或主题查找");
+        search.setHint("标题、主题、备注或步骤");
         search.setContentDescription("搜索待办");
         search.setTextSize(14);
         search.setTextColor(m.INK);
@@ -128,7 +128,7 @@ final class DayPlan {
             public void afterTextChanged(Editable value) {
                 String term = value.toString().trim().toLowerCase(Locale.ROOT);
                 shown.clear();
-                for (JSONObject t : tasks) if ((t.optString("title") + " " + t.optString("topic")).toLowerCase(Locale.ROOT).contains(term)) shown.add(t);
+                for (JSONObject t : tasks) if (TaskSearch.searchable(t).contains(term)) shown.add(t);
                 adapter.notifyDataSetChanged();
                 list.setSelection(0);
             }

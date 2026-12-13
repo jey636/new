@@ -23,7 +23,15 @@ $demo=@'
  RefreshToday
  if($script:shown.Count -ne 4){throw 'task count'}
  $taskList.SelectedIndex=0
+ $focusToggle.PerformClick()
+ $quickTitle.Text='把刚才的想法发给同事'
+ $quickNext.PerformClick()
+ if(!$script:focusRunning -or !$script:shown[0].focused -or $script:shown[1].title -ne '把刚才的想法发给同事'){throw 'queue capture'}
+ $quickTitle.Text='整理这周的手记'
+ $quickEnd.PerformClick()
+ if($script:shown[-1].title -ne '整理这周的手记' -or $script:shown[-1].hasDeadline){throw 'queue append'}
  Capture 'desktop'
+ $focusToggle.PerformClick()
  $tFltBtns[4].PerformClick()
  if($script:shown.Count -ne 1){throw 'filter overdue'}
  $taskList.SelectedIndex=0

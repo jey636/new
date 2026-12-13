@@ -102,7 +102,7 @@ function EpochMsToTicks([long]$ms){
  return ([long]$ms * 10000L) + 621355968000000000L
 }
 function CopyBackupTaskFields($src,$dest){
- foreach($key in @('focusMins','isHabit','habitGoalMins','scene','setId','subtasks','createdAt','completedAt')){
+ foreach($key in @('focusMins','isHabit','habitGoalMins','scene','setId','subtasks','createdAt','completedAt','sortOrder')){
   $property=$src.PSObject.Properties[$key]
   if($null -ne $property){$dest|Add-Member -NotePropertyName $key -NotePropertyValue $property.Value}
  }
@@ -458,6 +458,30 @@ function SyncFocusPlayback($player,[bool]$running,[bool]$reset){
  elseif($running){$player.Play()}
  else{$player.Pause()}
 }
+function OrderedTasks($rows){
+ $rows | Sort-Object @{Expression={[bool]$_.done}},@{Expression={!$_.focused}},
+  @{Expression={if($null -ne $_.sortOrder){[long]$_.sortOrder}else{[long]::MaxValue}}},
+  @{Expression={!(HasTaskDeadline $_)}},@{Expression={[long]$_.end}},id
+}
+function QuickTaskRows($rows,[string]$text,[bool]$next){
+ $title=$text.Trim()
+ if(!$title -or $title.Length -gt 100){throw '请输入 1 至 100 字的待办。'}
+ $ordered=@(OrderedTasks $rows)
+ $active=@($ordered|Where-Object {!$_.done})
+ $at=if($next -and $active.Count){1}else{$active.Count}
+ $now=[datetime]::UtcNow.Ticks
+ $newTask=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');title=$title;topic='行动';slot='day';focused=$false;note='';end=$now.ToString();createdAt=(TicksToEpochMs $now);hasDeadline=$false;leads=@();done=$false;sortOrder=$at}
+ for($i=0;$i -le $active.Count;$i++){
+  if($i -eq $at){$newTask}
+  if($i -lt $active.Count){
+   $copy=$active[$i].PSObject.Copy()
+   $order=if($i -lt $at){$i}else{$i+1}
+   $copy|Add-Member -NotePropertyName sortOrder -NotePropertyValue $order -Force
+   $copy
+  }
+ }
+ $ordered|Where-Object {$_.done}
+}
 # Topmost reminder window. Its own process logs what the user's desktop actually showed.
 function ShowReminder([string]$heading,[string]$detail,[string]$tag,[bool]$late=$false){
  Add-Type -Namespace GrowNative -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h,int i); [DllImport("user32.dll")] public static extern bool FlashWindow(IntPtr h,bool invert);'
@@ -595,6 +619,13 @@ try{
  $navPool=AddCtrl $side Button '  待领池' 16 116 160 36;$navPool.TextAlign='MiddleLeft';$navPool.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  $navJournal=AddCtrl $side Button '  经历手记' 16 158 160 36;$navJournal.TextAlign='MiddleLeft';$navJournal.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
 
+ $quickLabel=AddCtrl $side Label '随手添加    Ctrl+J' 18 222 158 22
+ $quickTitle=AddCtrl $side TextBox '' 16 248 160 27
+ $quickTitle.BorderStyle='FixedSingle';$quickTitle.AccessibleName='快记标题'
+ $quickEnd=AddCtrl $side Button '先记下' 16 284 77 32
+ $quickNext=AddCtrl $side Button '接着做' 99 284 77 32
+ $quickHelp=AddCtrl $side Label "Enter 记到末尾`r`nCtrl+Enter 排到当前项后" 18 324 160 44
+ $quickHelp.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
  $btnNewMain=AddCtrl $side Button '＋ 新建待办' 16 480 160 36;StyleBtn $btnNewMain $C_ACCENT $C_ON_ACCENT $null;$btnNewMain.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Bold)
  $thLbl=AddCtrl $side Label '纸本主题' 18 524 156 16;$thLbl.ForeColor=$C_MUTED;$thLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
  $thBtns=@();$thx=16
@@ -1055,7 +1086,7 @@ try{
  }
  function RefreshToday{
   $raw=@(Records)
-  $script:rows=@($raw|Sort-Object @{Expression={$_.done}},@{Expression={!$_.focused}},@{Expression={!(HasTaskDeadline $_)}},@{Expression={[long]$_.end}})
+  $script:rows=@(OrderedTasks $raw)
   $doneCnt=@($script:rows|Where-Object {$_.done}).Count
   $script:todayDoneCnt=$doneCnt;$script:todayTotalCnt=$script:rows.Count
   $tStats.Text="已完成 $doneCnt / $($script:rows.Count)"
@@ -1147,6 +1178,9 @@ try{
   SetPalette $k;SaveThemeKey $k
   $form.BackColor=$C_REC;$form.ForeColor=$C_INK
   $side.BackColor=$C_REC;$brandMark.BackColor=$C_ACCENT;$brandLbl.ForeColor=$C_INK;$brandSub.ForeColor=$C_MUTED;$navRail.BackColor=$C_ACCENT
+  $quickLabel.ForeColor=$C_INK;$quickHelp.ForeColor=$C_MUTED
+  $quickTitle.BackColor=$C_CARD;$quickTitle.ForeColor=$C_INK
+  StyleBtn $quickEnd $C_ACCENT $C_ON_ACCENT $null;StyleBtn $quickNext $C_CARD $C_ACCENT $C_LINE
   StyleBtn $btnNewMain $C_ACCENT $C_ON_ACCENT $null;StyleBtn $btnExportBk $C_CARD $C_SUB $C_LINE;StyleBtn $btnImportBk $C_CARD $C_SUB $C_LINE;StyleBtn $btnOpenDir $C_CARD $C_SUB $C_LINE;$sideStatus.ForeColor=$C_ACCENT;$thLbl.ForeColor=$C_MUTED
   foreach($tb in $thBtns){
    if([string]$tb.Tag -eq $script:themeKey){StyleBtn $tb $C_ACCENT $C_ON_ACCENT $null}
@@ -1491,9 +1525,25 @@ try{
    if($r.done){OpenCaptureForTask $r}else{ShowTaskDialog $r}
   }
  })
+ function SaveQuickTask([bool]$next){
+  if(!$quickTitle.Text.Trim()){[void]$quickTitle.Focus();return}
+  try{
+   $updated=@(QuickTaskRows @(Records) $quickTitle.Text $next)
+   WriteRecords $updated
+   $quickTitle.Clear()
+   RefreshToday
+   [void]$quickTitle.Focus()
+   SetStatus $(if($next -and @($updated|Where-Object {!$_.done}).Count -gt 1){'已排在当前待办之后。'}else{'已记入待办末尾。'})
+  }catch{Message $_.Exception.Message}
+ }
+ $quickEnd.Add_Click({SaveQuickTask $false})
+ $quickNext.Add_Click({SaveQuickTask $true})
  $form.Add_KeyDown({
   param($s,$e)
-  if($e.Control -and $e.KeyCode -eq 'N'){$e.SuppressKeyPress=$true;ShowTaskDialog $null}
+  if($e.Control -and $e.KeyCode -eq 'J'){$e.SuppressKeyPress=$true;[void]$quickTitle.Focus();$quickTitle.SelectAll()}
+  elseif($quickTitle.Focused -and $e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;SaveQuickTask $e.Control}
+  elseif($quickTitle.Focused -and $e.KeyCode -eq 'Escape'){$e.SuppressKeyPress=$true;[void]$side.SelectNextControl($quickTitle,$false,$true,$true,$true)}
+  elseif($e.Control -and $e.KeyCode -eq 'N'){$e.SuppressKeyPress=$true;ShowTaskDialog $null}
   elseif($e.Control -and $e.KeyCode -eq 'K'){$e.SuppressKeyPress=$true;SwitchTab 'journal';$jSearchBox.Focus();$jSearchBox.SelectAll()}
   elseif($e.KeyCode -eq 'Escape'){
    if($script:capOpen){$e.SuppressKeyPress=$true;SetCaptureOpen $false}
@@ -1664,10 +1714,10 @@ try{
  $deadlineTimer.Start()
  $form.Add_FormClosing({
   param($sender,$eventArgs)
-  if($eventArgs.CloseReason -eq [Windows.Forms.CloseReason]::UserClosing -and ($capInput.Text.Trim() -or $script:capPhotos.Count)){
-   $answer=[Windows.Forms.MessageBox]::Show($sender,'随手记还没保存，确定要放弃并退出吗？','未保存的手记','YesNo','Question','Button2')
+  if($eventArgs.CloseReason -eq [Windows.Forms.CloseReason]::UserClosing -and ($quickTitle.Text.Trim() -or $capInput.Text.Trim() -or $script:capPhotos.Count)){
+   $answer=[Windows.Forms.MessageBox]::Show($sender,'还有内容没保存，确定要放弃并退出吗？','未保存的内容','YesNo','Question','Button2')
    if($answer -ne [Windows.Forms.DialogResult]::Yes){
-    $eventArgs.Cancel=$true;SwitchTab 'today';SetCaptureOpen $true
+    $eventArgs.Cancel=$true;if($quickTitle.Text.Trim()){[void]$quickTitle.Focus()}else{SwitchTab 'today';SetCaptureOpen $true}
    }
   }
  })

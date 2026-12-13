@@ -16,6 +16,10 @@ device("wm","dismiss-keyguard")
 def launch():
     device('am','start','-W','-n',pkg+'/cn.grow.personal.Main')
     time.sleep(.9)
+    root = ui['screen']()
+    if ui['find'](root,text='提醒已恢复') is not None:
+        ui['press'](text='知道了')
+        print('RECOVERY_ACK', flush=True)
 def shot(n):
     time.sleep(.4)
     Path(n+'.png').write_bytes(cmd("exec-out","screencap","-p"))

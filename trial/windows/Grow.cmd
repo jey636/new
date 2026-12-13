@@ -872,20 +872,16 @@ try{
   $b.Add_Click({param($s,$e)$script:taskFilter=[int]$s.Tag;$script:justDone=$null;RefreshToday})
   $tFltBtns+=$b;$fx+=77
  }
- $findTask=AddCtrl $tFltPanel TextBox '' 470 2 153 25
- $findTask.BorderStyle='FixedSingle';$findTask.AccessibleName='查找待办'
- $findHint=AddCtrl $tFltPanel Label '查找待办    Ctrl+F' 476 5 140 18
+ $findHint=AddCtrl $tFltPanel Label '搜索' 464 6 38 19
  $findHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
- $findHint.Cursor=[Windows.Forms.Cursors]::IBeam;$findHint.BringToFront()
+ $findTask=AddCtrl $tFltPanel TextBox '' 501 2 122 25
+ $findTask.BorderStyle='FixedSingle';$findTask.AccessibleName='查找待办 Ctrl+F'
  $findHint.Add_Click({[void]$findTask.Focus()})
- $findTask.Add_Enter({$findHint.Visible=$false})
- $findTask.Add_Leave({$findHint.Visible=(!$findTask.Text)})
  $findClear=AddCtrl $tFltPanel Button '×' 628 1 34 26
  $findClear.AccessibleName='清空待办搜索'
  $findClear.Enabled=$false
  $findClear.Add_Click({$findTask.Clear();[void]$findTask.Focus()})
  $findTask.Add_TextChanged({
-  $findHint.Visible=(!$findTask.Text -and !$findTask.Focused)
   $findClear.Enabled=[bool]$findTask.Text
   RefreshToday -FilterOnly
  })
@@ -987,8 +983,8 @@ try{
  $readMeta=AddCtrl $reader Label '' 58 172 612 21
  $readMeta.AutoEllipsis=$true
  $readMark=New-Object Windows.Forms.Panel;$readMark.SetBounds(58,208,44,3);$reader.Controls.Add($readMark)
- $readBody=AddCtrl $reader RichTextBox '' 58 239 618 302
- $readBody.ReadOnly=$true;$readBody.DetectUrls=$false;$readBody.BorderStyle='None';$readBody.ScrollBars='Vertical'
+ $readBody=AddCtrl $reader TextBox '' 58 239 618 302
+ $readBody.ReadOnly=$true;$readBody.Multiline=$true;$readBody.WordWrap=$true;$readBody.Height=302;$readBody.BorderStyle='None';$readBody.ScrollBars='Vertical'
  $readBody.AccessibleName='手记全文'
  $readBody.Font=New-Object Drawing.Font('Microsoft YaHei UI',13)
  $readBody.Anchor='Top,Bottom,Left,Right'
@@ -1014,13 +1010,16 @@ try{
    $info+=([string]$entry.body).Length.ToString()+' 字'
    if($entry.fromTask){$info+='来自「'+$entry.fromTask+'」'}
    $readMeta.Text=$info -join '    ·    '
-   $readBody.Text=[string]$entry.body
+   $readBody.Text=([string]$entry.body) -replace '\r?\n',"`r`n"
    $photoNames=@($entry.photos|Where-Object {$_})
    $readPhotos.Visible=$photoNames.Count -gt 0
    $readPhotos.Text="照片  $($photoNames.Count)"
    $readPrev.Enabled=$index -gt 0;$readNext.Enabled=$index+1 -lt $script:expShown.Count
-   $reader.Visible=$true;$reader.BringToFront()
-   foreach($c in $pnlJournal.Controls){if($c -ne $reader){$c.Enabled=$false}}
+   if(!$reader.Visible){
+    $script:feedControls=@($pnlJournal.Controls|Where-Object {$_.Visible -and $_ -ne $reader})
+    foreach($c in $script:feedControls){$c.Visible=$false}
+    $reader.Visible=$true;$reader.BringToFront()
+   }
    $readBody.Select(0,0);$readBody.ScrollToCaret()
    [void]$readBody.Focus()
    SetStatus 'Esc 返回手记    ·    Alt + ← / → 翻篇    ·    可选择并复制正文'
@@ -1029,7 +1028,8 @@ try{
  function CloseReading{
   if(!$reader.Visible){return}
   $reader.Visible=$false
-  foreach($c in $pnlJournal.Controls){if($c -ne $reader){$c.Enabled=$true}}
+  foreach($c in $script:feedControls){$c.Visible=$true}
+  SyncJournalActions
   [void]$expList.Focus()
   SetStatus '双击或按 Enter 阅读手记。'
  }
@@ -1229,10 +1229,11 @@ try{
   $actPlan.Visible=$active
   $actPlan.Text=if($active -and $r.plannedDate -eq (TodayKey)){'移出今天'}else{'加到今天'}
   $actFocus.Visible=$active
-  $actDelay.Visible=$active -and (HasTaskDeadline $r)
+  $timed=$active -and (HasTaskDeadline $r)
+  $actDelay.Visible=$timed
   $delayMenu.Items[2].Available=($r.slot -ne 'evening')
   $actUp.Visible=$active -and !$r.focused;$actDown.Visible=$active -and !$r.focused
-  $moveStart=if($actDelay.Visible){304}else{196}
+  $moveStart=if($timed){304}else{196}
   $actUp.Left=$moveStart;$actDown.Left=$moveStart+38
   $actEdit.Visible=$active;$actDone.Visible=$active;$actDel.Visible=$has
   $actToExp.Visible=$has -and [bool]$r.done
@@ -1383,7 +1384,7 @@ try{
   StyleBtn $capPhotoBtn $C_REC $C_SUB $null;$capPhotoInfo.ForeColor=$C_ACCENT;StyleBtn $capSave $C_ACCENT $C_ON_ACCENT $null
   $focusStrip.BackColor=$C_REC;$focusRing.BackColor=$C_REC;$focusKicker.ForeColor=$C_ACCENT;$focusTitle.ForeColor=$C_INK
   $planTime.ForeColor=$C_ACCENT
-  $findTask.BackColor=$C_CARD;$findTask.ForeColor=$C_INK;$findHint.BackColor=$C_CARD;$findHint.ForeColor=$C_MUTED
+  $findTask.BackColor=$C_CARD;$findTask.ForeColor=$C_INK;$findHint.BackColor=$C_CANVAS;$findHint.ForeColor=$C_MUTED
   StyleBtn $findClear $C_REC $C_SUB $null
   $taskList.BackColor=$C_CANVAS;$tEmpty.BackColor=$C_CANVAS;$tEmpty.ForeColor=$C_MUTED
   $actBar.BackColor=$C_CARD;$actHint.ForeColor=$C_MUTED
@@ -1979,7 +1980,7 @@ try{
    }
   }
  })
- $form.Add_FormClosed({$deadlineTimer.Dispose()})
+ $form.Add_FormClosed({$deadlineTimer.Dispose();$delayMenu.Dispose()})
  $form.Add_Shown({
   if($script:loadNote){Message $script:loadNote}
   try{$swept=Sweep $script:rows;if($swept){SetStatus ('已清理 '+$swept+' 个已失效的系统提醒。')}}catch{Log ('sweep failed: '+$_.Exception.Message)}

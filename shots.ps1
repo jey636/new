@@ -86,7 +86,7 @@ $demo=@'
  Capture 'desktop-journal'
  $expList.SelectedIndex=0
  $jRead.PerformClick()
- if(!$reader.Visible -or $readPrev.Enabled -or !$readNext.Enabled){throw 'missing reader controls'}
+ if($expList.Visible -or !$readBody.Visible -or !$reader.Visible -or $readPrev.Enabled -or !$readNext.Enabled){throw 'missing reader controls'}
  Capture 'desktop-reader'
  $original=$readBody.Text
  $readLarger.PerformClick()
@@ -97,7 +97,7 @@ $demo=@'
  $readPrev.PerformClick()
  if($readBody.Text -ne $original){throw 'previous page'}
  $readBack.PerformClick()
- if($reader.Visible -or $expList.SelectedIndex -ne 0){throw 'return to feed'}
+ if(!$expList.Visible -or $reader.Visible -or $expList.SelectedIndex -ne 0){throw 'return to feed'}
  $jSearchBox.Text='轻盈'
  if($script:expShown.Count -ne 1){throw 'mood filter'}
  $expList.SelectedIndex=0;$jRead.PerformClick()

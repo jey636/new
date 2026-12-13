@@ -22,10 +22,10 @@ final class QuickCapture {
         return bg;
     }
 
-    static AlertDialog sheet(Activity a, Themes th, String currentId, String setId, Runnable onSaved) {
+    static AlertDialog sheet(Activity a, Themes th, String currentId, String setId, String day, Runnable onSaved) {
         int gap = CraftViews.dp(a, 10);
         List<JSONObject> tasks = TaskQueue.load(a, false);
-        int anchor = TaskQueue.anchor(tasks, currentId, setId);
+        int anchor = TaskQueue.anchor(tasks, currentId, setId, day);
         SharedPreferences drafts = a.getSharedPreferences("capture_drafts", 0);
         String key = "quick:" + setId;
         LinearLayout box = new LinearLayout(a);
@@ -35,7 +35,7 @@ final class QuickCapture {
         scroll.addView(box);
         AlertDialog dialog = CraftViews.createGlassSheet(a, th, Store.isLiquidGlass(a), scroll, true, true);
         TextView heading = new TextView(a);
-        heading.setText(setId.isEmpty() ? "随手添加待办" : "添加到当前待办集");
+        heading.setText(!day.isEmpty() ? "添加到今天" : setId.isEmpty() ? "随手添加待办" : "添加到当前待办集");
         heading.setTextSize(18);
         heading.setTypeface(Typeface.DEFAULT_BOLD);
         heading.setTextColor(th.ink);
@@ -81,7 +81,7 @@ final class QuickCapture {
             button.setOnClickListener(v -> {
                 if (saved[0] || !dialog.isShowing()) return;
                 try {
-                    TaskQueue.capture(a, field.getText().toString(), placement, currentId, setId);
+                    TaskQueue.capture(a, field.getText().toString(), placement, currentId, setId, day);
                 } catch (JSONException e) {
                     field.setError(e.getMessage());
                     return;

@@ -11,14 +11,15 @@ import java.util.*;
 
 final class DayPlan {
     static int minutes(JSONObject t) {
-        return Math.max(1, Math.min(1440, t.optInt("focusMins", 25)));
+        int mins = t.optInt("focusMins", 25);
+        return mins > 0 ? Math.min(1440, mins) : 25;
     }
 
     static void open(Main m) {
         String day = Store.todayDate();
         ArrayList<JSONObject> tasks = TaskQueue.load(m, false);
         tasks.removeIf(t -> !m.filterSetId.isEmpty() && !m.filterSetId.equals(t.optString("setId")));
-        if (tasks.isEmpty()) { m.editTask(null); return; }
+        if (tasks.isEmpty()) { m.todoFilter = TaskQueue.TODAY; m.home(); m.editTask(null); return; }
         Set<String> selected = new HashSet<>();
         for (JSONObject t : tasks)
             if (day.equals(t.optString("plannedDate"))) selected.add(t.optString("id"));

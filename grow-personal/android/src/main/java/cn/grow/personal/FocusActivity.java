@@ -351,7 +351,7 @@ public class FocusActivity extends Activity {
 
         dockIconAction(bar, new CraftViews.ActionGlyphView(this, "pen", Color.WHITE), "快记", v -> {
             if (isFinishing() || isDestroyed()) return;
-            AlertDialog sheet = QuickCapture.sheet(this, Themes.byKey(Store.getThemeKey(this)), taskId, "", () -> {});
+            AlertDialog sheet = QuickCapture.sheet(this, Themes.byKey(Store.getThemeKey(this)), taskId, "", "", () -> {});
             trackDialog(sheet);
             sheet.show();
         });

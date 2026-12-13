@@ -392,9 +392,27 @@ public class Main extends Activity {
         }
     }
 
+    private final android.os.Handler dateHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable nextDay = () -> {
+        if (tab == 0 && !showingCrashReport) home();
+        scheduleDayChange();
+    };
+
+    private void scheduleDayChange() {
+        dateHandler.removeCallbacks(nextDay);
+        java.util.Calendar next = java.util.Calendar.getInstance();
+        next.add(java.util.Calendar.DATE, 1);
+        next.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        next.set(java.util.Calendar.MINUTE, 0);
+        next.set(java.util.Calendar.SECOND, 0);
+        next.set(java.util.Calendar.MILLISECOND, 0);
+        dateHandler.postDelayed(nextDay, Math.max(1000L, next.getTimeInMillis() - System.currentTimeMillis()));
+    }
+
     @Override public void onResume() {
         super.onResume();
         if (showingCrashReport) return;
+        scheduleDayChange();
         int missing = 0;
         try { missing = Alarms.restore(this); } catch (Throwable ignored) {}
         home();
@@ -410,6 +428,7 @@ public class Main extends Activity {
     @Override protected void onPause() {
         if (flushDraft != null) flushDraft.run();
         stopSoundPreview();
+        dateHandler.removeCallbacks(nextDay);
         super.onPause();
     }
 
@@ -605,8 +624,8 @@ public class Main extends Activity {
 
     void captureTask() {
         if (isFinishing() || isDestroyed()) return;
-        AlertDialog sheet = QuickCapture.sheet(this, th, "", filterSetId, () -> {
-            todoFilter = 0;
+        AlertDialog sheet = QuickCapture.sheet(this, th, "", filterSetId, todoFilter == TaskQueue.TODAY ? Store.todayDate() : "", () -> {
+            if (todoFilter != TaskQueue.TODAY) todoFilter = 0;
             home();
         });
         trackDialog(sheet);

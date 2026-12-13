@@ -28,11 +28,12 @@ final class TaskQueue {
         return rows;
     }
 
-    static int anchor(List<JSONObject> rows, String id, String setId) {
+    static int anchor(List<JSONObject> rows, String id, String setId, String day) {
         int first = -1;
         for (int i = 0; i < rows.size(); i++) {
             JSONObject t = rows.get(i);
             if (!setId.isEmpty() && !setId.equals(t.optString("setId"))) continue;
+            if (!day.isEmpty() && !day.equals(t.optString("plannedDate"))) continue;
             if (first < 0) first = i;
             if (t.optString("id").equals(id)) return i;
         }
@@ -111,11 +112,12 @@ final class TaskQueue {
         GrowWidget.refreshAll(c);
     }
 
-    static void capture(Context c, String title, Placement placement, String currentId, String setId) throws JSONException {
+    static void capture(Context c, String title, Placement placement, String currentId, String setId, String day) throws JSONException {
         String name = title.trim();
         if (name.isEmpty() || name.length() > 100) throw new JSONException("请输入 1 至 100 字的待办");
         ArrayList<JSONObject> rows = load(c, false);
-        int anchor = anchor(rows, currentId, setId);
+        if (!day.isEmpty() && !day.equals(Store.todayDate())) throw new JSONException("日期已变化，请重新打开快记");
+        int anchor = anchor(rows, currentId, setId, day);
         int index = placement == Placement.NEXT && anchor >= 0 ? anchor + 1 : rows.size();
         String id = UUID.randomUUID().toString();
         long now = System.currentTimeMillis();
@@ -126,6 +128,7 @@ final class TaskQueue {
             .put("focusMins", Store.getDefaultFocusMins(c)).put("focused", false)
             .put("scene", Math.floorMod(id.hashCode(), Themes.SCENES.length))
             .put("isHabit", false).put("done", false);
+        if (!day.isEmpty()) task.put("plannedDate", day);
         rows.add(index, task);
         persist(c, rows);
     }

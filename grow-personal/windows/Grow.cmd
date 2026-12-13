@@ -102,7 +102,7 @@ function EpochMsToTicks([long]$ms){
  return ([long]$ms * 10000L) + 621355968000000000L
 }
 function CopyBackupTaskFields($src,$dest){
- foreach($key in @('focusMins','isHabit','habitGoalMins','scene','setId','subtasks','createdAt','completedAt','sortOrder')){
+ foreach($key in @('focusMins','isHabit','habitGoalMins','scene','setId','subtasks','createdAt','completedAt','sortOrder','plannedDate')){
   $property=$src.PSObject.Properties[$key]
   if($null -ne $property){$dest|Add-Member -NotePropertyName $key -NotePropertyValue $property.Value}
  }
@@ -458,19 +458,38 @@ function SyncFocusPlayback($player,[bool]$running,[bool]$reset){
  elseif($running){$player.Play()}
  else{$player.Pause()}
 }
+function TodayKey{(Get-Date).ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)}
+function PlanSummary($rows,[string]$day){
+ $count=0;$done=0;$mins=0
+ foreach($r in $rows){
+  if($r.plannedDate -ne $day){continue}
+  if($r.done){$done++;continue}
+  $count++
+  $n=0
+  if(![int]::TryParse([string]$r.focusMins,[ref]$n) -or $n -le 0){$n=25}
+  $mins += [Math]::Min(1440,$n)
+ }
+ return [pscustomobject]@{left=$count;done=$done;minutes=$mins}
+}
 function OrderedTasks($rows){
  $rows | Sort-Object @{Expression={[bool]$_.done}},@{Expression={!$_.focused}},
   @{Expression={if($null -ne $_.sortOrder){[long]$_.sortOrder}else{[long]::MaxValue}}},
   @{Expression={!(HasTaskDeadline $_)}},@{Expression={[long]$_.end}},id
 }
-function QuickTaskRows($rows,[string]$text,[bool]$next){
+function QuickTaskRows($rows,[string]$text,[bool]$next,[string]$day=''){
  $title=$text.Trim()
  if(!$title -or $title.Length -gt 100){throw '请输入 1 至 100 字的待办。'}
  $ordered=@(OrderedTasks $rows)
  $active=@($ordered|Where-Object {!$_.done})
- $at=if($next -and $active.Count){1}else{$active.Count}
+ $at=$active.Count
+ if($next){
+  for($i=0;$i -lt $active.Count;$i++){
+   if(!$day -or $active[$i].plannedDate -eq $day){$at=$i+1;break}
+  }
+ }
  $now=[datetime]::UtcNow.Ticks
  $newTask=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');title=$title;topic='行动';slot='day';focused=$false;note='';end=$now.ToString();createdAt=(TicksToEpochMs $now);hasDeadline=$false;leads=@();done=$false;sortOrder=$at}
+ if($day){$newTask|Add-Member -NotePropertyName plannedDate -NotePropertyValue $day}
  for($i=0;$i -le $active.Count;$i++){
   if($i -eq $at){$newTask}
   if($i -lt $active.Count){
@@ -615,7 +634,7 @@ try{
  $brandSub=AddCtrl $side Label '静谧专注与提醒' 30 42 140 16;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
 
  $navRail=New-Object Windows.Forms.Panel;$navRail.SetBounds(10,82,3,20);$navRail.BackColor=$C_ACCENT;$side.Controls.Add($navRail)
- $navToday=AddCtrl $side Button '  今日待办' 16 74 160 36;$navToday.TextAlign='MiddleLeft';$navToday.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+ $navToday=AddCtrl $side Button '  待办' 16 74 160 36;$navToday.TextAlign='MiddleLeft';$navToday.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  $navPool=AddCtrl $side Button '  待领池' 16 116 160 36;$navPool.TextAlign='MiddleLeft';$navPool.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  $navJournal=AddCtrl $side Button '  经历手记' 16 158 160 36;$navJournal.TextAlign='MiddleLeft';$navJournal.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
 
@@ -653,6 +672,9 @@ try{
  $pnlToday=New-Object Windows.Forms.Panel;$pnlToday.SetBounds(0,0,728,632);$pnlToday.BackColor=$C_CANVAS;$canvas.Controls.Add($pnlToday)
  $tH1=AddCtrl $pnlToday Label '今日待办' 32 20 150 32;$tH1.ForeColor=$C_INK;$tH1.Font=New-Object Drawing.Font('Microsoft YaHei UI',16,[Drawing.FontStyle]::Bold)
  $tDate=AddCtrl $pnlToday Label ((Get-Date).ToString('MM 月 dd 日 · dddd',[Globalization.CultureInfo]::GetCultureInfo('zh-CN'))) 162 29 180 20;$tDate.ForeColor=$C_MUTED;$tDate.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+ $planTime=AddCtrl $pnlToday Label '' 329 26 215 22;$planTime.TextAlign='MiddleRight';$planTime.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+ $planTime.Cursor=[Windows.Forms.Cursors]::Hand
+ $planTime.Add_Click({$tFltBtns[5].PerformClick()})
  $tPie=New-Object Windows.Forms.Panel;$tPie.SetBounds(556,28,18,18);$tPie.BackColor=$C_CANVAS;$pnlToday.Controls.Add($tPie)
  SetDoubleBuffered $tPie
  $tPie.Add_Paint({
@@ -814,12 +836,12 @@ try{
 
  # 1C. Filter bar + Borderless Task List + Lift-Only-Active Action Strip
  $tFltPanel=New-Object Windows.Forms.Panel;$tFltPanel.SetBounds(32,178,664,28);$tFltPanel.BackColor=$C_CANVAS;$pnlToday.Controls.Add($tFltPanel)
- $tFltNames=@('全部','日间','今晚','已完成','已逾期')
+ $tFltNames=@('全部','日间','今晚','已完成','已逾期','今天')
  $tFltBtns=@();$fx=0
  for($i=0;$i -lt $tFltNames.Count;$i++){
-  $b=AddCtrl $tFltPanel Button $tFltNames[$i] $fx 1 94 26;$b.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5);$b.Tag=$i
+  $b=AddCtrl $tFltPanel Button $tFltNames[$i] $fx 1 86 26;$b.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5);$b.Tag=$i
   $b.Add_Click({param($s,$e)$script:taskFilter=[int]$s.Tag;$script:justDone=$null;RefreshToday})
-  $tFltBtns+=$b;$fx+=100
+  $tFltBtns+=$b;$fx+=91
  }
  $tNew=AddCtrl $tFltPanel Button '＋ 新建待办' 554 0 110 28
  $tNew.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
@@ -841,6 +863,7 @@ try{
  $actS30=AddCtrl $actBar Button '顺延30分' 174 11 74 30;StyleBtn $actS30 $C_REC $C_INK $null;$actS30.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $actEve=AddCtrl $actBar Button '移至今晚' 254 11 74 30;StyleBtn $actEve $C_REC $C_EVE $null;$actEve.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $actEdit=AddCtrl $actBar Button '编辑待办' 334 11 74 30;StyleBtn $actEdit $C_CARD $C_SUB $C_LINE;$actEdit.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actPlan=AddCtrl $actBar Button '加到今天' 414 11 74 30;$actPlan.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $actDel=AddCtrl $actBar Button '删除' 494 11 60 30;StyleBtn $actDel $C_CARD $C_URGENT $C_LINE;$actDel.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $actDone=AddCtrl $actBar Button '标记完成' 562 11 88 30;StyleBtn $actDone $C_ACCENT $C_ON_ACCENT $null;$actDone.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $actToExp=AddCtrl $actBar Button '记为经历' 562 11 88 30;StyleBtn $actToExp $C_ACCENT_SOFT $C_ACCENT $null;$actToExp.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold);$actToExp.Visible=$false
@@ -951,6 +974,8 @@ try{
   $slotTxt=if($r.slot -eq 'evening'){'今晚'}else{'日间'}
   $leadDesc=(@($r.leads)|ForEach-Object {LeadLabel ([int]$_)}) -join ' / '
   $subTxt=('{0}  ·  {1}' -f $r.topic,$slotTxt)
+  if(!$r.done -and $r.plannedDate -eq $script:dateKey){$subTxt='今天  ·  '+$subTxt}
+  elseif(!$r.done -and $r.plannedDate -and $r.plannedDate -lt $script:dateKey){$subTxt='之前未完成  ·  '+$subTxt}
   if($hasEnd){$subTxt+=('  ·  截止 {0:MM-dd HH:mm}' -f $at)}
   if($leadDesc){$subTxt+='  ·  提前 '+$leadDesc}
   $brS=New-Object Drawing.SolidBrush($C_MUTED)
@@ -1062,6 +1087,8 @@ try{
   $has=($null -ne $r)
   $actHint.Visible=!$has
   $active=$has -and (!$r.done)
+  $actPlan.Visible=$active
+  $actPlan.Text=if($active -and $r.plannedDate -eq (TodayKey)){'移出今天'}else{'加到今天'}
   $actFocus.Visible=$active;$timed=$active -and (HasTaskDeadline $r);$actS15.Visible=$timed;$actS30.Visible=$timed;$actEve.Visible=$timed -and ($r.slot -ne 'evening');$actEdit.Visible=$active;$actDone.Visible=$active;$actDel.Visible=$has
   $actToExp.Visible=$has -and [bool]$r.done
   $actFocus.Text=if($active -and $r.focused){'取消专注'}else{'设为专注'}
@@ -1070,7 +1097,7 @@ try{
  }
  function RefreshNav{
   $todoCnt=@($script:rows|Where-Object {!$_.done}).Count
-  $navToday.Text="  今日待办  ($todoCnt)"
+  $navToday.Text="  待办  ($todoCnt)"
   $navPool.Text="  待领池  ($($script:pool.Count))"
   $navJournal.Text="  经历手记  ($($script:exps.Count))"
   $map=@{today=@($navToday,82);pool=@($navPool,124);journal=@($navJournal,166)}
@@ -1089,7 +1116,15 @@ try{
   $script:rows=@(OrderedTasks $raw)
   $doneCnt=@($script:rows|Where-Object {$_.done}).Count
   $script:todayDoneCnt=$doneCnt;$script:todayTotalCnt=$script:rows.Count
+  $script:dateKey=TodayKey
+  $daily=PlanSummary $script:rows $script:dateKey
+  $tH1.Text=if($script:taskFilter -eq 5){'今天的计划'}else{'待办'}
   $tStats.Text="已完成 $doneCnt / $($script:rows.Count)"
+  if($script:taskFilter -eq 5){
+   $script:todayDoneCnt=$daily.done;$script:todayTotalCnt=$daily.done+$daily.left
+   $tStats.Text="已完成 $($daily.done) / $script:todayTotalCnt"
+  }
+  $planTime.Text=if($daily.left){"今天 $($daily.left) 项  ·  预计 $($daily.minutes) 分钟"}elseif($daily.done){'今天的计划已完成'}else{'选中待办，按 T 加到今天'}
   $midnight=(Get-Date).Date
   $dayStart=TicksToEpochMs ($midnight.ToUniversalTime().Ticks)
   $script:dayShown=$midnight
@@ -1101,7 +1136,7 @@ try{
   $evening=@($script:rows|Where-Object {!$_.done -and $_.slot -eq 'evening'}).Count
   $overdueCount=@($script:rows|Where-Object {IsTaskOverdue $_ $nowTicks}).Count
   $script:lastOverdueCount=$overdueCount
-  $counts=@($script:rows.Count,($script:rows.Count-$doneCnt-$evening),$evening,$doneCnt,$overdueCount)
+  $counts=@($script:rows.Count,($script:rows.Count-$doneCnt-$evening),$evening,$doneCnt,$overdueCount,$daily.left)
   for($i=0;$i -lt $tFltNames.Count;$i++){
    $tFltBtns[$i].Text=$tFltNames[$i]+'  '+$counts[$i]
    if($i -eq 4 -and $overdueCount -gt 0){
@@ -1117,6 +1152,7 @@ try{
    elseif($script:taskFilter -eq 2){(!$_.done) -and ($_.slot -eq 'evening')}
    elseif($script:taskFilter -eq 3){$_.done}
    elseif($script:taskFilter -eq 4){IsTaskOverdue $_ $nowTicks}
+   elseif($script:taskFilter -eq 5){!$_.done -and $_.plannedDate -eq $script:dateKey}
    else{$true}
   })
   $taskList.BeginUpdate();$taskList.Items.Clear()
@@ -1128,7 +1164,7 @@ try{
   }
   if($selIdx -ge 0){$taskList.SelectedIndex=$selIdx}
   $taskList.EndUpdate()
-  $tEmpty.Text=if(!$script:rows.Count){'从一件小事开始，点「＋ 新建待办」或去待领池挑一件。'}elseif($script:taskFilter -eq 4){'没有逾期的待办。'}else{'这里暂时没有待办，可切换到「全部」。'}
+  $tEmpty.Text=if(!$script:rows.Count){'从一件小事开始，点「＋ 新建待办」或去待领池挑一件。'}elseif($script:taskFilter -eq 5){'在「全部」中选中待办，点「加到今天」或按 T。'}elseif($script:taskFilter -eq 4){'没有逾期的待办。'}else{'这里暂时没有待办，可切换到「全部」。'}
   $tEmpty.Visible=($script:shown.Count -eq 0)
   if($tEmpty.Visible){$tEmpty.BringToFront()}
   SyncFocusUI;SyncTaskActions;RefreshNav
@@ -1197,10 +1233,12 @@ try{
   foreach($tb in $capTagBtns){StyleBtn $tb $C_ACCENT_SOFT $C_ACCENT $null}
   StyleBtn $capPhotoBtn $C_REC $C_SUB $null;$capPhotoInfo.ForeColor=$C_ACCENT;StyleBtn $capSave $C_ACCENT $C_ON_ACCENT $null
   $focusStrip.BackColor=$C_REC;$focusRing.BackColor=$C_REC;$focusKicker.ForeColor=$C_ACCENT;$focusTitle.ForeColor=$C_INK
+  $planTime.ForeColor=$C_ACCENT
   StyleBtn $tNew $C_ACCENT $C_ON_ACCENT $null
   $taskList.BackColor=$C_CANVAS;$tEmpty.BackColor=$C_CANVAS;$tEmpty.ForeColor=$C_MUTED
   $actBar.BackColor=$C_CARD;$actHint.ForeColor=$C_MUTED
   StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $actS15 $C_REC $C_INK $null;StyleBtn $actS30 $C_REC $C_INK $null;StyleBtn $actEve $C_REC $C_EVE $null
+  StyleBtn $actPlan $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $actEdit $C_CARD $C_SUB $C_LINE;StyleBtn $actDel $C_CARD $C_URGENT $C_LINE;StyleBtn $actDone $C_ACCENT $C_ON_ACCENT $null;StyleBtn $actToExp $C_ACCENT_SOFT $C_ACCENT $null
   $doneBanner.BackColor=$C_ACCENT_SOFT;$doneBannerLbl.ForeColor=$C_ACCENT;StyleBtn $doneBannerWrite $C_ACCENT $C_ON_ACCENT $null;StyleBtn $doneBannerUndo $C_CARD $C_SUB $C_LINE;StyleBtn $doneBannerDismiss $C_ACCENT_SOFT $C_SUB $null
   $pH1.ForeColor=$C_INK;$pSub.ForeColor=$C_MUTED;StyleBtn $pAddTpl $C_ACCENT_SOFT $C_ACCENT $null;$poolList.BackColor=$C_CANVAS;$pActBar.BackColor=$C_CARD
@@ -1394,10 +1432,13 @@ try{
     $slotVal=if($cbSlot.SelectedIndex -eq 1){'evening'}else{'day'}
     $r=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');title=$tbTitle.Text.Trim();topic=[string]$cbTopic.SelectedItem;slot=$slotVal;focused=$(if($old){[bool]$old.focused}else{$false});note=$(if($old){[string]$old.note}else{''});end=$dt.ToUniversalTime().Ticks.ToString();hasDeadline=$deadlineBox.Checked;leads=$ns;done=$false}
     if($old){CopyBackupTaskFields $old $r}
+    elseif($script:tab -eq 'today' -and $script:taskFilter -eq 5){$r|Add-Member -NotePropertyName plannedDate -NotePropertyValue (TodayKey)}
     Plan $r
     try{WriteRecords (@($script:rows|Where-Object {!$old -or $_.id -ne $old.id})+@($r))}catch{ClearPlan $r;throw}
     if($old){ClearPlan $old}
-    $script:selectedTaskId=$r.id;$script:taskFilter=0;$script:justDone=$null
+    $script:selectedTaskId=$r.id
+    if($script:taskFilter -ne 5 -or $r.plannedDate -ne (TodayKey)){$script:taskFilter=0}
+    $script:justDone=$null
     $d.DialogResult=[Windows.Forms.DialogResult]::OK;$d.Close()
     SetStatus $(if($ns.Count){'已保存并登记 '+$ns.Count+' 次系统提醒。'}else{'待办已保存，不设提醒。'})
    }catch{Message $_.Exception.Message}
@@ -1513,8 +1554,26 @@ try{
   param($sender,$e)
   if($e.Button -eq 'Left' -and $e.X -lt 38 -and $sender.IndexFromPoint($e.Location) -ge 0){ToggleSelectedTask}
  })
+ function ToggleDayPlan{
+  $i=$taskList.SelectedIndex
+  if($i -lt 0 -or $i -ge $script:shown.Count -or $script:shown[$i].done){return}
+  try{
+   $id=$script:shown[$i].id
+   $rows=@(Records)
+   $r=$rows|Where-Object {$_.id -eq $id}|Select-Object -First 1
+   if(!$r -or $r.done){RefreshToday;return}
+   $day=TodayKey
+   $remove=$r.plannedDate -eq $day
+   if($remove){$r.PSObject.Properties.Remove('plannedDate')}else{$r|Add-Member -NotePropertyName plannedDate -NotePropertyValue $day -Force}
+   WriteRecords $rows
+   RefreshToday
+   SetStatus $(if($remove){'已移出今天。截止时间与提醒保持不变。'}else{'已加入今天。按 T 可移出，预计用时按每项一次专注计算。'})
+  }catch{Message $_.Exception.Message}
+ }
+ $actPlan.Add_Click({ToggleDayPlan})
  $taskList.Add_KeyDown({
   param($sender,$e)
+  if($e.KeyCode -eq 'T' -and !$e.Control -and !$e.Alt){$e.SuppressKeyPress=$true;ToggleDayPlan;return}
   if($e.KeyCode -eq 'Space'){$e.SuppressKeyPress=$true;ToggleSelectedTask}
  })
  $taskList.Add_MouseDoubleClick({
@@ -1528,7 +1587,8 @@ try{
  function SaveQuickTask([bool]$next){
   if(!$quickTitle.Text.Trim()){[void]$quickTitle.Focus();return}
   try{
-   $updated=@(QuickTaskRows @(Records) $quickTitle.Text $next)
+   $day=if($script:tab -eq 'today' -and $script:taskFilter -eq 5){TodayKey}else{''}
+   $updated=@(QuickTaskRows @(Records) $quickTitle.Text $next $day)
    WriteRecords $updated
    $quickTitle.Clear()
    RefreshToday
@@ -1666,7 +1726,7 @@ try{
    $dt=Get-Date -Date $dt -Second 0 -Millisecond 0
    $ns=@($p.leads|ForEach-Object {[int]$_}|Where-Object {$dt.AddMinutes(-$_) -gt $now})
    if($ns.Count -eq 0){$ns=@(10)}
-   $r=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');title=$p.title;topic=$p.topic;slot=$slotChoice;focused=$false;note=$p.hint;end=$dt.ToUniversalTime().Ticks.ToString();leads=$ns;done=$false}
+   $r=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');title=$p.title;topic=$p.topic;slot=$slotChoice;plannedDate=(TodayKey);focusMins=[int]$p.mins;focused=$false;note=$p.hint;end=$dt.ToUniversalTime().Ticks.ToString();leads=$ns;done=$false}
    Plan $r
    try{WriteRecords (@($script:rows)+@($r))}catch{ClearPlan $r;throw}
    $script:taskFilter=0;$script:justDone=$null;$script:selectedTaskId=$r.id;SwitchTab 'today'
@@ -1704,7 +1764,7 @@ try{
   $ctrl.Anchor='Top,Bottom,Left,Right'
  }
  foreach($ctrl in @($statusLine,$actBar,$pActBar,$jActBar,$doneBanner)){$ctrl.Anchor='Bottom,Left,Right'}
- foreach($ctrl in @($tPie,$tStats,$capRangeBadge,$capClose,$capSave,$focusMusic,$focus15,$focus25,$focus45,$focusToggle,$tNew,
+ foreach($ctrl in @($planTime,$tPie,$tStats,$capRangeBadge,$capClose,$capSave,$focusMusic,$focus15,$focus25,$focus45,$focusToggle,$tNew,
    $actDel,$actDone,$actToExp,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pAddTpl,$pClaimDay,$pClaimEve,$jNewBtn,$jDelBtn,$jEditBtn)){
   $ctrl.Anchor='Top,Right'
  }

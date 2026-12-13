@@ -158,6 +158,7 @@ public class CraftViews {
             canvas.clipPath(clip);
 
             p.setStyle(Paint.Style.FILL);
+            p.setAlpha(255);
             p.setShader(skySh);
             canvas.drawRect(rect, p);
 
@@ -187,6 +188,7 @@ public class CraftViews {
                 p.setStyle(Paint.Style.FILL);
             }
 
+            p.setAlpha(255);
             p.setShader(veilSh);
             canvas.drawRect(rect, p);
             p.setShader(null);
@@ -219,7 +221,7 @@ public class CraftViews {
                 skySh = new LinearGradient(0, 0, w * 0.35f, h,
                     new int[]{sc.top, sc.mid, sc.bottom}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
                 glowSh = new RadialGradient(w * 0.5f, h * 0.44f, w * 0.92f, sc.accentGlow, sc.accentGlow & 0x00FFFFFF, Shader.TileMode.CLAMP);
-                veilSh = new LinearGradient(0, 0, 0, h, 0x26000000, 0x42000000, Shader.TileMode.CLAMP);
+                veilSh = new LinearGradient(0, 0, 0, h, 0x9C0A253A, 0xAB0D263B, Shader.TileMode.CLAMP);
                 hill.reset();
                 hill.moveTo(0, h);
                 hill.lineTo(0, h * 0.80f);

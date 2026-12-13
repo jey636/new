@@ -132,7 +132,10 @@ def test_music():
     press(**row("圆舞曲"))
     wait_for_music(True)
     assert locate(**row("圆舞曲")).get("selected") == "true"
-    press(**row("音乐音量"))
+    slider = locate(**row("音乐音量"))
+    left, top, right, bottom = map(int, re.findall(r"-?\d+", slider.get("bounds")))
+    y = (top + bottom) // 2
+    device("input", "swipe", left + (right-left)//4, y, (left+right)//2, y, 370)
     screenshot("focus-music.png")
     for title in ("雨中萨克斯", "竹间月", "深空", "日落节拍"):
         press(**row(title))
@@ -174,6 +177,8 @@ def test_music():
     press(**row("雨声 · 清润"))
     press(**row("圆舞曲"))
     wait_for_music(True)
+    if find(screen(), text="收起") is None:
+        device("input", "swipe", 500, 1780, 500, 840, 340)
     press(text="收起")
     press(text="结束")
     press(text="放弃当前计时")

@@ -125,8 +125,8 @@ public class FocusActivity extends Activity {
         if (keepOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT < 35) {
             try {
-                getWindow().setStatusBarColor(Color.TRANSPARENT);
-                getWindow().setNavigationBarColor(Color.TRANSPARENT);
+                getWindow().setStatusBarColor(0xFF203B4B);
+                getWindow().setNavigationBarColor(0xFF172F3D);
             } catch (Throwable ignored) {}
         }
 
@@ -761,6 +761,8 @@ public class FocusActivity extends Activity {
         SeekBar sb = new SeekBar(this);
         sb.setContentDescription("音乐音量");
         sb.setMinimumHeight(dp(44));
+        sb.setSplitTrack(false);
+        sb.setPadding(dp(16), 0, dp(16), 0);
         sb.setProgressTintList(android.content.res.ColorStateList.valueOf(th.accent));
         sb.setThumbTintList(android.content.res.ColorStateList.valueOf(th.accent));
         sb.setMax(100);

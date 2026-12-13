@@ -619,7 +619,7 @@ public class TabTodo {
         LinearLayout actions = new LinearLayout(m);
         actions.setGravity(Gravity.CENTER_VERTICAL);
         card.addView(actions, m.vParams(total > 0 ? 5 : 17, 0));
-        Button start = m.styledButton(actions, "专注 " + minutes + " 分钟", Color.WHITE_SOFT,
+        Button start = m.styledButton(actions, "专注 " + minutes + " 分钟", Color.WHITE,
             0xFF15354C, 0, 14, 4, 10, v -> m.launchFocus(t, sceneIdx));
         start.setContentDescription("开始专注 " + title);
         start.setMinimumHeight(m.dp(44));

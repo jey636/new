@@ -476,6 +476,35 @@ function OrderedTasks($rows){
   @{Expression={if($null -ne $_.sortOrder){[long]$_.sortOrder}else{[long]::MaxValue}}},
   @{Expression={!(HasTaskDeadline $_)}},@{Expression={[long]$_.end}},id
 }
+function MatchesTask($row,[string]$query){
+ if(!$query){return $true}
+ foreach($text in @($row.title,$row.topic,$row.note)+@($row.subtasks|ForEach-Object {$_.t})){
+  if(([string]$text).IndexOf($query,[StringComparison]::OrdinalIgnoreCase) -ge 0){return $true}
+ }
+ return $false
+}
+function MoveVisibleTask($rows,$visible,[string]$id,[int]$direction){
+ $allowed=@{}
+ foreach($r in $visible){if(!$r.done -and !$r.focused){$allowed[$r.id]=$true}}
+ $ordered=@(OrderedTasks $rows)
+ $slots=@()
+ $pos=-1
+ for($i=0;$i -lt $ordered.Count;$i++){
+  $entry=$ordered[$i]
+  if($entry.done -or $entry.focused -or !$allowed[$entry.id]){continue}
+  if($entry.id -eq $id){$pos=$slots.Count}
+  $slots+=$i
+ }
+ $to=$pos+$direction
+ if($pos -lt 0 -or $to -lt 0 -or $to -ge $slots.Count){return}
+ $a=$slots[$pos];$b=$slots[$to]
+ $ordered[$a],$ordered[$b]=$ordered[$b],$ordered[$a]
+ for($i=0;$i -lt $ordered.Count;$i++){
+  $copy=$ordered[$i].PSObject.Copy()
+  if(!$copy.done){$copy|Add-Member -NotePropertyName sortOrder -NotePropertyValue $i -Force}
+  $copy
+ }
+}
 function QuickTaskRows($rows,[string]$text,[bool]$next,[string]$day=''){
  $title=$text.Trim()
  if(!$title -or $title.Length -gt 100){throw '请输入 1 至 100 字的待办。'}
@@ -839,13 +868,27 @@ try{
  $tFltNames=@('全部','日间','今晚','已完成','已逾期','今天')
  $tFltBtns=@();$fx=0
  for($i=0;$i -lt $tFltNames.Count;$i++){
-  $b=AddCtrl $tFltPanel Button $tFltNames[$i] $fx 1 86 26;$b.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5);$b.Tag=$i
+  $b=AddCtrl $tFltPanel Button $tFltNames[$i] $fx 1 73 26;$b.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5);$b.Tag=$i
   $b.Add_Click({param($s,$e)$script:taskFilter=[int]$s.Tag;$script:justDone=$null;RefreshToday})
-  $tFltBtns+=$b;$fx+=91
+  $tFltBtns+=$b;$fx+=77
  }
- $tNew=AddCtrl $tFltPanel Button '＋ 新建待办' 554 0 110 28
- $tNew.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
- $tNew.Add_Click({ShowTaskDialog $null})
+ $findTask=AddCtrl $tFltPanel TextBox '' 470 2 153 25
+ $findTask.BorderStyle='FixedSingle';$findTask.AccessibleName='查找待办'
+ $findHint=AddCtrl $tFltPanel Label '查找待办    Ctrl+F' 476 5 140 18
+ $findHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $findHint.Cursor=[Windows.Forms.Cursors]::IBeam;$findHint.BringToFront()
+ $findHint.Add_Click({[void]$findTask.Focus()})
+ $findTask.Add_Enter({$findHint.Visible=$false})
+ $findTask.Add_Leave({$findHint.Visible=(!$findTask.Text)})
+ $findClear=AddCtrl $tFltPanel Button '×' 628 1 34 26
+ $findClear.AccessibleName='清空待办搜索'
+ $findClear.Enabled=$false
+ $findClear.Add_Click({$findTask.Clear();[void]$findTask.Focus()})
+ $findTask.Add_TextChanged({
+  $findHint.Visible=(!$findTask.Text -and !$findTask.Focused)
+  $findClear.Enabled=[bool]$findTask.Text
+  RefreshToday -FilterOnly
+ })
  $tSep=New-Object Windows.Forms.Panel;$tSep.SetBounds(32,210,664,1);$tSep.BackColor=$C_LINE;$pnlToday.Controls.Add($tSep)
 
  $taskList=AddCtrl $pnlToday ListBox '' 32 216 664 342
@@ -857,14 +900,20 @@ try{
  $actBar=New-Object Windows.Forms.Panel;$actBar.SetBounds(32,566,664,52);$actBar.BackColor=$C_CARD
  $actBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
  $pnlToday.Controls.Add($actBar)
- $actHint=AddCtrl $actBar Label '勾选或按空格完成待办，再次勾选可撤销。双击可编辑。' 14 16 420 20;$actHint.ForeColor=$C_MUTED;$actHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
- $actFocus=AddCtrl $actBar Button '设为专注' 12 11 76 30;StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null;$actFocus.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
- $actS15=AddCtrl $actBar Button '顺延15分' 94 11 74 30;StyleBtn $actS15 $C_REC $C_INK $null;$actS15.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
- $actS30=AddCtrl $actBar Button '顺延30分' 174 11 74 30;StyleBtn $actS30 $C_REC $C_INK $null;$actS30.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
- $actEve=AddCtrl $actBar Button '移至今晚' 254 11 74 30;StyleBtn $actEve $C_REC $C_EVE $null;$actEve.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
- $actEdit=AddCtrl $actBar Button '编辑待办' 334 11 74 30;StyleBtn $actEdit $C_CARD $C_SUB $C_LINE;$actEdit.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
- $actPlan=AddCtrl $actBar Button '加到今天' 414 11 74 30;$actPlan.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
- $actDel=AddCtrl $actBar Button '删除' 494 11 60 30;StyleBtn $actDel $C_CARD $C_URGENT $C_LINE;$actDel.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actHint=AddCtrl $actBar Label '空格 完成或撤销     ·     双击 编辑     ·     Ctrl + ↑ ↓ 调整顺序     ·     T 加入今天' 14 16 630 20;$actHint.ForeColor=$C_MUTED;$actHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actFocus=AddCtrl $actBar Button '设为专注' 12 10 86 32;StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null;$actFocus.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $actDelay=AddCtrl $actBar Button '调整时间 ▾' 196 10 100 32
+ $delayMenu=New-Object Windows.Forms.ContextMenuStrip
+ foreach($text in @('顺延 15 分钟','顺延 30 分钟','移至今晚')){[void]$delayMenu.Items.Add($text)}
+ $delayMenu.Items[0].Add_Click({SnoozeSelected 15})
+ $delayMenu.Items[1].Add_Click({SnoozeSelected 30})
+ $delayMenu.Items[2].Add_Click({SnoozeSelected 'evening'})
+ $actDelay.Add_Click({$delayMenu.Show($actDelay,[Drawing.Point]::new(0,0),[Windows.Forms.ToolStripDropDownDirection]::AboveRight)})
+ $actUp=AddCtrl $actBar Button '↑' 304 10 34 32;$actUp.AccessibleName='上移待办'
+ $actDown=AddCtrl $actBar Button '↓' 342 10 34 32;$actDown.AccessibleName='下移待办'
+ $actEdit=AddCtrl $actBar Button '编辑' 428 10 58 32;StyleBtn $actEdit $C_CARD $C_SUB $C_LINE;$actEdit.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actPlan=AddCtrl $actBar Button '加到今天' 104 10 86 32;$actPlan.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actDel=AddCtrl $actBar Button '删除' 492 10 58 32;StyleBtn $actDel $C_CARD $C_URGENT $C_LINE;$actDel.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $actDone=AddCtrl $actBar Button '标记完成' 562 11 88 30;StyleBtn $actDone $C_ACCENT $C_ON_ACCENT $null;$actDone.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $actToExp=AddCtrl $actBar Button '记为经历' 562 11 88 30;StyleBtn $actToExp $C_ACCENT_SOFT $C_ACCENT $null;$actToExp.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold);$actToExp.Visible=$false
 
@@ -1089,7 +1138,11 @@ try{
   $active=$has -and (!$r.done)
   $actPlan.Visible=$active
   $actPlan.Text=if($active -and $r.plannedDate -eq (TodayKey)){'移出今天'}else{'加到今天'}
-  $actFocus.Visible=$active;$timed=$active -and (HasTaskDeadline $r);$actS15.Visible=$timed;$actS30.Visible=$timed;$actEve.Visible=$timed -and ($r.slot -ne 'evening');$actEdit.Visible=$active;$actDone.Visible=$active;$actDel.Visible=$has
+  $actFocus.Visible=$active
+  $actDelay.Visible=$active -and (HasTaskDeadline $r)
+  $delayMenu.Items[2].Available=($r.slot -ne 'evening')
+  $actUp.Visible=$active -and !$r.focused;$actDown.Visible=$active -and !$r.focused
+  $actEdit.Visible=$active;$actDone.Visible=$active;$actDel.Visible=$has
   $actToExp.Visible=$has -and [bool]$r.done
   $actFocus.Text=if($active -and $r.focused){'取消专注'}else{'设为专注'}
   $doneBanner.Visible=($null -ne $script:justDone)
@@ -1111,9 +1164,9 @@ try{
   $pnlPool.Visible=($script:tab -eq 'pool')
   $pnlJournal.Visible=($script:tab -eq 'journal')
  }
- function RefreshToday{
-  $raw=@(Records)
-  $script:rows=@(OrderedTasks $raw)
+ function RefreshToday([switch]$FilterOnly){
+  if(!$FilterOnly){$script:rows=@(OrderedTasks @(Records))}
+  $query=$findTask.Text.Trim()
   $doneCnt=@($script:rows|Where-Object {$_.done}).Count
   $script:todayDoneCnt=$doneCnt;$script:todayTotalCnt=$script:rows.Count
   $script:dateKey=TodayKey
@@ -1148,6 +1201,7 @@ try{
    else{StyleBtn $tFltBtns[$i] $C_CANVAS $C_SUB $C_LINE}
   }
   $script:shown=@($script:rows|Where-Object {
+   if($query -and !(MatchesTask $_ $query)){return $false}
    if($script:taskFilter -eq 1){(!$_.done) -and ($_.slot -ne 'evening')}
    elseif($script:taskFilter -eq 2){(!$_.done) -and ($_.slot -eq 'evening')}
    elseif($script:taskFilter -eq 3){$_.done}
@@ -1165,9 +1219,11 @@ try{
   if($selIdx -ge 0){$taskList.SelectedIndex=$selIdx}
   $taskList.EndUpdate()
   $tEmpty.Text=if(!$script:rows.Count){'从一件小事开始，点「＋ 新建待办」或去待领池挑一件。'}elseif($script:taskFilter -eq 5){'在「全部」中选中待办，点「加到今天」或按 T。'}elseif($script:taskFilter -eq 4){'没有逾期的待办。'}else{'这里暂时没有待办，可切换到「全部」。'}
+  if($query){$tEmpty.Text='当前筛选中没有匹配项。清空搜索，或切换到「全部」。'}
   $tEmpty.Visible=($script:shown.Count -eq 0)
   if($tEmpty.Visible){$tEmpty.BringToFront()}
-  SyncFocusUI;SyncTaskActions;RefreshNav
+  SyncTaskActions
+  if(!$FilterOnly){SyncFocusUI;RefreshNav}
  }
  function RefreshPool{
   $script:pool=@(LoadPool)
@@ -1234,10 +1290,12 @@ try{
   StyleBtn $capPhotoBtn $C_REC $C_SUB $null;$capPhotoInfo.ForeColor=$C_ACCENT;StyleBtn $capSave $C_ACCENT $C_ON_ACCENT $null
   $focusStrip.BackColor=$C_REC;$focusRing.BackColor=$C_REC;$focusKicker.ForeColor=$C_ACCENT;$focusTitle.ForeColor=$C_INK
   $planTime.ForeColor=$C_ACCENT
-  StyleBtn $tNew $C_ACCENT $C_ON_ACCENT $null
+  $findTask.BackColor=$C_CARD;$findTask.ForeColor=$C_INK;$findHint.BackColor=$C_CARD;$findHint.ForeColor=$C_MUTED
+  StyleBtn $findClear $C_REC $C_SUB $null
   $taskList.BackColor=$C_CANVAS;$tEmpty.BackColor=$C_CANVAS;$tEmpty.ForeColor=$C_MUTED
   $actBar.BackColor=$C_CARD;$actHint.ForeColor=$C_MUTED
-  StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $actS15 $C_REC $C_INK $null;StyleBtn $actS30 $C_REC $C_INK $null;StyleBtn $actEve $C_REC $C_EVE $null
+  StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null
+  StyleBtn $actDelay $C_REC $C_INK $null;StyleBtn $actUp $C_REC $C_SUB $null;StyleBtn $actDown $C_REC $C_SUB $null
   StyleBtn $actPlan $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $actEdit $C_CARD $C_SUB $C_LINE;StyleBtn $actDel $C_CARD $C_URGENT $C_LINE;StyleBtn $actDone $C_ACCENT $C_ON_ACCENT $null;StyleBtn $actToExp $C_ACCENT_SOFT $C_ACCENT $null
   $doneBanner.BackColor=$C_ACCENT_SOFT;$doneBannerLbl.ForeColor=$C_ACCENT;StyleBtn $doneBannerWrite $C_ACCENT $C_ON_ACCENT $null;StyleBtn $doneBannerUndo $C_CARD $C_SUB $C_LINE;StyleBtn $doneBannerDismiss $C_ACCENT_SOFT $C_SUB $null
@@ -1571,8 +1629,25 @@ try{
   }catch{Message $_.Exception.Message}
  }
  $actPlan.Add_Click({ToggleDayPlan})
+ function ShiftTask([int]$direction){
+  $i=$taskList.SelectedIndex
+  if($i -lt 0 -or $i -ge $script:shown.Count){return}
+  try{
+   $id=$script:shown[$i].id
+   $nextRows=@(MoveVisibleTask @(Records) $script:shown $id $direction)
+   if(!$nextRows.Count){SetStatus '已到可移动范围的边界。专注项固定在首位。';return}
+   WriteRecords $nextRows
+   $script:selectedTaskId=$id
+   RefreshToday
+   [void]$taskList.Focus()
+   SetStatus '顺序已保存。Ctrl + ↑ / ↓ 可继续调整，隐藏项保留原位。'
+  }catch{Message $_.Exception.Message}
+ }
+ $actUp.Add_Click({ShiftTask -1})
+ $actDown.Add_Click({ShiftTask 1})
  $taskList.Add_KeyDown({
   param($sender,$e)
+  if($e.Control -and $e.KeyCode -in @('Up','Down')){$e.SuppressKeyPress=$true;ShiftTask $(if($e.KeyCode -eq 'Up'){-1}else{1});return}
   if($e.KeyCode -eq 'T' -and !$e.Control -and !$e.Alt){$e.SuppressKeyPress=$true;ToggleDayPlan;return}
   if($e.KeyCode -eq 'Space'){$e.SuppressKeyPress=$true;ToggleSelectedTask}
  })
@@ -1600,7 +1675,14 @@ try{
  $quickNext.Add_Click({SaveQuickTask $true})
  $form.Add_KeyDown({
   param($s,$e)
-  if($e.Control -and $e.KeyCode -eq 'J'){$e.SuppressKeyPress=$true;[void]$quickTitle.Focus();$quickTitle.SelectAll()}
+  if($e.Control -and $e.KeyCode -eq 'F'){
+   $e.SuppressKeyPress=$true
+   if($script:tab -eq 'journal'){[void]$jSearchBox.Focus();$jSearchBox.SelectAll()}
+   else{SwitchTab 'today';[void]$findTask.Focus();$findTask.SelectAll()}
+  }
+  elseif($findTask.Focused -and $e.KeyCode -eq 'Escape'){$e.SuppressKeyPress=$true;$findTask.Clear();[void]$taskList.Focus()}
+  elseif($findTask.Focused -and $e.KeyCode -eq 'Enter' -and $script:shown.Count){$e.SuppressKeyPress=$true;$taskList.SelectedIndex=0;[void]$taskList.Focus()}
+  elseif($e.Control -and $e.KeyCode -eq 'J'){$e.SuppressKeyPress=$true;[void]$quickTitle.Focus();$quickTitle.SelectAll()}
   elseif($quickTitle.Focused -and $e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;SaveQuickTask $e.Control}
   elseif($quickTitle.Focused -and $e.KeyCode -eq 'Escape'){$e.SuppressKeyPress=$true;[void]$side.SelectNextControl($quickTitle,$false,$true,$true,$true)}
   elseif($e.Control -and $e.KeyCode -eq 'N'){$e.SuppressKeyPress=$true;ShowTaskDialog $null}
@@ -1643,9 +1725,7 @@ try{
   WriteRecords $script:rows;RefreshToday
   SetStatus $(if($enable){"已将「$($sel.title)」设为当前专注。"}else{'已取消专注标记。'})
  })
- $actS15.Add_Click({SnoozeSelected 15})
- $actS30.Add_Click({SnoozeSelected 30})
- $actEve.Add_Click({SnoozeSelected 'evening'})
+
  $actEdit.Add_Click({if($taskList.SelectedIndex -ge 0 -and $taskList.SelectedIndex -lt $script:shown.Count){ShowTaskDialog $script:shown[$taskList.SelectedIndex]}})
  function CompleteSelectedTask{
   try{
@@ -1764,11 +1844,11 @@ try{
   $ctrl.Anchor='Top,Bottom,Left,Right'
  }
  foreach($ctrl in @($statusLine,$actBar,$pActBar,$jActBar,$doneBanner)){$ctrl.Anchor='Bottom,Left,Right'}
- foreach($ctrl in @($planTime,$tPie,$tStats,$capRangeBadge,$capClose,$capSave,$focusMusic,$focus15,$focus25,$focus45,$focusToggle,$tNew,
-   $actDel,$actDone,$actToExp,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pAddTpl,$pClaimDay,$pClaimEve,$jNewBtn,$jDelBtn,$jEditBtn)){
+ foreach($ctrl in @($planTime,$tPie,$tStats,$capRangeBadge,$capClose,$capSave,$focusMusic,$focus15,$focus25,$focus45,$focusToggle,$findClear,
+   $actEdit,$actDel,$actDone,$actToExp,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pAddTpl,$pClaimDay,$pClaimEve,$jNewBtn,$jDelBtn,$jEditBtn)){
   $ctrl.Anchor='Top,Right'
  }
- foreach($ctrl in @($capRest,$capRestLbl,$capCard,$capInput,$capSep,$focusStrip,$focusTitle,$tFltPanel,$tSep,$tEmpty,
+ foreach($ctrl in @($capRest,$capRestLbl,$capCard,$capInput,$capSep,$focusStrip,$focusTitle,$tFltPanel,$findTask,$tSep,$tEmpty,
    $doneBannerLbl,$pSep,$jSep,$jSearchBox,$jEmpty)){$ctrl.Anchor='Top,Left,Right'}
  $script:exps=@(LoadExperiences)
  $script:pool=@(LoadPool)

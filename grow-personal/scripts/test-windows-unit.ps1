@@ -78,6 +78,16 @@ if ((HasTaskDeadline `$ordered[1]) -or `$ordered[1].leads.Count -or `$ordered[0]
 `$ordered[2]|Add-Member -NotePropertyName plannedDate -NotePropertyValue '2026-12-13'
 `$planned = @(QuickTaskRows `$ordered 'new' `$true '2026-12-13')
 if ((`$planned.title -join ',') -cne 'work,call,later,new,email,done' -or `$planned[3].plannedDate -ne '2026-12-13') {throw 'Quick capture escaped today filter'}
+`$sample = @([pscustomobject]@{id='p';focused=`$true;title='Pinned';sortOrder=0},
+ [pscustomobject]@{id='a';title='Read';sortOrder=1;leads=@(10)},
+ [pscustomobject]@{id='b';title='Run';sortOrder=2;note='outside'},
+ [pscustomobject]@{id='c';title='Talk';sortOrder=3;subtasks=@([pscustomobject]@{t='read notes'})},
+ [pscustomobject]@{id='d';done=`$true;title='Read more'})
+`$matchesFound=@(`$sample|Where-Object {MatchesTask `$_ 'READ'})
+if((`$matchesFound.id -join '') -ne 'acd' -or !(MatchesTask `$sample[2] 'outside') -or (MatchesTask `$sample[1] 'R*')){throw 'Literal task filter'}
+`$moved=@(MoveVisibleTask `$sample `$matchesFound 'c' -1)
+if((`$moved.id -join '') -ne 'pcbad' -or `$moved[3].leads[0] -ne 10 -or `$sample[1].sortOrder -ne 1){throw 'Filtered move changed hidden tasks'}
+if(@(MoveVisibleTask `$sample `$sample 'p' 1).Count -ne 0){throw 'Moved pinned item'}
 `$summary = PlanSummary @(
  [pscustomobject]@{plannedDate='2026-12-13';focusMins=20},
  [pscustomobject]@{plannedDate='2026-12-13'},

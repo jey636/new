@@ -48,6 +48,11 @@ $demo=@'
  $stepUndo.PerformClick()
  if(!$stepNext.Visible -or $stepUndo.Visible -or !$script:focusRunning -or $script:shown[0].end -ne $due){throw 'undo changed task timing'}
  Write-Host 'STEP_DESKTOP_OK'
+ $stepCount.PerformClick()
+ if(!$script:checklistOk -or !$script:focusRunning -or $script:shown[0].end -ne $due -or $stepNext.Visible -or $script:shown[0].done){throw 'nonlinear checklist'}
+ $stepCount.PerformClick()
+ if(!$stepNext.Visible -or $stepText.Text -notlike '*自己的理解*' -or $stepUndo.Visible){throw 'reopen checklist'}
+ Write-Host 'CHECKLIST_DESKTOP_OK'
  Capture 'day-desktop'
  $taskList.SelectedIndex=1
  $actPlan.PerformClick()
@@ -124,6 +129,10 @@ $demo=@'
  ShowTaskDialog $advanced
  $savedTask=@(Records|Where-Object {$_.title -eq '出门散步'})[0]
  if($savedTask.subtasks.Count -ne 4 -or !$savedTask.subtasks[1].d -or $savedTask.subtasks[0].d -or $savedTask.subtasks[2].d){throw 'progress lost after editing'}
+ $script:editorProof=$true
+ $stepCount.PerformClick()
+ $savedTask=@(Records|Where-Object {$_.title -eq '出门散步'})[0]
+ if(!$script:duplicateProof -or $savedTask.subtasks[1].d -or !$savedTask.subtasks[2].d -or $savedTask.done){throw 'edit with duplicates'}
  Write-Host 'EDIT_CHECKLIST_OK'
  $form.Close()
  Write-Host 'WINDOWS_PREVIEW_OK'
@@ -149,5 +158,31 @@ $editTest=@'
 '@
 $needle='if($d.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){SwitchTab'
 $ps=$ps.Replace($needle,$editTest+[Environment]::NewLine+$needle)
+$panelTest=@'
+  $sheet.Add_Shown({
+   try{
+    if($script:editorProof){
+     $items.Controls[2].Checked=$true
+     $items.Controls[1].Checked=$false
+     $script:duplicateProof=$true
+    }elseif(!$script:checklistOk){
+     $items.Controls[2].Checked=$true
+     if($counter.Text -notlike '*3 / 3*'){throw 'count after click'}
+     $items.Controls[1].Checked=$false
+     [Windows.Forms.Application]::DoEvents()
+     $bmp=New-Object Drawing.Bitmap($sheet.Width,$sheet.Height)
+     $sheet.DrawToBitmap($bmp,[Drawing.Rectangle]::new(0,0,$sheet.Width,$sheet.Height))
+     $bmp.Save((Join-Path $env:GITHUB_WORKSPACE 'checklist-desktop.png'),[Drawing.Imaging.ImageFormat]::Png)
+     $bmp.Dispose()
+     $items.Controls[1].Checked=$true
+     $script:checklistOk=$true
+    }else{
+     $items.Controls[2].Checked=$false
+    }
+   }catch{Write-Host $_.Exception.ToString()}finally{$sheet.Close()}
+  })
+'@
+$needle='try{[void]$sheet.ShowDialog($form)}'
+$ps=$ps.Replace($needle,$panelTest+[Environment]::NewLine+$needle)
 [IO.File]::WriteAllText($path,$ps,[Text.UTF8Encoding]::new($true))
 & $path

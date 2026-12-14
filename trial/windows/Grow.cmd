@@ -944,9 +944,10 @@ try{
 
  # Active Task Action Strip (Only illuminates when a task is selected — Anti-Box-Soup!)
  $stepBar=New-Object Windows.Forms.Panel;$stepBar.SetBounds(32,512,664,46);$stepBar.Visible=$false;$pnlToday.Controls.Add($stepBar)
- $stepCount=AddCtrl $stepBar Label '' 12 13 96 23
+ $stepCount=AddCtrl $stepBar Button '' 8 7 124 32
+ $stepCount.AccessibleName='全部步骤'
  $stepCount.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
- $stepText=AddCtrl $stepBar Label '' 110 13 364 23;$stepText.AutoEllipsis=$true
+ $stepText=AddCtrl $stepBar Label '' 140 13 334 23;$stepText.AutoEllipsis=$true
  $stepNext=AddCtrl $stepBar Button '完成这步' 550 7 100 32
  $stepUndo=AddCtrl $stepBar Button '撤回' 482 7 62 32
  $stepText.Anchor='Top,Left,Right';$stepNext.Anchor='Top,Right';$stepUndo.Anchor='Top,Right'
@@ -1298,7 +1299,7 @@ try{
   $script:hasSteps=$progress.total -gt 0 -and !$script:justDone
   $stepBar.Visible=$script:hasSteps
   if($script:hasSteps){
-   $stepCount.Text="步骤  $($progress.done) / $($progress.total)"
+   $stepCount.Text="全部  $($progress.done) / $($progress.total)  ›"
    $stepText.Text=if($progress.next -ge 0){'下一步  '+$progress.label}else{'步骤已全部完成，可标记整项完成。'}
    $stepNext.Visible=$progress.next -ge 0
    $stepNext.AccessibleName='完成步骤 '+$progress.label
@@ -1466,7 +1467,7 @@ try{
   $findTask.BackColor=$C_CARD;$findTask.ForeColor=$C_INK;$findHint.BackColor=$C_CANVAS;$findHint.ForeColor=$C_MUTED
   StyleBtn $findClear $C_REC $C_SUB $null
   $taskList.BackColor=$C_CANVAS;$tEmpty.BackColor=$C_CANVAS;$tEmpty.ForeColor=$C_MUTED
-  $stepBar.BackColor=$C_ACCENT_SOFT;$stepText.ForeColor=$C_INK;$stepCount.ForeColor=$C_ACCENT
+  $stepBar.BackColor=$C_ACCENT_SOFT;$stepText.ForeColor=$C_INK;StyleBtn $stepCount $C_CARD $C_ACCENT $null
   StyleBtn $stepNext $C_ACCENT $C_ON_ACCENT $null;StyleBtn $stepUndo $C_CARD $C_SUB $null
   $actBar.BackColor=$C_CARD;$actHint.ForeColor=$C_MUTED
   StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null
@@ -1685,7 +1686,10 @@ try{
     if($stepsChanged){$r|Add-Member -NotePropertyName subtasks -NotePropertyValue $editedSteps -Force}
     Plan $r
     try{WriteRecords (@($script:rows|Where-Object {!$old -or $_.id -ne $old.id})+@($r))}catch{ClearPlan $r;throw}
-    if($old){ClearPlan $old}
+    if($old){
+     if($script:undoStep -and $script:undoStep.task.id -ceq $old.id){$script:undoStep=$null}
+     ClearPlan $old
+    }
     $findTask.Clear()
     $script:selectedTaskId=$r.id
     if($script:taskFilter -ne 5 -or $r.plannedDate -ne (TodayKey)){$script:taskFilter=0}
@@ -1838,6 +1842,74 @@ try{
  }
  $actUp.Add_Click({ShiftTask -1})
  $actDown.Add_Click({ShiftTask 1})
+ function ShowChecklist{
+  $index=$taskList.SelectedIndex
+  if(!$script:hasSteps -or $index -lt 0 -or $index -ge $script:shown.Count){return}
+  $state=@{task=$script:shown[$index];dirty=$false;syncing=$false}
+  $sheet=New-Object Windows.Forms.Form
+  $sheet.Text='全部步骤';$sheet.StartPosition='CenterParent';$sheet.FormBorderStyle='FixedDialog'
+  $sheet.ClientSize=New-Object Drawing.Size(476,420);$sheet.Font=$form.Font
+  $sheet.MinimizeBox=$false;$sheet.MaximizeBox=$false
+  $sheet.BackColor=$C_CANVAS;$sheet.ForeColor=$C_INK
+  $heading=AddCtrl $sheet Label $state.task.title 20 18 436 28
+  $heading.AutoEllipsis=$true;$heading.Font=New-Object Drawing.Font('Microsoft YaHei UI',11,[Drawing.FontStyle]::Bold)
+  $counter=AddCtrl $sheet Label '' 20 54 120 24
+  $counter.ForeColor=$C_ACCENT
+  $rail=AddCtrl $sheet Panel '' 142 61 310 6
+  $rail.BackColor=$C_LINE
+  $fill=AddCtrl $rail Panel '' 0 0 0 6
+  $fill.BackColor=$C_ACCENT
+  function UpdateChecklistCount{
+   $progress=StepSummary $state.task
+   $counter.Text="已完成  $($progress.done) / $($progress.total)"
+   $fill.Width=[int]($rail.Width*$progress.done/$progress.total)
+  }
+  UpdateChecklistCount
+  $items=AddCtrl $sheet Panel '' 20 86 436 264
+  $items.BackColor=$C_CARD;$items.AutoScroll=$true
+  SetDoubleBuffered $items
+  $top=6
+  for($i=0;$i -lt $state.task.subtasks.Count;$i++){
+   $step=$state.task.subtasks[$i]
+   $title=StepTitle $step
+   if(!$title){continue}
+   $height=[Windows.Forms.TextRenderer]::MeasureText($title,$sheet.Font,[Drawing.Size]::new(364,100000),[Windows.Forms.TextFormatFlags]'WordBreak,NoPrefix').Height
+   $line=AddCtrl $items CheckBox '' 12 $top 398 ([Math]::Max(44,([int]$height+20)))
+   $line.Tag=$i;$line.UseMnemonic=$false;$line.Text=$title;$line.Checked=StepChecked $step
+   $line.AccessibleName="第$($i+1)步 $title";$line.Cursor='Hand'
+   $line.ForeColor=if($line.Checked){$C_SUB}else{$C_INK}
+   $line.Add_CheckedChanged({
+    param($box,$eventArgs)
+    if($state.syncing){return}
+    try{
+     $state.task=SetTaskStep $state.task ([int]$box.Tag) $box.Checked
+    }catch{
+     $state.syncing=$true
+     $box.Checked=!$box.Checked
+     $state.syncing=$false
+     $state.dirty=$true
+     Message $_.Exception.Message
+     $sheet.Close()
+     return
+    }
+    $state.dirty=$true
+    $script:undoStep=$null
+    $box.ForeColor=if($box.Checked){$C_SUB}else{$C_INK}
+    UpdateChecklistCount
+   })
+   $top+=$line.Height
+  }
+  $hint=AddCtrl $sheet Label '勾选自动保存，整项需单独标记完成。' 20 377 332 24
+  $hint.ForeColor=$C_SUB
+  $closeSteps=AddCtrl $sheet Button '收起' 362 368 94 36
+  StyleBtn $closeSteps $C_ACCENT $C_ON_ACCENT $null
+  $closeSteps.DialogResult=[Windows.Forms.DialogResult]::Cancel
+  $sheet.CancelButton=$closeSteps
+  try{[void]$sheet.ShowDialog($form)}finally{$sheet.Dispose()}
+  if($state.dirty){RefreshToday}
+  [void]$taskList.Focus()
+ }
+ $stepCount.Add_Click({ShowChecklist})
  function ApplySelectedStep([bool]$reverse){
   $i=$taskList.SelectedIndex
   if(!$script:hasSteps -or $i -lt 0 -or $i -ge $script:shown.Count){return}
@@ -1864,6 +1936,7 @@ try{
   param($sender,$e)
   if($e.Control -and $e.KeyCode -in @('Up','Down')){$e.SuppressKeyPress=$true;ShiftTask $(if($e.KeyCode -eq 'Up'){-1}else{1});return}
   if($e.KeyCode -eq 'T' -and !$e.Control -and !$e.Alt){$e.SuppressKeyPress=$true;ToggleDayPlan;return}
+  if($e.Control -and $e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;ShowChecklist;return}
   if($e.Control -and $e.KeyCode -eq 'Z'){$e.SuppressKeyPress=$true;ApplySelectedStep $true;return}
   if($e.KeyCode -eq 'Space'){
    $e.SuppressKeyPress=$true

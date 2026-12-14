@@ -3,7 +3,7 @@ from xml.etree import ElementTree as ET
 from pathlib import Path
 
 ui=runpy.run_path("grow-personal/scripts/test-android-form.py")
-pkg='cn.grow.personal.focus.steps'
+pkg='cn.grow.personal.focus.checklist'
 device,cmd=ui['device'],ui['command']
 assert device('getprop','ro.kernel.qemu')=='1'
 cmd('install','-t',sys.argv[1])
@@ -86,9 +86,25 @@ ui['press'](**ui['row']('撤回步骤 摘下打动我的三句话'))
 ui['locate'](**ui['row']('完成步骤 摘下打动我的三句话'))
 assert read_tasks()==snapshot
 print('STEP_LIST_OK',flush=True)
+ui['press'](**ui['row']('全部步骤 '+first))
+ui['press'](**ui['row']('第3步 写下自己的理解 未完成'))
+ui['locate'](text='子步骤清单 · 2/3')
+shot('checklist-mobile')
+ui['press'](text='收起')
+ui['locate'](**ui['row']('完成步骤 摘下打动我的三句话'))
+assert read_tasks()['a']['subtasks'][2]['d']
 device('am','force-stop',pkg)
 launch()
+ui['press'](**ui['row']('全部步骤 '+first))
+ui['locate'](**ui['row']('第3步 写下自己的理解 已完成'))
+ui['press'](**ui['row']('第2步 摘下打动我的三句话 未完成'))
+ui['locate'](text='子步骤清单 · 3/3')
+assert not read_tasks()['a'].get('done')
+ui['press'](**ui['row']('第2步 摘下打动我的三句话 已完成'))
+ui['press'](**ui['row']('第3步 写下自己的理解 已完成'))
+device('input','keyevent','KEYCODE_BACK')
 ui['press'](**ui['row']('切换到重点视图'))
+print('CHECKLIST_RESTART_OK',flush=True)
 ui['locate'](**ui['row']('完成步骤 摘下打动我的三句话'))
 assert read_tasks()==snapshot
 print('LIST_OK', flush=True)

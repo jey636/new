@@ -205,14 +205,28 @@ def test_experience():
     press(text="＋ 写手记")
     press(**row("手记正文"))
     paragraph = "LongFormJournal2026" * 22
+    device("input", "keyevent", "KEYCODE_SPACE", "KEYCODE_SPACE")
     for offset in range(0, len(paragraph), 48):
         device("input", "text", paragraph[offset:offset + 48])
     device("input", "keyevent", "KEYCODE_ENTER")
     device("input", "text", "LastLine")
+    device("input", "keyevent", "KEYCODE_ENTER")
     dismiss_keyboard()
+    story = "  " + paragraph + "\nLastLine\n"
     locate(text="本地草稿")
-    assert locate(**row("手记正文")).get("text") == paragraph + "\nLastLine"
+    assert locate(**row("手记正文")).get("text") == story
     screenshot("long-journal.png")
+    press(text="段落")
+    press(**row("搜索段落内容"))
+    device("input", "text", "last")
+    dismiss_keyboard()
+    assert find(screen(), **row("跳到第 1 段")) is None
+    press(**row("跳到第 2 段"))
+    device("input", "text", "Z")
+    dismiss_keyboard()
+    story = story.replace("LastLine", "ZLastLine")
+    assert locate(**row("手记正文")).get("text") == story
+    print("OUTLINE_OK jump=second search=casefold indent=2", flush=True)
     press(text="‹ 返回")
     locate(text="继续草稿")
     device("am", "force-stop", PACKAGE)
@@ -220,22 +234,22 @@ def test_experience():
     press(text="手记")
     press(text="继续草稿")
     locate(text="已恢复草稿")
-    assert locate(**row("手记正文")).get("text") == paragraph + "\nLastLine"
+    assert locate(**row("手记正文")).get("text") == story
     press(text="日期 · 主题 · 照片")
     press(text="#阅读")
     press(text="返回正文")
     press(text="保存手记")
     locate(text="＋ 写手记")
     entries = ElementTree.fromstring(command("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/experiences.xml"))
-    assert any(json.loads(entry.text).get("body") == paragraph + "\nLastLine" and
+    assert any(json.loads(entry.text).get("body") == story and
                json.loads(entry.text).get("topic") == "阅读" for entry in entries.findall("string"))
     press(text="静读")
-    locate(text=paragraph + "\nLastLine")
+    locate(text=story)
     press(**row("放大正文字号"))
     press(**row("缩小正文字号"))
     press(text="‹ 返回")
     press(text="展开全文")
-    locate(text=paragraph + "\nLastLine")
+    locate(text=story)
     if find(screen(), text="收起正文") is None:
         device("input", "swipe", "520", "1680", "520", "890", "380")
     locate(text="收起正文")

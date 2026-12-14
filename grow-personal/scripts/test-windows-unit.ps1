@@ -65,6 +65,29 @@ Add-Type -AssemblyName System.Drawing
 `$logFile = Join-Path `$dir 'notify.log'
 New-Item -ItemType Directory -Path `$attDir -Force | Out-Null
 $pureLib
+`$draftA=JournalDraftPath '../正文'
+`$draftB=JournalDraftPath ''
+if([IO.Path]::GetDirectoryName(`$draftA) -ne `$dir -or `$draftA -eq `$draftB){throw 'Unsafe draft key'}
+`$preserved='  第一段'+[Environment]::NewLine+[Environment]::NewLine+'第二段  '+[Environment]::NewLine
+`$sections=@(JournalSections `$preserved)
+if(`$sections.Count -ne 2 -or `$sections[1].offset -ne `$preserved.IndexOf('第二') -or `$sections[1].number -ne 2){throw 'Paragraph navigation drift'}
+`$draftObj=[pscustomobject]@{version=1;title='A';body=`$preserved;photos=@('held.png');cursor=2}
+WriteJournalDraft `$draftA `$draftObj
+`$draftObj.title='B';`$draftObj.photos=@()
+WriteJournalDraft `$draftB `$draftObj
+`$draftObj.cursor=11;WriteJournalDraft `$draftB `$draftObj
+if((ReadJournalDraft `$draftA).title -ne 'A' -or (ReadJournalDraft `$draftB).cursor -ne 11 -or [IO.File]::Exists("`$draftB.bak")){throw 'Draft state leak'}
+`$held=Join-Path `$attDir 'held.png'
+[IO.File]::WriteAllText(`$held,'demo')
+CleanupUnusedPhotos @()
+if(![IO.File]::Exists(`$held)){throw 'Lost draft photo'}
+[IO.File]::WriteAllText(`$draftA,'bad')
+CleanupUnusedPhotos @()
+if(![IO.File]::Exists(`$held)){throw 'Pruned with broken draft'}
+[IO.File]::Delete(`$draftA);[IO.File]::Delete(`$draftB)
+CleanupUnusedPhotos @()
+if([IO.File]::Exists(`$held)){throw 'Unreferenced photo retained'}
+Write-Host 'JOURNAL_DRAFT_OK'
 `$demo = @(
  [pscustomobject]@{id='a';title='work';focused=`$true;end='90';done=`$false;leads=@(15)},
  [pscustomobject]@{id='b';title='later';focused=`$false;end='40';done=`$false;leads=@(5)},
@@ -212,7 +235,7 @@ if (!`$blocked) { throw 'Corrupt backup JSON was not rejected' }
     [pscustomobject]@{ id='t1'; title='恢复验证'; endMs=`$futureMs; leads=@(10) },
     [pscustomobject]@{ id='w1'; title='旧网页任务'; deadline=[pscustomobject]@{ endAt=`$futureMs; leads=@(30,10) } }
   )
-  experiences = @([pscustomobject]@{ id='e1'; date='2026-12-05'; range='10:00-10:30'; topic='觉察'; mood='平和'; title='测试'; body='测试手记'; photos=@() })
+  experiences = @([pscustomobject]@{ id='e1'; date='2026-12-05'; range='10:00-10:30'; topic='觉察'; mood='平和'; title='测试'; body=`$preserved; photos=@() })
   pool = @()
   sessions = @([pscustomobject]@{ id='s1'; taskId='w1'; durationSec=1500 })
 }
@@ -222,7 +245,7 @@ if (!`$blocked) { throw 'Corrupt backup JSON was not rejected' }
 if (`$plan.skipTasks -ne 1) { throw "Expected skipTasks=1 got `$(`$plan.skipTasks)" }
 if (`$plan.newTasks.Count -ne 1 -or `$plan.newTasks[0].id -ne 'w1') { throw 'Legacy web task not parsed' }
 if (`$plan.newTasks[0].leads.Count -ne 2) { throw 'Legacy web leads count mismatch' }
-if (`$plan.newExps.Count -ne 1) { throw 'Experience not parsed' }
+if (`$plan.newExps.Count -ne 1 -or `$plan.newExps[0].body -cne `$preserved) { throw 'Experience whitespace lost' }
 
 # Test E: Android v0.3 hasDeadline=$false preserves empty leads; omitted/$true/non-boolean falsy default to @(10)
 `$hdBkObj = [pscustomobject]@{

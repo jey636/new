@@ -6,9 +6,9 @@ android {
  buildTypes {
      preview {
          initWith debug
-         applicationIdSuffix '.flowdesk'
-         versionNameSuffix '-flowdesk'
-         manifestPlaceholders = [appTitle: '向内生长·排序']
+         applicationIdSuffix '.writing'
+         versionNameSuffix '-writing'
+         manifestPlaceholders = [appTitle: '向内生长·写作']
      }
  }
  defaultConfig.manifestPlaceholders = [appTitle: '向内生长·专注']

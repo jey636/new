@@ -1,7 +1,6 @@
 package cn.grow.personal;
 
 import android.app.AlertDialog;
-import android.content.res.ColorStateList;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
@@ -15,25 +14,46 @@ final class DayPlan {
         return mins > 0 ? Math.min(1440, mins) : 25;
     }
 
+    static String tomorrow(String today) {
+        return java.time.LocalDate.parse(today).plusDays(1).toString();
+    }
+
+    static String prefix(JSONObject t) {
+        String day = t.optString("plannedDate");
+        if (day.isEmpty()) return "";
+        String today = Store.todayDate();
+        if (today.equals(day)) return "今天 · ";
+        if (tomorrow(today).equals(day)) return "明天 · ";
+        return day.compareTo(today) < 0 ? "之前未完成 · " : day + " · ";
+    }
+
     static void open(Main m) {
-        String day = Store.todayDate();
+        String day = Store.todayDate(), next = tomorrow(day);
         ArrayList<JSONObject> tasks = TaskQueue.load(m, false);
         tasks.removeIf(t -> !m.filterSetId.isEmpty() && !m.filterSetId.equals(t.optString("setId")));
         if (tasks.isEmpty()) { m.todoFilter = TaskQueue.TODAY; m.home(); m.editTask(null); return; }
-        Set<String> selected = new HashSet<>();
-        for (JSONObject t : tasks)
-            if (day.equals(t.optString("plannedDate"))) selected.add(t.optString("id"));
-        Set<String> initial = new HashSet<>(selected);
+        Map<String, String> draft = new HashMap<>();
+        for (JSONObject t : tasks) draft.put(t.optString("id"), t.optString("plannedDate"));
         LinearLayout panel = new LinearLayout(m);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(m.dp(16), m.dp(8), m.dp(16), m.dp(16));
-        m.text(panel, m.filterSetId.isEmpty() ? "今天想做哪些事？" : "从这个待办集安排今天", 19, m.INK, true);
-        TextView summary = m.text(panel, "", 14, m.ACCENT, true);
-        summary.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        summary.setPadding(0, m.dp(7), 0, m.dp(12));
+        m.text(panel, m.filterSetId.isEmpty() ? "安排待办" : "安排这个待办集", 19, m.INK, true);
+        LinearLayout totals = new LinearLayout(m);
+        panel.addView(totals, m.vParams(12, 10));
+        TextView[] stats = new TextView[2];
+        String[] labels = {"今天", "明天"};
+        String[] dates = {day, next};
+        for (int i = 0; i < 2; i++) {
+            TextView stat = stats[i] = m.text(totals, "", 14, m.ACCENT, true);
+            stat.setPadding(m.dp(12), m.dp(10), m.dp(8), m.dp(10));
+            stat.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (i == 0) lp.rightMargin = m.dp(8);
+            stat.setLayoutParams(lp);
+        }
         EditText search = new EditText(m);
         search.setSingleLine(true);
-        search.setHint("标题、主题、备注或步骤");
+        search.setHint("搜索标题、主题、备注或步骤");
         search.setContentDescription("搜索待办");
         search.setTextSize(14);
         search.setTextColor(m.INK);
@@ -43,96 +63,145 @@ final class DayPlan {
         panel.addView(search, m.vParams(0, 6));
         ListView list = new ListView(m);
         list.setDivider(null);
-        panel.addView(list, new LinearLayout.LayoutParams(-1, Math.min(m.dp(360), (int)(m.getResources().getDisplayMetrics().heightPixels * .42)), 1));
+        panel.addView(list, new LinearLayout.LayoutParams(-1, Math.min(m.dp(392), (int)(m.getResources().getDisplayMetrics().heightPixels * .42)), 1));
         TextView empty = m.text(panel, "没有匹配的待办", 14, m.SUB, false);
         empty.setPadding(0, m.dp(14), 0, m.dp(14));
         list.setEmptyView(empty);
-        TextView help = m.text(panel, "每项按一次专注估算。调整计划会保留截止时间和提醒。", 12, m.MUTED, false);
+        TextView help = m.text(panel, "", 12, m.SUB, false);
         help.setPadding(0, m.dp(8), 0, m.dp(10));
         LinearLayout controls = new LinearLayout(m);
         panel.addView(controls, m.vParams(0, 0));
         AlertDialog dialog = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, panel, true, true);
-
         Button cancel = m.styledButton(controls, "取消", m.RECESSED, m.SUB, 0, 12, 10, 12, v -> dialog.dismiss());
         LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, -2, 1);
         left.rightMargin = m.dp(10);
         cancel.setLayoutParams(left);
         Button apply = m.styledButton(controls, "保存计划", m.ACCENT, m.ON_ACCENT, 0, 12, 10, 12, v -> {
-            Map<String, Boolean> changes = new HashMap<>();
-            for (JSONObject t : tasks) {
-                String id = t.optString("id");
-                if (initial.contains(id) != selected.contains(id)) changes.put(id, selected.contains(id));
-            }
             try {
-                TaskQueue.applyPlan(m, day, changes);
+                TaskQueue.applyPlan(m, day, tasks, draft);
                 dialog.dismiss();
-                m.todoFilter = TaskQueue.TODAY;
+                m.todoFilter = draft.containsValue(day) ? TaskQueue.TODAY : 0;
                 m.justCompleted = null;
                 m.activeScroll.scrollTo(0, 0);
                 m.home();
             } catch (JSONException e) { m.note(e.getMessage()); }
         });
         apply.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 2));
-        Runnable totals = () -> {
-            int total = 0;
-            for (JSONObject t : tasks) if (selected.contains(t.optString("id"))) total += minutes(t);
-            summary.setText("已选 " + selected.size() + " 项  ·  预计 " + Store.formatDurationCn(total));
-        };
-        totals.run();
-        ArrayList<JSONObject> shown = new ArrayList<>(tasks);
-        BaseAdapter adapter = new BaseAdapter() {
+        class Planner extends BaseAdapter {
+            final ArrayList<JSONObject> shown = new ArrayList<>();
+            int filter = -1;
+
+            boolean conflicts(JSONObject t, String target) {
+                return dated(t) && !target.isEmpty() && Store.dateOf(t.optLong("end")).compareTo(target) < 0;
+            }
+
+            boolean dated(JSONObject t) {
+                return t.optLong("end") > 0 && t.optBoolean("hasDeadline",
+                    t.optJSONArray("leads") != null && t.optJSONArray("leads").length() > 0);
+            }
+
+            void refresh() {
+                int[] count = new int[2], mins = new int[2];
+                int conflicts = 0;
+                String term = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+                shown.clear();
+                for (JSONObject t : tasks) {
+                    String target = draft.get(t.optString("id"));
+                    for (int i = 0; i < 2; i++) if (dates[i].equals(target)) {
+                        count[i]++;
+                        mins[i] += minutes(t);
+                        if (conflicts(t, target)) conflicts++;
+                    }
+                    if ((filter < 0 || dates[filter].equals(target)) &&
+                        (term.isEmpty() || TaskSearch.searchable(t).contains(term))) shown.add(t);
+                }
+                for (int i = 0; i < 2; i++) {
+                    TextView stat = stats[i];
+                    stat.setText(labels[i] + "  " + count[i] + " 项\n" + Store.formatDurationCn(mins[i]));
+                    stat.setSelected(i == filter);
+                    stat.setBackground(m.round(i == filter ? m.ACCENT : m.ACCENT_SOFT, 0, 14));
+                    stat.setTextColor(i == filter ? m.ON_ACCENT : m.ACCENT);
+                    stat.setContentDescription((i == filter ? "显示全部" : "只看") + labels[i] + "计划");
+                }
+                help.setTextColor(conflicts > 0 ? m.URGENT : m.SUB);
+                help.setText(conflicts > 0 ? conflicts + " 项安排在截止日之后，原提醒不变。" : "点日期安排，再点取消。截止时间和提醒不变。");
+                empty.setText(filter < 0 ? "没有匹配的待办" : "暂无匹配项，再点上方日期查看全部");
+                notifyDataSetChanged();
+            }
+
             @Override public int getCount() { return shown.size(); }
             @Override public JSONObject getItem(int i) { return shown.get(i); }
             @Override public long getItemId(int i) { return i; }
+
+
             @Override public View getView(int i, View reuse, ViewGroup parent) {
-                JSONObject task = getItem(i);
-                String name = task.optString("title");
-                boolean checked = selected.contains(task.optString("id"));
-                CheckBox row = reuse == null ? new CheckBox(m) : (CheckBox)reuse;
-                row.setButtonTintList(ColorStateList.valueOf(checked ? m.ACCENT : m.MUTED));
-                row.setTextColor(m.INK);
-                row.setTextSize(15);
-                row.setMinHeight(m.dp(64));
-                row.setPadding(m.dp(7), m.dp(8), m.dp(6), m.dp(8));
-                row.setChecked(checked);
-                row.setClickable(false);
-                row.setFocusable(false);
-                row.setBackground(m.round(checked ? m.ACCENT_SOFT : 0, 0, 12));
-                String detail = minutes(task) + " 分钟";
-                long due = task.optLong("end");
-                boolean dated = task.optBoolean("hasDeadline", task.optJSONArray("leads") != null && task.optJSONArray("leads").length() > 0);
-                boolean late = dated && due > 0 && due <= System.currentTimeMillis();
-                if (dated && due > 0) detail += (late ? "  ·  已逾期 " : "  ·  截止 ") + Main.shortTime(due);
-                String prior = task.optString("plannedDate");
-                if (!prior.isEmpty() && prior.compareTo(day) < 0) detail += "  ·  之前未完成";
-                CharSequence shortName = TextUtils.ellipsize(name, row.getPaint(), Math.max(m.dp(120), parent.getWidth() - m.dp(66)), TextUtils.TruncateAt.END);
-                SpannableString label = new SpannableString(shortName + "\n" + detail);
-                int start = shortName.length() + 1;
-                label.setSpan(new android.text.style.RelativeSizeSpan(.81f), start, label.length(), 0);
-                label.setSpan(new android.text.style.ForegroundColorSpan(late ? m.URGENT : m.SUB), start, label.length(), 0);
-                row.setText(label);
-                row.setContentDescription("安排 " + name);
+                JSONObject t = getItem(i);
+                String name = t.optString("title"), id = t.optString("id"), target = draft.get(id);
+                LinearLayout row = (LinearLayout)reuse;
+                if (row == null) {
+                    row = new LinearLayout(m);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(0, m.dp(9), 0, m.dp(9));
+                    LinearLayout info = new LinearLayout(m);
+                    info.setOrientation(LinearLayout.VERTICAL);
+                    row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+                    TextView title = m.text(info, "", 15, m.INK, true);
+                    title.setMaxLines(2);
+                    title.setEllipsize(TextUtils.TruncateAt.END);
+                    m.text(info, "", 12, m.SUB, false).setPadding(0, m.dp(4), 0, 0);
+                    for (String label : labels) {
+                        Button b = m.styledButton(row, label, m.RECESSED, m.SUB, 0, 12, 8, 10, null);
+                        b.setMinimumWidth(m.dp(50));
+                        b.setMinimumHeight(m.dp(44));
+                        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                        lp.leftMargin = m.dp(6);
+                        b.setLayoutParams(lp);
+                    }
+                }
+                LinearLayout info = (LinearLayout)row.getChildAt(0);
+                ((TextView)info.getChildAt(0)).setText(name);
+                TextView detail = (TextView)info.getChildAt(1);
+                String hint = minutes(t) + " 分钟";
+                if (dated(t)) hint += " · " + Main.shortTime(t.optLong("end")) + " 截止";
+                if (!target.isEmpty() && !day.equals(target) && !next.equals(target))
+                    hint += target.compareTo(day) < 0 ? " · 之前未完成" : " · " + target;
+                detail.setText(hint);
+                detail.setTextColor(conflicts(t, target) || dated(t) && t.optLong("end") <= System.currentTimeMillis() ? m.URGENT : m.SUB);
+                for (int j = 0; j < 2; j++) {
+                    String date = dates[j];
+                    Button b = (Button)row.getChildAt(j + 1);
+                    boolean on = date.equals(target);
+                    b.setSelected(on);
+                    b.setContentDescription("安排" + labels[j] + " " + name);
+                    b.setBackground(m.ripple(on ? m.ACCENT : m.RECESSED, 0, 12, 0x1A808080));
+                    b.setTextColor(on ? m.ON_ACCENT : m.SUB);
+                    b.setOnClickListener(v -> {
+                        draft.put(id, on ? "" : date);
+                        refresh();
+                    });
+                }
                 return row;
             }
-        };
-        list.setAdapter(adapter);
-        list.setOnItemClickListener((p, row, position, id) -> {
-            String key = shown.get(position).optString("id");
-            if (!selected.add(key)) selected.remove(key);
-            adapter.notifyDataSetChanged();
-            totals.run();
-        });
+        }
+        Planner planner = new Planner();
+        list.setAdapter(planner);
+        for (int i = 0; i < 2; i++) {
+            int idx = i;
+            stats[i].setOnClickListener(v -> {
+                planner.filter = planner.filter == idx ? -1 : idx;
+                planner.refresh();
+                list.setSelection(0);
+            });
+        }
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int i, int n, int after) {}
             public void onTextChanged(CharSequence s, int i, int before, int n) {}
             public void afterTextChanged(Editable value) {
-                String term = value.toString().trim().toLowerCase(Locale.ROOT);
-                shown.clear();
-                for (JSONObject t : tasks) if (TaskSearch.searchable(t).contains(term)) shown.add(t);
-                adapter.notifyDataSetChanged();
+                planner.refresh();
                 list.setSelection(0);
             }
         });
+        planner.refresh();
         panel.setFocusableInTouchMode(true);
         panel.requestFocus();
         m.trackDialog(dialog);

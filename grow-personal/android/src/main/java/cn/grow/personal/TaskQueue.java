@@ -73,16 +73,22 @@ final class TaskQueue {
         return dest;
     }
 
-    static void applyPlan(Context c, String day, java.util.Map<String, Boolean> changed) throws JSONException {
+    static void applyPlan(Context c, String day, List<JSONObject> original, java.util.Map<String, String> draft) throws JSONException {
         if (!Store.todayDate().equals(day)) throw new JSONException("日期已变化，请重新安排");
         SharedPreferences db = Alarms.db(c);
         SharedPreferences.Editor edit = db.edit(), rollback = db.edit();
-        for (String id : changed.keySet()) {
+        String tomorrow = DayPlan.tomorrow(day);
+        for (JSONObject old : original) {
+            String id = old.getString("id");
+            String target = draft.get(id);
+            if (target == null || target.equals(old.optString("plannedDate"))) continue;
+            if (!target.isEmpty() && !day.equals(target) && !tomorrow.equals(target)) throw new JSONException("安排日期无效");
             String raw = db.getString(id, null);
             if (raw == null) throw new JSONException("任务已移除，请重新安排");
             JSONObject task = new JSONObject(raw);
             if (task.optBoolean("done")) throw new JSONException("任务已完成，请重新安排");
-            if (Boolean.TRUE.equals(changed.get(id))) task.put("plannedDate", day);
+            if (!old.optString("plannedDate").equals(task.optString("plannedDate"))) throw new JSONException("计划已变化，请重新安排");
+            if (!target.isEmpty()) task.put("plannedDate", target);
             else task.remove("plannedDate");
             rollback.putString(id, raw);
             edit.putString(id, task.toString());

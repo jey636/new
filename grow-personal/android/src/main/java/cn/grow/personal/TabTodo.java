@@ -146,7 +146,7 @@ public class TabTodo {
         m.page.addView(toolbar, m.vParams(0, 10));
         if (stack) toolbar.setOrientation(LinearLayout.VERTICAL);
         toolbar.addView(filterRow, new LinearLayout.LayoutParams(stack ? -1 : 0, -2, stack ? 0f : 1f));
-        Button plan = m.styledButton(toolbar, "安排今天", m.ACCENT_SOFT, m.ACCENT, 0, 13, compact ? 6 : 10, 9, v -> DayPlan.open(m));
+        Button plan = m.styledButton(toolbar, "排计划", m.ACCENT_SOFT, m.ACCENT, 0, 13, compact ? 6 : 10, 9, v -> DayPlan.open(m));
         if (stack) plan.setLayoutParams(m.vParams(6, 0));
         plan.setMinimumHeight(m.dp(40));
         String[] fltNames = {
@@ -349,7 +349,7 @@ public class TabTodo {
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         String meta = task.optString("topic", "行动");
-        if (m.todoFilter != TaskQueue.TODAY && Store.todayDate().equals(task.optString("plannedDate"))) meta = "今天 · " + meta;
+        if (m.todoFilter != TaskQueue.TODAY) meta = DayPlan.prefix(task) + meta;
         if (task.optBoolean("isHabit")) meta += "  ·  习惯";
         TaskSteps progress = new TaskSteps(task);
         if (progress.total > 0) meta += "  ·  步骤 " + progress.completed + "/" + progress.total;
@@ -578,7 +578,7 @@ public class TabTodo {
         header.setGravity(Gravity.CENTER_VERTICAL);
         card.addView(header, m.vParams(0, 0));
         String topic = t.optString("topic", "专注");
-        if (m.todoFilter != TaskQueue.TODAY && Store.todayDate().equals(t.optString("plannedDate"))) topic = "今天 · " + topic;
+        if (m.todoFilter != TaskQueue.TODAY) topic = DayPlan.prefix(t) + topic;
         TextView category = m.text(header, "当前重点   /   " + (habit ? "习惯 · " : "") + topic, 12, sub, true);
         category.setMaxLines(1);
         category.setEllipsize(TextUtils.TruncateAt.END);

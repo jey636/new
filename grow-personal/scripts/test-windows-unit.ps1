@@ -117,6 +117,26 @@ try{[void](SetTaskStep `$jump 2 `$false)}catch{`$rejected=`$true}
 if(!`$rejected){throw 'Completed task changed'}
 WriteRecords @()
 Write-Host 'STEP_UNIT_OK'
+if((NextPlanDay '2028-02-28') -ne '2028-02-29' -or (NextPlanDay '2030-12-31') -ne '2031-01-01'){throw 'Day rollover'}
+`$localDay=TodayKey
+`$tomorrow=NextPlanDay `$localDay
+`$pair=@([pscustomobject]@{id='aa';title='read';done=`$false;end='120';leads=@(20);plannedDate=`$localDay},[pscustomobject]@{id='bb';title='read';done=`$false;end='100';leads=@();plannedDate=`$tomorrow})
+WriteRecords `$pair
+`$planDraft=@{aa=`$tomorrow;bb=`$localDay}
+if((SaveDayDraft `$localDay `$pair `$planDraft) -ne 2){throw 'Plan batch count'}
+`$actual=@(Records)
+if(`$actual[0].plannedDate -ne `$tomorrow -or `$actual[0].leads[0] -ne 20 -or `$actual[0].end -ne '120' -or `$actual[1].plannedDate -ne `$localDay){throw 'Moving work changed reminder'}
+`$before=[IO.File]::ReadAllText(`$db)
+`$rejected=`$false
+try{[void](SaveDayDraft `$localDay @(`$actual[0],`$pair[1]) @{aa='';bb=''})}catch{`$rejected=`$true}
+if(!`$rejected -or [IO.File]::ReadAllText(`$db) -cne `$before){throw 'Partial stale plan write'}
+`$rejected=`$false
+try{[void](SaveDayDraft `$tomorrow `$actual @{aa=''})}catch{`$rejected=`$true}
+if(!`$rejected -or [IO.File]::ReadAllText(`$db) -cne `$before){throw 'Stale day applied'}
+[void](SaveDayDraft `$localDay `$actual @{aa=''})
+if(@(Records)[0].plannedDate -or @(Records)[1].plannedDate -ne `$localDay){throw 'Planner cleared hidden task'}
+WriteRecords @()
+Write-Host 'PLANNER_OK'
 `$summary = PlanSummary @(
  [pscustomobject]@{plannedDate='2026-12-13';focusMins=20},
  [pscustomobject]@{plannedDate='2026-12-13'},

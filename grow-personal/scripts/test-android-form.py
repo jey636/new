@@ -1,5 +1,6 @@
 """Check the compact reminder form on a fresh Android 14 CI emulator."""
 import argparse
+import datetime
 import json
 import re
 import subprocess
@@ -381,12 +382,13 @@ def test_form(apk):
         raw = command("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/tasks.xml")
         return {x.get("name"): json.loads(x.text) for x in ElementTree.fromstring(raw).findall("string")}
     baseline = task_values()
-    press(text="安排今天")
-    press(**row("安排 " + first_task))
+    press(text="排计划")
+    press(**row("安排今天 " + first_task))
+    press(**row("安排明天 " + second_task))
     press(text="取消")
     assert task_values() == baseline
-    press(text="安排今天")
-    press(**row("安排 " + first_task))
+    press(text="排计划")
+    press(**row("安排今天 " + first_task))
     press(text="保存计划")
     assert locate(**row("今天的计划")).get("selected") == "true"
     locate(**row("标记完成 " + first_task))
@@ -398,6 +400,23 @@ def test_form(apk):
             assert item.pop("plannedDate") == device("date", "+%F")
         assert item == baseline[key]
     changed_with_date = task_values()
+    press(text="排计划")
+    press(**row("安排明天 " + first_task))
+    press(**row("只看明天计划"))
+    assert find(screen(), **row("安排今天 " + second_task)) is None
+    press(text="保存计划")
+    moved = task_values()
+    tomorrow = (datetime.date.fromisoformat(device("date", "+%F")) + datetime.timedelta(days=1)).isoformat()
+    for key, item in moved.items():
+        if item.get("title") == first_task:
+            assert item.pop("plannedDate") == tomorrow
+        assert item == baseline[key]
+    press(text="排计划")
+    press(**row("安排今天 " + first_task))
+    press(text="保存计划")
+    locate(**row("今天的计划"))
+    assert task_values() == changed_with_date
+    print("TWO_DAY_OK filter=ok restore=ok deadlines=unchanged", flush=True)
     press(**row("全部待办"))
     press(**row("切换到清单视图"))
     locate(**row("开始专注 " + second_task))
@@ -409,7 +428,7 @@ def test_form(apk):
     def button_bounds(node):
         return list(map(int, re.findall(r"-?\d+", node.get("bounds"))))
     reminder_bounds = button_bounds(locate(text="提醒"))
-    plan_bounds = button_bounds(locate(text="安排今天"))
+    plan_bounds = button_bounds(locate(text="排计划"))
     assert reminder_bounds[2] <= plan_bounds[0] and reminder_bounds[2] - reminder_bounds[0] >= 40 * 520 / 160
     test_music()
     device("wm", "density", "340")

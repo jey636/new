@@ -63,7 +63,7 @@ final class TaskSearch {
                 String title = task.optString("title");
                 String detail = task.optString("topic", "行动") + "   ·   " + DayPlan.minutes(task) + " 分钟";
                 if (task.optBoolean("hasDeadline", true) && task.optLong("end") > 0) detail += "   ·   " + Main.shortTime(task.optLong("end")) + " 截止";
-                if (Store.todayDate().equals(task.optString("plannedDate"))) detail = "今天   ·   " + detail;
+                detail = DayPlan.prefix(task) + detail;
                 SpannableString name = new SpannableString(title + "\n" + detail);
                 name.setSpan(new android.text.style.RelativeSizeSpan(.79f), title.length()+1, name.length(), 0);
                 name.setSpan(new android.text.style.ForegroundColorSpan(m.SUB), title.length()+1, name.length(), 0);

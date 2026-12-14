@@ -15,7 +15,7 @@ final class TaskSearch {
         JSONArray steps = task.optJSONArray("subtasks");
         if (steps != null) for (int i = 0; i < steps.length(); i++) {
             JSONObject step = steps.optJSONObject(i);
-            if (step != null) text.append(' ').append(step.optString("t"));
+            if (step != null) text.append(' ').append(TaskSteps.title(step));
         }
         return text.toString().toLowerCase(Locale.ROOT);
     }

@@ -88,6 +88,26 @@ if((`$matchesFound.id -join '') -ne 'acd' -or !(MatchesTask `$sample[2] 'outside
 `$moved=@(MoveVisibleTask `$sample `$matchesFound 'c' -1)
 if((`$moved.id -join '') -ne 'pcbad' -or `$moved[3].leads[0] -ne 10 -or `$sample[1].sortOrder -ne 1){throw 'Filtered move changed hidden tasks'}
 if(@(MoveVisibleTask `$sample `$sample 'p' 1).Count -ne 0){throw 'Moved pinned item'}
+`$oldSteps=@([pscustomobject]@{t='A';d=`$true},[pscustomobject]@{title='A';done=`$false},[pscustomobject]@{t='a';d=`$true})
+`$changedSteps=@(StepsFromText `$oldSteps (@('a',' A ','','new','A') -join [Environment]::NewLine))
+if(`$changedSteps.Count -ne 4 -or !`$changedSteps[0].d -or !`$changedSteps[1].d -or `$changedSteps[2].d -or `$changedSteps[3].done){throw 'Step identity or duplicate order lost'}
+`$rejected=`$false
+try{[void](StepsFromText @() ((1..21) -join [Environment]::NewLine))}catch{`$rejected=`$true}
+if(!`$rejected){throw 'Steps silently truncated'}
+`$stepped=[pscustomobject]@{id='plan';title='work';end='100';leads=@(10);plannedDate='2030-04-12';done=`$false;subtasks=`$oldSteps}
+WriteRecords @(`$stepped)
+`$summary=StepSummary `$stepped
+if(`$summary.total -ne 3 -or `$summary.done -ne 2 -or `$summary.next -ne 1){throw 'Step summary'}
+`$afterStep=SetTaskStep `$stepped 1 `$true
+if(!(MatchesTask `$afterStep 'A') -or `$afterStep.done -or !`$afterStep.subtasks[1].done -or `$afterStep.end -ne '100' -or `$afterStep.leads[0] -ne 10 -or `$afterStep.plannedDate -ne '2030-04-12'){throw 'Progress changed parent'}
+`$rejected=`$false
+try{[void](SetTaskStep `$stepped 0 `$false)}catch{`$rejected=`$true}
+if(!`$rejected){throw 'Stale checklist overwrote progress'}
+[void](SetTaskStep `$afterStep 1 `$false)
+`$afterUndo=@(Records)[0]
+if(`$afterUndo.subtasks[1].done -or !`$afterUndo.subtasks[0].d){throw 'Undo changed the wrong step'}
+WriteRecords @()
+Write-Host 'STEP_UNIT_OK'
 `$summary = PlanSummary @(
  [pscustomobject]@{plannedDate='2026-12-13';focusMins=20},
  [pscustomobject]@{plannedDate='2026-12-13'},

@@ -6,9 +6,9 @@ android {
  buildTypes {
      preview {
          initWith debug
-         applicationIdSuffix '.flow'
-         versionNameSuffix '-flow'
-         manifestPlaceholders = [appTitle: '向内生长·轻阅']
+         applicationIdSuffix '.steps'
+         versionNameSuffix '-steps'
+         manifestPlaceholders = [appTitle: '向内生长·步骤']
      }
  }
  defaultConfig.manifestPlaceholders = [appTitle: '向内生长·专注']

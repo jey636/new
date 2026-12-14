@@ -351,12 +351,8 @@ public class TabTodo {
         String meta = task.optString("topic", "行动");
         if (m.todoFilter != TaskQueue.TODAY && Store.todayDate().equals(task.optString("plannedDate"))) meta = "今天 · " + meta;
         if (task.optBoolean("isHabit")) meta += "  ·  习惯";
-        JSONArray steps = task.optJSONArray("subtasks");
-        if (steps != null && steps.length() > 0) {
-            int done = 0;
-            for (int i = 0; i < steps.length(); i++) if (steps.optJSONObject(i) != null && steps.optJSONObject(i).optBoolean("d")) done++;
-            meta += "  ·  步骤 " + done + "/" + steps.length();
-        }
+        TaskSteps progress = new TaskSteps(task);
+        if (progress.total > 0) meta += "  ·  步骤 " + progress.completed + "/" + progress.total;
         if (todayMins > 0) meta += "  ·  已专注 " + todayMins + " 分钟";
         TextView detail = m.text(info, meta, 12, m.SUB, false);
         detail.setPadding(0, m.dp(4), 0, 0);
@@ -385,6 +381,54 @@ public class TabTodo {
         pin.setMinimumWidth(m.dp(44));
         pin.setMinimumHeight(m.dp(48));
         pin.setOnLongClickListener(v -> { showCardQuickActions(m, task, scene); return true; });
+        addStepControl(m, parent, task, progress, true);
+    }
+
+    private static void addStepControl(Main m, LinearLayout card, JSONObject t, TaskSteps progress, boolean compact) {
+        if (progress.total > 0) {
+            LinearLayout line = new LinearLayout(m);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams size = m.vParams(compact ? 0 : 5, compact ? 10 : 0);
+            if (compact) {
+                size.setMargins(m.dp(46), 0, m.dp(14), m.dp(10));
+                line.setBackground(m.round(m.ACCENT_SOFT, 0, 12));
+                line.setPadding(m.dp(10), 0, m.dp(6), 0);
+            }
+            card.addView(line, size);
+            final int index = progress.next;
+            JSONArray steps = progress.items;
+            boolean all = index < 0;
+            String next = all ? "" : TaskSteps.title(steps.optJSONObject(index));
+            TextView hint = m.text(line, all ? "✓  步骤已全部完成" : "□  下一步  " + next, compact ? 13 : 14, compact ? m.INK : 0xF2FFFFFF, false);
+            hint.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            hint.setGravity(Gravity.CENTER_VERTICAL);
+            hint.setMinHeight(m.dp(44));
+            hint.setMaxLines(2);
+            hint.setEllipsize(TextUtils.TruncateAt.END);
+            if (!all) {
+                hint.setContentDescription("完成步骤 " + next);
+                hint.setOnClickListener(v -> {
+                    if (setStep(m, t, index, true)) {
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                        m.lastStepTask = t.optString("id");
+                        m.lastStepIndex = index;
+                        m.home();
+                    }
+                });
+            }
+            int previous = m.lastStepIndex;
+            if (m.lastStepTask.equals(t.optString("id")) && steps.optJSONObject(previous) != null &&
+                    TaskSteps.checked(steps.optJSONObject(previous))) {
+                Button undo = m.styledButton(line, "撤回", Color.TRANSPARENT, compact ? m.ACCENT : Color.WHITE, 0, 10, 9, 8, v -> {
+                    if (setStep(m, t, previous, false)) {
+                        m.lastStepTask = "";
+                        m.home();
+                    }
+                });
+                undo.setContentDescription("撤回步骤 " + TaskSteps.title(steps.optJSONObject(previous)));
+                undo.setMinimumHeight(m.dp(42));
+            }
+        }
     }
 
     private static void addCompleted(Main m, LinearLayout archive, List<JSONObject> doneList) {
@@ -483,14 +527,14 @@ public class TabTodo {
                 m.home();
                 return false;
             }
-            current.getJSONArray("subtasks").getJSONObject(index).put("d", done);
+            TaskSteps.mark(current.getJSONArray("subtasks").getJSONObject(index), done);
             if (!db.edit().putString(id, current.toString()).commit()) {
                 current.put("subtasks", before);
                 db.edit().putString(id, current.toString()).commit();
                 m.note("未能保存步骤，请检查存储空间");
                 return false;
             }
-            before.getJSONObject(index).put("d", done);
+            TaskSteps.mark(before.getJSONObject(index), done);
             GrowWidget.refreshAll(m);
             return true;
         } catch (JSONException e) {
@@ -550,15 +594,8 @@ public class TabTodo {
             card.addView(badge, lp);
             badge.setOnClickListener(v -> m.editTask(t));
         }
-        JSONArray steps = t.optJSONArray("subtasks");
-        int total = steps == null ? 0 : steps.length(), done = 0;
-        int nextIndex = -1;
-        for (int i = 0; i < total; i++) {
-            JSONObject step = steps.optJSONObject(i);
-            if (step == null) continue;
-            if (step.optBoolean("d")) done++;
-            else if (nextIndex < 0 && !step.optString("t").trim().isEmpty()) nextIndex = i;
-        }
+        TaskSteps progress = new TaskSteps(t);
+        int total = progress.total, done = progress.completed;
         String meta = habit ? "今日 " + todayMins + " / " + goal + " 分钟" :
             todayMins > 0 ? "今日已专注 " + todayMins + " 分钟" : "";
         if (total > 0) meta += (meta.isEmpty() ? "" : "  ·  ") + "步骤 " + done + "/" + total;
@@ -574,42 +611,8 @@ public class TabTodo {
             track.topMargin = m.dp(6);
             card.addView(bar, track);
         }
-        if (nextIndex >= 0 || total > 0 && done == total) {
-            LinearLayout line = new LinearLayout(m);
-            line.setGravity(Gravity.CENTER_VERTICAL);
-            card.addView(line, m.vParams(5, 0));
-            final int index = nextIndex;
-            boolean all = index < 0;
-            String next = all ? "" : steps.optJSONObject(index).optString("t");
-            TextView hint = m.text(line, all ? "✓  步骤已全部完成" : "□  下一步  " + next, 14, sub, false);
-            hint.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            hint.setGravity(Gravity.CENTER_VERTICAL);
-            hint.setMinHeight(m.dp(42));
-            hint.setMaxLines(2);
-            hint.setEllipsize(TextUtils.TruncateAt.END);
-            if (!all) {
-                hint.setContentDescription("完成步骤 " + next);
-                hint.setOnClickListener(v -> {
-                    if (setStep(m, t, index, true)) {
-                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                        m.lastStepTask = t.optString("id");
-                        m.lastStepIndex = index;
-                        m.home();
-                    }
-                });
-            }
-            int previous = m.lastStepIndex;
-            if (m.lastStepTask.equals(t.optString("id")) && steps.optJSONObject(previous) != null &&
-                    steps.optJSONObject(previous).optBoolean("d")) {
-                Button undo = m.styledButton(line, "撤回", Color.TRANSPARENT, ink, 0, 10, 9, 8, v -> {
-                    if (setStep(m, t, previous, false)) {
-                        m.lastStepTask = "";
-                        m.home();
-                    }
-                });
-                undo.setContentDescription("撤回步骤 " + steps.optJSONObject(previous).optString("t"));
-                undo.setMinimumHeight(m.dp(42));
-            }
+        if (progress.total > 0) {
+            addStepControl(m, card, t, progress, false);
         } else if (!t.optString("note").trim().isEmpty()) {
             TextView hint = m.text(card, t.optString("note").trim(), 14, sub, false);
             hint.setPadding(0, m.dp(7), 0, 0);
@@ -785,19 +788,15 @@ public class TabTodo {
             subHead.setPadding(0, 0, 0, m.dp(6));
 
             Runnable refreshSubHead = () -> {
-                int doneCnt = 0;
-                for (int k = 0; k < subs.length(); k++) {
-                    JSONObject item = subs.optJSONObject(k);
-                    if (item != null && item.optBoolean("d", false)) doneCnt++;
-                }
-                subHead.setText("子步骤清单 · " + doneCnt + "/" + subs.length());
+                TaskSteps tally = new TaskSteps(t);
+                subHead.setText("子步骤清单 · " + tally.completed + "/" + tally.total);
             };
             refreshSubHead.run();
 
             for (int i = 0; i < subs.length(); i++) {
                 final int sIdx = i;
                 final JSONObject item = subs.optJSONObject(i);
-                if (item == null) continue;
+                if (TaskSteps.title(item).isEmpty()) continue;
 
                 LinearLayout sRow = new LinearLayout(m);
                 sRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -811,11 +810,11 @@ public class TabTodo {
                 bLp.setMargins(0, 0, m.dp(10), 0);
                 boxView.setLayoutParams(bLp);
 
-                final TextView stLbl = m.text(sRow, item.optString("t"), 13.5f, m.INK, false);
+                final TextView stLbl = m.text(sRow, TaskSteps.title(item), 13.5f, m.INK, false);
                 stLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
                 Runnable syncRow = () -> {
-                    boolean dOn = item.optBoolean("d", false);
+                    boolean dOn = TaskSteps.checked(item);
                     boxView.setText(dOn ? "✓" : "");
                     boxView.setBackground(m.round(dOn ? m.ACCENT : m.ELEVATED, dOn ? 0 : m.HAIRLINE, 5));
                     stLbl.setTextColor(dOn ? m.MUTED : m.INK);
@@ -826,7 +825,7 @@ public class TabTodo {
 
                 sRow.setOnClickListener(v -> {
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    if (setStep(m, t, sIdx, !item.optBoolean("d"))) {
+                    if (setStep(m, t, sIdx, !TaskSteps.checked(item))) {
                         m.lastStepTask = "";
                         syncRow.run();
                         refreshSubHead.run();

@@ -476,9 +476,59 @@ function OrderedTasks($rows){
   @{Expression={if($null -ne $_.sortOrder){[long]$_.sortOrder}else{[long]::MaxValue}}},
   @{Expression={!(HasTaskDeadline $_)}},@{Expression={[long]$_.end}},id
 }
+function StepTitle($step){
+ $label=([string]$step.t).Trim()
+ if(!$label){$label=([string]$step.title).Trim()}
+ return $label
+}
+function StepChecked($step){
+ if($step.PSObject.Properties['d']){return $step.d -eq $true}
+ return $step.done -eq $true
+}
+function StepSummary($task){
+ $done=0;$total=0;$next=-1;$label=''
+ for($i=0;$i -lt $task.subtasks.Count;$i++){
+  $step=$task.subtasks[$i]
+  $title=StepTitle $step
+  if(!$title){continue}
+  $total++
+  if(StepChecked $step){$done++}
+  elseif($next -lt 0){$next=$i;$label=$title}
+ }
+ return [pscustomobject]@{done=$done;total=$total;next=$next;label=$label}
+}
+function StepsFromText($original,[string]$text){
+ $prior=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+ foreach($step in $original){
+  $label=StepTitle $step
+  if(!$label){continue}
+  if(!$prior.ContainsKey($label)){$prior[$label]=[Collections.Queue]::new()}
+  $prior[$label].Enqueue($step)
+ }
+ $labels=@($text -split '\r\n?|\n'|ForEach-Object {$_.Trim()}|Where-Object {$_})
+ if($labels.Count -gt 20){throw '子步骤最多 20 条，请精简后保存。'}
+ foreach($label in $labels){
+  if($prior.ContainsKey($label) -and $prior[$label].Count){$prior[$label].Dequeue()}
+  else{[pscustomobject]@{t=$label;d=$false}}
+ }
+}
+function SetTaskStep($snapshot,[int]$index,[bool]$checked){
+ $rows=@(Records)
+ $task=$rows|Where-Object {$_.id -ceq $snapshot.id}|Select-Object -First 1
+ if(!$task -or $task.done -or $index -lt 0 -or $index -ge $task.subtasks.Count -or
+   (ConvertTo-Json -InputObject $task.subtasks -Depth 8 -Compress) -cne (ConvertTo-Json -InputObject $snapshot.subtasks -Depth 8 -Compress)){
+  throw '任务已变化，请重新选择。'
+ }
+ $step=$task.subtasks[$index]
+ if(!(StepTitle $step) -or (StepChecked $step) -eq $checked){throw '步骤已变化，请重新选择。'}
+ if($step.PSObject.Properties['d'] -or !$step.PSObject.Properties['title']){$step|Add-Member -NotePropertyName d -NotePropertyValue $checked -Force}
+ if($step.PSObject.Properties['done'] -or $step.PSObject.Properties['title']){$step|Add-Member -NotePropertyName done -NotePropertyValue $checked -Force}
+ WriteRecords $rows
+ return $task
+}
 function MatchesTask($row,[string]$query){
  if(!$query){return $true}
- foreach($text in @($row.title,$row.topic,$row.note)+@($row.subtasks|ForEach-Object {$_.t})){
+ foreach($text in @($row.title,$row.topic,$row.note)+@($row.subtasks|ForEach-Object {StepTitle $_})){
   if(([string]$text).IndexOf($query,[StringComparison]::OrdinalIgnoreCase) -ge 0){return $true}
  }
  return $false
@@ -893,6 +943,16 @@ try{
  $tEmpty.ForeColor=$C_MUTED;$tEmpty.TextAlign='MiddleCenter';$tEmpty.BackColor=$C_CANVAS
 
  # Active Task Action Strip (Only illuminates when a task is selected — Anti-Box-Soup!)
+ $stepBar=New-Object Windows.Forms.Panel;$stepBar.SetBounds(32,512,664,46);$stepBar.Visible=$false;$pnlToday.Controls.Add($stepBar)
+ $stepCount=AddCtrl $stepBar Label '' 12 13 96 23
+ $stepCount.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+ $stepText=AddCtrl $stepBar Label '' 110 13 364 23;$stepText.AutoEllipsis=$true
+ $stepNext=AddCtrl $stepBar Button '完成这步' 550 7 100 32
+ $stepUndo=AddCtrl $stepBar Button '撤回' 482 7 62 32
+ $stepText.Anchor='Top,Left,Right';$stepNext.Anchor='Top,Right';$stepUndo.Anchor='Top,Right'
+ $stepBar.Anchor='Bottom,Left,Right'
+ $script:undoStep=$null
+ $script:hasSteps=$false
  $actBar=New-Object Windows.Forms.Panel;$actBar.SetBounds(32,566,664,52);$actBar.BackColor=$C_CARD
  $actBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
  $pnlToday.Controls.Add($actBar)
@@ -1116,6 +1176,10 @@ try{
   if(!$r.done -and $r.plannedDate -eq $script:dateKey){$subTxt='今天  ·  '+$subTxt}
   elseif(!$r.done -and $r.plannedDate -and $r.plannedDate -lt $script:dateKey){$subTxt='之前未完成  ·  '+$subTxt}
   if($hasEnd){$subTxt+=('  ·  截止 {0:MM-dd HH:mm}' -f $at)}
+  if($r.subtasks.Count){
+   $progress=StepSummary $r
+   if($progress.total){$subTxt="步骤 $($progress.done)/$($progress.total)  ·  "+$subTxt}
+  }
   if($leadDesc){$subTxt+='  ·  提前 '+$leadDesc}
   $brS=New-Object Drawing.SolidBrush($C_MUTED)
   $g.DrawString($subTxt,$fSub,$brS,[Drawing.RectangleF]::new($b.X+38,$b.Y+33,$b.Width-52,18),$sfEll);$brS.Dispose();$sfEll.Dispose()
@@ -1196,7 +1260,7 @@ try{
   $tFltPanel.Top=178+$yOff
   $tSep.Top=210+$yOff
   $taskList.Top=216+$yOff
-  $taskList.Height=$actBar.Top-$taskList.Top-8
+  FitTaskList
  }
  function SetCaptureOpen([bool]$open){
   $script:capOpen=$open;SyncCaptureUI
@@ -1220,12 +1284,27 @@ try{
    StyleBtn $pair[0] $(if($on){$C_ACCENT_SOFT}else{$C_CANVAS}) $(if($on){$C_ACCENT}else{$C_MUTED}) $null
   }
  }
+ function FitTaskList{
+  $boundary=if($script:hasSteps){$stepBar.Top}else{$actBar.Top}
+  $taskList.Height=$boundary-$taskList.Top-8
+ }
  function SyncTaskActions{
   $r=$null
   if($taskList.SelectedIndex -ge 0 -and $taskList.SelectedIndex -lt $script:shown.Count){$r=$script:shown[$taskList.SelectedIndex]}
   $has=($null -ne $r)
   $actHint.Visible=!$has
   $active=$has -and (!$r.done)
+  $progress=if($active -and $r.subtasks.Count){StepSummary $r}
+  $script:hasSteps=$progress.total -gt 0 -and !$script:justDone
+  $stepBar.Visible=$script:hasSteps
+  if($script:hasSteps){
+   $stepCount.Text="步骤  $($progress.done) / $($progress.total)"
+   $stepText.Text=if($progress.next -ge 0){'下一步  '+$progress.label}else{'步骤已全部完成，可标记整项完成。'}
+   $stepNext.Visible=$progress.next -ge 0
+   $stepNext.AccessibleName='完成步骤 '+$progress.label
+   $stepUndo.Visible=($null -ne $script:undoStep -and $script:undoStep.task.id -ceq $r.id)
+  }
+  FitTaskList
   $actPlan.Visible=$active
   $actPlan.Text=if($active -and $r.plannedDate -eq (TodayKey)){'移出今天'}else{'加到今天'}
   $actFocus.Visible=$active
@@ -1387,6 +1466,8 @@ try{
   $findTask.BackColor=$C_CARD;$findTask.ForeColor=$C_INK;$findHint.BackColor=$C_CANVAS;$findHint.ForeColor=$C_MUTED
   StyleBtn $findClear $C_REC $C_SUB $null
   $taskList.BackColor=$C_CANVAS;$tEmpty.BackColor=$C_CANVAS;$tEmpty.ForeColor=$C_MUTED
+  $stepBar.BackColor=$C_ACCENT_SOFT;$stepText.ForeColor=$C_INK;$stepCount.ForeColor=$C_ACCENT
+  StyleBtn $stepNext $C_ACCENT $C_ON_ACCENT $null;StyleBtn $stepUndo $C_CARD $C_SUB $null
   $actBar.BackColor=$C_CARD;$actHint.ForeColor=$C_MUTED
   StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $actDelay $C_REC $C_INK $null;StyleBtn $actUp $C_REC $C_SUB $null;StyleBtn $actDown $C_REC $C_SUB $null
@@ -1537,7 +1618,7 @@ try{
  function ShowTaskDialog($old){
   $d=New-Object Windows.Forms.Form
   $d.Text=if($old){'编辑任务与系统提醒'}else{'新建任务与系统提醒'}
-  $d.ClientSize=New-Object Drawing.Size(480,328);$d.StartPosition='CenterParent';$d.FormBorderStyle='FixedDialog';$d.MaximizeBox=$false;$d.MinimizeBox=$false
+  $d.ClientSize=New-Object Drawing.Size(480,448);$d.StartPosition='CenterParent';$d.FormBorderStyle='FixedDialog';$d.MaximizeBox=$false;$d.MinimizeBox=$false
   $d.BackColor=$C_CANVAS;$d.ForeColor=$C_INK;$d.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
   $l1=AddCtrl $d Label '任务名称' 20 16 120 20;$l1.ForeColor=$C_SUB;$l1.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
   $tbTitle=AddCtrl $d TextBox $(if($old){[string]$old.title}else{''}) 20 38 440 28;$tbTitle.MaxLength=100;$tbTitle.BorderStyle='FixedSingle'
@@ -1576,11 +1657,20 @@ try{
    $deadlineHint.Text=if($deadlineBox.Checked){'提醒留空时，只显示截止时间。'}else{'只记待办，不设置系统提醒。'}
   }
   $deadlineBox.Add_CheckedChanged({SyncDeadlineFields});SyncDeadlineFields
-  $btnCancel=AddCtrl $d Button '取消' 268 274 88 34;StyleBtn $btnCancel $C_CARD $C_SUB $C_LINE;$btnCancel.DialogResult=[Windows.Forms.DialogResult]::Cancel
-  $btnOk=AddCtrl $d Button '保存待办' 364 274 96 34;StyleBtn $btnOk $C_ACCENT $C_ON_ACCENT $null;$btnOk.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+  $stepLabel=AddCtrl $d Label '子步骤（选填，每行一条，最多 20 条）' 20 264 440 23
+  $stepLabel.ForeColor=$C_SUB
+  $tbSteps=AddCtrl $d TextBox '' 20 288 440 92
+  $tbSteps.AccessibleName='子步骤内容';$tbSteps.Multiline=$true;$tbSteps.AcceptsReturn=$true;$tbSteps.Height=92
+  $tbSteps.ScrollBars='Vertical';$tbSteps.BorderStyle='FixedSingle';$tbSteps.BackColor=$C_CARD;$tbSteps.ForeColor=$C_INK
+  $tbSteps.Text=(@($old.subtasks|ForEach-Object {StepTitle $_}|Where-Object {$_}) -join [Environment]::NewLine)
+  $originalSteps=$tbSteps.Text
+  $btnCancel=AddCtrl $d Button '取消' 268 394 88 34;StyleBtn $btnCancel $C_CARD $C_SUB $C_LINE;$btnCancel.DialogResult=[Windows.Forms.DialogResult]::Cancel
+  $btnOk=AddCtrl $d Button '保存待办' 364 394 96 34;StyleBtn $btnOk $C_ACCENT $C_ON_ACCENT $null;$btnOk.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
   $btnOk.Add_Click({
    try{
     if(!$tbTitle.Text.Trim()){throw '请输入任务名称。'}
+    $stepsChanged=($originalSteps -cne $tbSteps.Text)
+    if($stepsChanged){$editedSteps=@(StepsFromText $old.subtasks $tbSteps.Text)}
     $bits=@()
     if($deadlineBox.Checked){$bits=@($tbLeads.Text.Trim() -split '[,，、;；\s]+' | Where-Object {$_})}
     if($bits.Count -gt 8 -or @($bits|Where-Object {$_ -notmatch '^[1-9][0-9]{0,5}$' -or [int]$_ -gt 525600}).Count){throw '提醒可留空，或填写最多 8 个 1 到 525600 之间的整数分钟数。'}
@@ -1592,6 +1682,7 @@ try{
     $r=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');title=$tbTitle.Text.Trim();topic=[string]$cbTopic.SelectedItem;slot=$slotVal;focused=$(if($old){[bool]$old.focused}else{$false});note=$(if($old){[string]$old.note}else{''});end=$dt.ToUniversalTime().Ticks.ToString();hasDeadline=$deadlineBox.Checked;leads=$ns;done=$false}
     if($old){CopyBackupTaskFields $old $r}
     elseif($script:tab -eq 'today' -and $script:taskFilter -eq 5){$r|Add-Member -NotePropertyName plannedDate -NotePropertyValue (TodayKey)}
+    if($stepsChanged){$r|Add-Member -NotePropertyName subtasks -NotePropertyValue $editedSteps -Force}
     Plan $r
     try{WriteRecords (@($script:rows|Where-Object {!$old -or $_.id -ne $old.id})+@($r))}catch{ClearPlan $r;throw}
     if($old){ClearPlan $old}
@@ -1747,11 +1838,37 @@ try{
  }
  $actUp.Add_Click({ShiftTask -1})
  $actDown.Add_Click({ShiftTask 1})
+ function ApplySelectedStep([bool]$reverse){
+  $i=$taskList.SelectedIndex
+  if(!$script:hasSteps -or $i -lt 0 -or $i -ge $script:shown.Count){return}
+  $row=$script:shown[$i]
+  try{
+   if($reverse){
+    if(!$script:undoStep -or $script:undoStep.task.id -cne $row.id){return}
+    [void](SetTaskStep $script:undoStep.task $script:undoStep.index $false)
+    $script:undoStep=$null
+   }else{
+    $idx=(StepSummary $row).next
+    if($idx -lt 0){return}
+    $saved=SetTaskStep $row $idx $true
+    $script:undoStep=[pscustomobject]@{task=$saved;index=$idx}
+   }
+   RefreshToday
+   SetStatus $(if($reverse){'已撤回上一步。'}else{'步骤已保存。Ctrl + 空格 完成下一步，Ctrl + Z 撤回。'})
+   [void]$taskList.Focus()
+  }catch{$script:undoStep=$null;RefreshToday;Message $_.Exception.Message}
+ }
+ $stepNext.Add_Click({ApplySelectedStep $false})
+ $stepUndo.Add_Click({ApplySelectedStep $true})
  $taskList.Add_KeyDown({
   param($sender,$e)
   if($e.Control -and $e.KeyCode -in @('Up','Down')){$e.SuppressKeyPress=$true;ShiftTask $(if($e.KeyCode -eq 'Up'){-1}else{1});return}
   if($e.KeyCode -eq 'T' -and !$e.Control -and !$e.Alt){$e.SuppressKeyPress=$true;ToggleDayPlan;return}
-  if($e.KeyCode -eq 'Space'){$e.SuppressKeyPress=$true;ToggleSelectedTask}
+  if($e.Control -and $e.KeyCode -eq 'Z'){$e.SuppressKeyPress=$true;ApplySelectedStep $true;return}
+  if($e.KeyCode -eq 'Space'){
+   $e.SuppressKeyPress=$true
+   if($e.Control){ApplySelectedStep $false}else{ToggleSelectedTask}
+  }
  })
  $taskList.Add_MouseDoubleClick({
   param($sender,$e)

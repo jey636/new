@@ -947,9 +947,9 @@ public class Main extends Activity {
             for (int i = 0; i < sa.length(); i++) {
                 JSONObject item = sa.optJSONObject(i);
                 if (item == null) continue;
-                String stTxt = item.optString("t").trim();
+                String stTxt = TaskSteps.title(item);
                 if (stTxt.isEmpty()) continue;
-                oldSubDone.computeIfAbsent(stTxt, key -> new ArrayDeque<>()).add(item.optBoolean("d", false));
+                oldSubDone.computeIfAbsent(stTxt, key -> new ArrayDeque<>()).add(TaskSteps.checked(item));
                 if (sb.length() > 0) sb.append("\n");
                 sb.append(stTxt);
             }
@@ -1048,7 +1048,8 @@ public class Main extends Activity {
                 oldSubDone.forEach((label, states) -> remaining.put(label, new ArrayDeque<>(states)));
                 for (String line : rawSubs.split("\\r?\\n")) {
                     String step = line.trim();
-                    if (!step.isEmpty() && subsOut.length() < 20) {
+                    if (!step.isEmpty()) {
+                        if (subsOut.length() >= 20) throw new Exception("子步骤最多 20 条，请精简后保存");
                         boolean wasD = remaining.containsKey(step) && Boolean.TRUE.equals(remaining.get(step).poll());
                         subsOut.put(new JSONObject().put("t", step).put("d", wasD));
                     }

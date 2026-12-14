@@ -97,6 +97,8 @@ public class CraftViews {
         final Path clip = new Path();
         final Path farHill = new Path();
         final Path nearHill = new Path();
+        final Path ridge = new Path();
+        final Path fir = new Path();
         final RectF rect = new RectF();
         float lastW = -1, lastH = -1;
         Shader skySh, sunSh, veilSh;
@@ -104,6 +106,18 @@ public class CraftViews {
         ScenicCardDrawable(Themes.Scene sc, float radiusPx) {
             this.sc = sc;
             this.radiusPx = radiusPx;
+            fir.moveTo(0, -1);
+            for (int i = 1; i <= 3; i++) {
+                fir.lineTo(.055f * i, i / 3f - 1);
+                fir.lineTo(.022f * i, i / 3f - 1);
+            }
+            fir.lineTo(.018f, .15f);
+            fir.lineTo(-.018f, .15f);
+            for (int i = 3; i >= 1; i--) {
+                fir.lineTo(-.022f * i, i / 3f - 1);
+                fir.lineTo(-.055f * i, i / 3f - 1);
+            }
+            fir.close();
         }
 
         private void rebuildCache(Rect b, float w, float h) {
@@ -146,6 +160,14 @@ public class CraftViews {
                 nearHill.lineTo(w, h);
             }
             nearHill.close();
+
+            ridge.reset();
+            ridge.moveTo(w * .54f, h);
+            ridge.lineTo(w * .54f, h * .62f);
+            ridge.cubicTo(w * .68f, h * .42f, w * .74f, h * .55f, w * .82f, h * .39f);
+            ridge.cubicTo(w * .90f, h * .28f, w * .94f, h * .41f, w, h * .24f);
+            ridge.lineTo(w, h);
+            ridge.close();
         }
 
         @Override public void draw(Canvas canvas) {
@@ -167,14 +189,29 @@ public class CraftViews {
             canvas.drawCircle(sunX, h * 0.28f, h * 0.95f, p);
             p.setShader(null);
 
-            p.setColor(0x28FFFFFF);
-            canvas.drawOval(w * 0.36f, h * 0.14f, w * 0.72f, h * 0.44f, p);
-            canvas.drawOval(w * 0.52f, h * 0.22f, w * 0.88f, h * 0.50f, p);
+            float unit = Math.min(w, h);
+            p.setColor(0x24FFF1C3);
+            canvas.drawCircle(w * .84f, h * .26f, unit * .137f, p);
+            p.setColor(0xCCFFF0C9);
+            canvas.drawCircle(w * .84f, h * .26f, unit * .089f, p);
+            p.setColor(sc.hillFar | 0x80000000);
+            canvas.drawPath(ridge, p);
 
             p.setColor(sc.hillFar);
             canvas.drawPath(farHill, p);
             p.setColor(sc.hillNear);
             canvas.drawPath(nearHill, p);
+            p.setColor(0x61304557);
+            for (int i = 0; i < 34; i++) {
+                float x = w * (.63f + .012f * i);
+                float y = h * (.78f - .22f * i / 33 + .023f * (float)Math.sin(i * .46f));
+                float height = unit * (.08f + .12f * ((i * 17) % 11) / 10f);
+                canvas.save();
+                canvas.translate(x, y);
+                canvas.scale(height, height);
+                canvas.drawPath(fir, p);
+                canvas.restore();
+            }
 
             if (sc.style == 2) {
                 // Delicate minimalist flying birds on mint breeze card

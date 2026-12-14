@@ -420,6 +420,17 @@ def test_form(apk):
     press(**row("全部待办"))
     press(**row("切换到清单视图"))
     locate(**row("开始专注 " + second_task))
+    def grip(title):
+        node = locate(**row("拖动排序 " + title))
+        x, y, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
+        return (x + right) // 2, (y + bottom) // 2
+    for source, target in [(second_task, first_task), (first_task, second_task)]:
+        device("input", "swipe", *grip(source), *grip(target), 420)
+        assert grip(source)[1] < grip(target)[1]
+        live = {item["title"]: item for item in task_values().values()}
+        assert live[source]["sortOrder"] < live[target]["sortOrder"]
+    assert task_values() == changed_with_date
+    print("DRAG_OK order=roundtrip alarms=unchanged", flush=True)
     press(**row("切换到重点视图"))
     locate(**row("设为首项 " + second_task))
     assert task_values() == changed_with_date

@@ -561,22 +561,28 @@ function MatchesTask($row,[string]$query){
  }
  return $false
 }
-function MoveVisibleTask($rows,$visible,[string]$id,[int]$direction){
- $allowed=@{}
- foreach($r in $visible){if(!$r.done -and !$r.focused){$allowed[$r.id]=$true}}
+function MoveVisibleTask($rows,$visible,[string]$id,[int]$direction,[string]$targetId=''){
+ $allowed=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+ foreach($r in $visible){if(!$r.done -and !$r.focused){$allowed.Add($r.id,$allowed.Count)}}
  $ordered=@(OrderedTasks $rows)
  $slots=@()
  $pos=-1
  for($i=0;$i -lt $ordered.Count;$i++){
   $entry=$ordered[$i]
-  if($entry.done -or $entry.focused -or !$allowed[$entry.id]){continue}
-  if($entry.id -eq $id){$pos=$slots.Count}
+  if($entry.done -or $entry.focused -or !$allowed.ContainsKey($entry.id)){continue}
+  if($allowed[$entry.id] -ne $slots.Count){return}
+  if($entry.id -ceq $id){$pos=$slots.Count}
   $slots+=$i
  }
- $to=$pos+$direction
- if($pos -lt 0 -or $to -lt 0 -or $to -ge $slots.Count){return}
- $a=$slots[$pos];$b=$slots[$to]
- $ordered[$a],$ordered[$b]=$ordered[$b],$ordered[$a]
+ if($slots.Count -ne $allowed.Count -or $pos -lt 0){return}
+ if($targetId -and !$allowed.ContainsKey($targetId)){return}
+ $to=if($targetId){$allowed[$targetId]}else{$pos+$direction}
+ if($to -eq $pos -or $to -lt 0 -or $to -ge $slots.Count){return}
+ $step=[Math]::Sign($to-$pos)
+ for($i=$pos;$i -ne $to;$i+=$step){
+  $a=$slots[$i];$b=$slots[$i+$step]
+  $ordered[$a],$ordered[$b]=$ordered[$b],$ordered[$a]
+ }
  for($i=0;$i -lt $ordered.Count;$i++){
   $copy=$ordered[$i].PSObject.Copy()
   if(!$copy.done){$copy|Add-Member -NotePropertyName sortOrder -NotePropertyValue $i -Force}
@@ -799,11 +805,11 @@ try{
  $tStats=AddCtrl $pnlToday Label '已完成 0 / 0' 578 26 118 22;$tStats.ForeColor=$C_ACCENT;$tStats.TextAlign='MiddleRight';$tStats.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
 
  # 1A. Home Direct Time-Segment Capture (Resting 40px strip <-> Expanded 126px lifted card)
- $capRest=New-Object Windows.Forms.Panel;$capRest.SetBounds(32,60,664,40);$capRest.BackColor=$C_REC;$capRest.Cursor=[Windows.Forms.Cursors]::Hand;$pnlToday.Controls.Add($capRest)
- $capRestLbl=AddCtrl $capRest Label '＋  写手记    刚才的哪一刻，想留给以后？' 14 10 460 20;$capRestLbl.ForeColor=$C_MUTED;$capRestLbl.Cursor=[Windows.Forms.Cursors]::Hand
- $capRangeBadge=AddCtrl $capRest Label (FmtRange 30) 552 8 100 24;$capRangeBadge.BackColor=$C_CANVAS;$capRangeBadge.ForeColor=$C_SUB;$capRangeBadge.TextAlign='MiddleCenter';$capRangeBadge.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $capRest=New-Object Windows.Forms.Panel;$capRest.SetBounds(32,159,664,36);$capRest.BackColor=$C_REC;$capRest.Cursor=[Windows.Forms.Cursors]::Hand;$pnlToday.Controls.Add($capRest)
+ $capRestLbl=AddCtrl $capRest Label '＋  写手记    刚才的哪一刻，想留给以后？' 14 8 460 20;$capRestLbl.ForeColor=$C_MUTED;$capRestLbl.Cursor=[Windows.Forms.Cursors]::Hand
+ $capRangeBadge=AddCtrl $capRest Label (FmtRange 30) 552 6 100 24;$capRangeBadge.BackColor=$C_CANVAS;$capRangeBadge.ForeColor=$C_SUB;$capRangeBadge.TextAlign='MiddleCenter';$capRangeBadge.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
 
- $capCard=New-Object Windows.Forms.Panel;$capCard.SetBounds(32,60,664,132);$capCard.BackColor=$C_CARD;$capCard.Visible=$false
+ $capCard=New-Object Windows.Forms.Panel;$capCard.SetBounds(32,159,664,132);$capCard.BackColor=$C_CARD;$capCard.Visible=$false
  $capCard.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
  $pnlToday.Controls.Add($capCard)
  $capTimeLbl=AddCtrl $capCard Label '' 14 10 180 22;$capTimeLbl.BackColor=$C_ACCENT_SOFT;$capTimeLbl.ForeColor=$C_ACCENT;$capTimeLbl.TextAlign='MiddleCenter';$capTimeLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
@@ -830,34 +836,50 @@ try{
  $capSave=AddCtrl $capCard Button '记入此刻' 558 98 92 26;StyleBtn $capSave $C_ACCENT $C_ON_ACCENT $null;$capSave.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
 
  # 1B. Current Focus Anchor Strip (recessed warm strip with Tide circular focus ring)
- $focusStrip=New-Object Windows.Forms.Panel;$focusStrip.SetBounds(32,110,664,58);$focusStrip.BackColor=$C_REC;$pnlToday.Controls.Add($focusStrip)
- $fRingFont=New-Object Drawing.Font('Segoe UI',9,[Drawing.FontStyle]::Bold)
- $focusRing=New-Object Windows.Forms.Panel;$focusRing.SetBounds(14,3,52,52);$focusRing.BackColor=$C_REC;$focusRing.Cursor=[Windows.Forms.Cursors]::Hand;$focusStrip.Controls.Add($focusRing)
+ $focusStrip=New-Object Windows.Forms.Panel;$focusStrip.SetBounds(32,60,664,90);$focusStrip.BackColor=$C_REC;$pnlToday.Controls.Add($focusStrip)
+ $fRingFont=New-Object Drawing.Font('Segoe UI',10,[Drawing.FontStyle]::Bold)
+ $focusRing=New-Object Windows.Forms.Panel;$focusRing.SetBounds(16,14,62,62);$focusRing.BackColor=$C_REC;$focusRing.Cursor=[Windows.Forms.Cursors]::Hand;$focusStrip.Controls.Add($focusRing)
  SetDoubleBuffered $focusRing
  $focusRing.Add_Paint({
   param($s,$e)
   $g=$e.Graphics;$g.SmoothingMode='AntiAlias';$g.TextRenderingHint='ClearTypeGridFit'
-  $brIn=New-Object Drawing.SolidBrush($C_CARD);$g.FillEllipse($brIn,3,3,45,45);$brIn.Dispose()
-  $pTrk=New-Object Drawing.Pen($C_LINE,2.6);$g.DrawEllipse($pTrk,3,3,45,45);$pTrk.Dispose()
+  $brIn=New-Object Drawing.SolidBrush($C_CARD);$g.FillEllipse($brIn,3,3,55,55);$brIn.Dispose()
+  $pTrk=New-Object Drawing.Pen($C_LINE,2.6);$g.DrawEllipse($pTrk,3,3,55,55);$pTrk.Dispose()
   $pct=1.0-($script:focusRemainSec/[Math]::Max(1,$script:focusTotalSec))
   $sw=[float][Math]::Max(12,360.0*$pct)
   $pArc=New-Object Drawing.Pen($C_ACCENT,3.0);$pArc.StartCap='Round';$pArc.EndCap='Round'
-  $g.DrawArc($pArc,3,3,45,45,-90,$sw);$pArc.Dispose()
+  $g.DrawArc($pArc,3,3,55,55,-90,$sw);$pArc.Dispose()
   $mm=[int][Math]::Floor($script:focusRemainSec/60);$ss=$script:focusRemainSec%60
   $txt=('{0:00}:{1:00}' -f $mm,$ss)
   $sfC=New-Object Drawing.StringFormat;$sfC.Alignment='Center';$sfC.LineAlignment='Center'
   $brTx=New-Object Drawing.SolidBrush($(if($script:focusRunning){$C_ACCENT}else{$C_INK}))
-  $g.DrawString($txt,$fRingFont,$brTx,[Drawing.RectangleF]::new(0,0,52,52),$sfC);$brTx.Dispose();$sfC.Dispose()
+  $g.DrawString($txt,$fRingFont,$brTx,[Drawing.RectangleF]::new(0,0,62,62),$sfC);$brTx.Dispose();$sfC.Dispose()
  })
- $focusKicker=AddCtrl $focusStrip Label '当前专注' 78 10 140 16;$focusKicker.ForeColor=$C_ACCENT;$focusKicker.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold)
- $focusTitle=AddCtrl $focusStrip Label '在下方选择一件任务设为此刻专注，或直接开启 25 分钟安静专注' 78 28 248 20;$focusTitle.AutoEllipsis=$true;$focusTitle.ForeColor=$C_INK;$focusTitle.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Bold)
- $focus15=AddCtrl $focusStrip Button '15m' 442 16 40 26;$focus25=AddCtrl $focusStrip Button '25m' 486 16 40 26;$focus45=AddCtrl $focusStrip Button '45m' 530 16 40 26
+ $focusKicker=AddCtrl $focusStrip Label '当前专注' 94 20 223 19;$focusKicker.ForeColor=$C_ACCENT;$focusKicker.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold)
+ $focusTitle=AddCtrl $focusStrip Label '自由专注' 94 43 226 29;$focusTitle.AutoEllipsis=$true;$focusTitle.ForeColor=$C_INK;$focusTitle.UseMnemonic=$false;$focusTitle.Font=New-Object Drawing.Font('Microsoft YaHei UI',12,[Drawing.FontStyle]::Bold)
+ $focus15=AddCtrl $focusStrip Button '15m' 442 28 40 34;$focus25=AddCtrl $focusStrip Button '25m' 486 28 40 34;$focus45=AddCtrl $focusStrip Button '45m' 530 28 40 34
  foreach($fb in @($focus15,$focus25,$focus45)){$fb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)}
- $focusToggle=AddCtrl $focusStrip Button '开始专注' 578 15 74 28;StyleBtn $focusToggle $C_ACCENT $C_ON_ACCENT $null;$focusToggle.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $focusToggle=AddCtrl $focusStrip Button '开始专注' 578 25 74 40;StyleBtn $focusToggle $C_ACCENT $C_ON_ACCENT $null;$focusToggle.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
 
+ $focusStrip.Add_Paint({
+  param($sender,$e)
+  $g=$e.Graphics;$g.SmoothingMode='AntiAlias'
+  $w=$sender.Width
+  $path=[Drawing.Drawing2D.GraphicsPath]::new()
+  $path.AddBezier(68,90,($w*.36),41,($w*.45),117,($w*.67),65)
+  $path.AddBezier(($w*.67),65,($w*.74),41,($w*.82),75,$w,11)
+  $path.AddLine($w,11,$w,90);$path.CloseFigure()
+  $mist=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(24,255,255,245))
+  $g.FillPath($mist,$path)
+  $path.Reset()
+  $path.AddBezier(230,90,($w*.63),62,($w*.73),98,$w,54)
+  $path.AddLine($w,54,$w,90);$path.CloseFigure()
+  $g.FillPath($mist,$path)
+  $mist.Dispose();$path.Dispose()
+ })
  $script:focusPlayer=$null
  $script:focusTrack=$null
- $focusMusic=AddCtrl $focusStrip Button '♪ 音乐' 335 15 94 28
+ $focusMusic=AddCtrl $focusStrip Button '♪ 音乐' 330 28 100 34
  $focusMusic.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $focusMusicMenu=New-Object Windows.Forms.ContextMenuStrip
  function CloseFocusMusic {
@@ -988,7 +1010,7 @@ try{
  $actBar=New-Object Windows.Forms.Panel;$actBar.SetBounds(32,566,664,52);$actBar.BackColor=$C_CARD
  $actBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
  $pnlToday.Controls.Add($actBar)
- $actHint=AddCtrl $actBar Label '空格 完成或撤销     ·     双击 编辑     ·     Ctrl + ↑ ↓ 调整顺序     ·     T 加入今天' 14 16 630 20;$actHint.ForeColor=$C_MUTED;$actHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actHint=AddCtrl $actBar Label '拖动右侧六点排序    ·    双击编辑    ·    空格完成或撤销    ·    T 加入今天' 14 16 630 20;$actHint.ForeColor=$C_MUTED;$actHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $actFocus=AddCtrl $actBar Button '设为专注' 12 10 86 32;StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null;$actFocus.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $actDelay=AddCtrl $actBar Button '调整时间 ▾' 196 10 100 32
  $delayMenu=New-Object Windows.Forms.ContextMenuStrip
@@ -1163,6 +1185,8 @@ try{
  $fBody=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  $fBadge=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold)
 
+ $script:taskDrag=$null
+ $script:checkPressed=$null
  $taskList.Add_DrawItem({
   param($s,$e)
   if($e.Index -lt 0 -or $e.Index -ge $script:shown.Count){return}
@@ -1173,14 +1197,17 @@ try{
   $hasEnd=HasTaskDeadline $r
   $overdue=IsTaskOverdue $r ([datetime]::UtcNow.Ticks)
   $brBg=New-Object Drawing.SolidBrush($C_CANVAS);$g.FillRectangle($brBg,$b);$brBg.Dispose()
-  if($sel){
+  $drag=$script:taskDrag
+  $moving=$null -ne $drag -and $drag.active
+  if($moving){$sel=$r.id -ceq $drag.id}
+  if($sel -or $r.focused){
    $gpCard=RoundPath ($b.X+1) ($b.Y+2) ($b.Width-3) ($b.Height-5) 6
-   $brCard=New-Object Drawing.SolidBrush($C_CARD);$g.FillPath($brCard,$gpCard);$brCard.Dispose()
+   $brCard=New-Object Drawing.SolidBrush($(if($r.focused){$C_ACCENT_SOFT}else{$C_CARD}));$g.FillPath($brCard,$gpCard);$brCard.Dispose()
    $pSel=New-Object Drawing.Pen($C_LINE,1);$g.DrawPath($pSel,$gpCard);$pSel.Dispose();$gpCard.Dispose()
    $brRail=New-Object Drawing.SolidBrush($C_ACCENT);$g.FillRectangle($brRail,$b.X+2,$b.Y+10,3,$b.Height-20);$brRail.Dispose()
   }
   if($overdue){
-   $tag=RoundPath ($b.Right-132) ($b.Y+7) 124 24 6
+   $tag=RoundPath ($b.Right-160) ($b.Y+7) 124 24 6
    $shade=New-Object Drawing.SolidBrush($C_URGENT_BG);$g.FillPath($shade,$tag);$shade.Dispose();$tag.Dispose()
   }
   $cx=$b.X+12;$cy=$b.Y+19
@@ -1197,11 +1224,11 @@ try{
   $titleTxt=if($r.focused -and !$r.done){'● '+$r.title}else{[string]$r.title}
   $tFont=if($r.done){$fTitleStrike}elseif($r.focused -or $overdue){$fTitleBold}else{$fTitle}
   $brT=New-Object Drawing.SolidBrush($(if($r.done){$C_MUTED}else{$C_INK}))
-  $g.DrawString($titleTxt,$tFont,$brT,[Drawing.RectangleF]::new($b.X+38,$b.Y+10,$b.Width-170,22),$sfEll);$brT.Dispose()
+  $g.DrawString($titleTxt,$tFont,$brT,[Drawing.RectangleF]::new($b.X+38,$b.Y+10,$b.Width-201,22),$sfEll);$brT.Dispose()
   $sfR=New-Object Drawing.StringFormat;$sfR.Alignment='Far';$sfR.FormatFlags=[Drawing.StringFormatFlags]::NoWrap
-  $cdTxt=if($r.done){'已完成'}elseif($hasEnd){Countdown $at}else{'无截止时间'}
+  $cdTxt=if($r.done){'已完成'}elseif($hasEnd){Countdown $at}else{[string](PlanMinutes $r)+' 分钟'}
   $brCd=New-Object Drawing.SolidBrush($(if($r.done){$C_MUTED}elseif($overdue){$C_URGENT}elseif($r.slot -eq 'evening'){$C_EVE}else{$C_ACCENT}))
-  $g.DrawString($cdTxt,$fBadge,$brCd,[Drawing.RectangleF]::new($b.Right-128,$b.Y+12,116,18),$sfR);$brCd.Dispose();$sfR.Dispose()
+  $g.DrawString($cdTxt,$fBadge,$brCd,[Drawing.RectangleF]::new($b.Right-156,$b.Y+12,116,18),$sfR);$brCd.Dispose();$sfR.Dispose()
   $slotTxt=if($r.slot -eq 'evening'){'今晚'}else{'日间'}
   $leadDesc=(@($r.leads)|ForEach-Object {LeadLabel ([int]$_)}) -join ' / '
   $subTxt=('{0}  ·  {1}' -f $r.topic,$slotTxt)
@@ -1215,8 +1242,19 @@ try{
   }
   if($leadDesc){$subTxt+='  ·  提前 '+$leadDesc}
   $brS=New-Object Drawing.SolidBrush($C_MUTED)
-  $g.DrawString($subTxt,$fSub,$brS,[Drawing.RectangleF]::new($b.X+38,$b.Y+33,$b.Width-52,18),$sfEll);$brS.Dispose();$sfEll.Dispose()
-  if(!$sel){$pSep=New-Object Drawing.Pen($C_REC,1);$g.DrawLine($pSep,$b.X+38,$b.Bottom-1,$b.Right-10,$b.Bottom-1);$pSep.Dispose()}
+  $g.DrawString($subTxt,$fSub,$brS,[Drawing.RectangleF]::new($b.X+38,$b.Y+33,$b.Width-86,18),$sfEll);$brS.Dispose();$sfEll.Dispose()
+  if(!$sel){$pSep=New-Object Drawing.Pen($C_LINE,1);$g.DrawLine($pSep,$b.X+38,$b.Bottom-1,$b.Right-10,$b.Bottom-1);$pSep.Dispose()}
+  if(!$r.done -and !$r.focused){
+   $dots=[Drawing.SolidBrush]::new($(if($sel){$C_ACCENT}else{$C_MUTED}))
+   foreach($x in @(18,24)){foreach($y in @(22,28,34)){$g.FillEllipse($dots,($b.Right-$x),($b.Y+$y),3,3)}}
+   $dots.Dispose()
+   if($moving -and $e.Index -eq $drag.target -and $drag.source -ne $e.Index){
+    $y=if($e.Index -gt $drag.source){$b.Bottom-2}else{$b.Top+2}
+    $mark=[Drawing.Pen]::new($C_ACCENT,3)
+    $g.DrawLine($mark,9,$y,($b.Right-9),$y)
+    $mark.Dispose()
+   }
+  }
  })
 
  $poolList.Add_DrawItem({
@@ -1288,11 +1326,10 @@ try{
    else{StyleBtn $mb $C_REC $C_MUTED $null}
   }
   $capPhotoInfo.Text=if($script:capPhotos.Count -gt 0){"已附 $($script:capPhotos.Count) 张（点此预览）"}else{''}
-  $yOff=if($script:capOpen){92}else{0}
-  $focusStrip.Top=110+$yOff
-  $tFltPanel.Top=178+$yOff
-  $tSep.Top=210+$yOff
-  $taskList.Top=216+$yOff
+  $yOff=if($script:capOpen){96}else{0}
+  $tFltPanel.Top=205+$yOff
+  $tSep.Top=237+$yOff
+  $taskList.Top=243+$yOff
   FitTaskList
  }
  function SetCaptureOpen([bool]$open){
@@ -1301,20 +1338,25 @@ try{
  }
  function SyncFocusUI{
   $ft=$script:rows|Where-Object {!$_.done -and $_.focused}|Select-Object -First 1
+  $phase=if($script:focusRunning){'专注中'}elseif($focusClock.ElapsedTicks -gt 0){'已暂停'}else{'准备专注'}
   if($ft){
-   $focusKicker.Text=if($script:focusRunning){'正在安静专注'}else{'当前专注'}
+   $focusKicker.Text=$phase+'    ·    定位待办  ›'
    $focusTitle.Text=[string]$ft.title
   }else{
-   $focusKicker.Text=if($script:focusRunning){'正在安静专注'}else{'当前专注'}
-   $focusTitle.Text='选定一条待办，或直接开始计时'
+   $focusKicker.Text=$phase+'    ·    '+[int]($script:focusTotalSec/60)+' 分钟'
+   $focusTitle.Text='自由专注'
+  }
+  foreach($control in @($focusKicker,$focusTitle)){
+   $control.Cursor=if($ft){[Windows.Forms.Cursors]::Hand}else{[Windows.Forms.Cursors]::Default}
   }
   $focusRing.Invalidate()
-  StyleBtn $focusMusic $C_CARD $C_ACCENT $C_LINE
+  StyleBtn $focusMusic $band ([Drawing.Color]::White) ([Drawing.Color]::FromArgb(145,168,166))
   $focusToggle.Text=if($script:focusRunning){'暂停'}elseif($focusClock.ElapsedTicks -gt 0){'继续'}else{'开始专注'}
-  StyleBtn $focusToggle $(if($script:focusRunning){$C_CARD}else{$C_ACCENT}) $(if($script:focusRunning){$C_ACCENT}else{$C_ON_ACCENT}) $(if($script:focusRunning){$C_LINE}else{$null})
+  StyleBtn $focusToggle ([Drawing.Color]::White) $band $null
   foreach($pair in @(@($focus15,15),@($focus25,25),@($focus45,45))){
    $on=($script:focusTotalSec -eq ($pair[1]*60))
-   StyleBtn $pair[0] $(if($on){$C_ACCENT_SOFT}else{$C_CANVAS}) $(if($on){$C_ACCENT}else{$C_MUTED}) $null
+   if($on){StyleBtn $pair[0] $C_ACCENT_SOFT $C_ACCENT $null}
+   else{StyleBtn $pair[0] $band ([Drawing.Color]::White) $null}
   }
  }
  function FitTaskList{
@@ -1370,6 +1412,8 @@ try{
   $pnlJournal.Visible=($script:tab -eq 'journal')
  }
  function RefreshToday([switch]$FilterOnly){
+  if($script:taskDrag){StopTaskDrag}
+  $script:checkPressed=$null
   if(!$FilterOnly){$script:rows=@(OrderedTasks @(Records))}
   $query=$findTask.Text.Trim()
   $doneCnt=@($script:rows|Where-Object {$_.done}).Count
@@ -1496,7 +1540,10 @@ try{
   $capInput.BackColor=$C_CARD;$capInput.ForeColor=$C_INK
   foreach($tb in $capTagBtns){StyleBtn $tb $C_ACCENT_SOFT $C_ACCENT $null}
   StyleBtn $capPhotoBtn $C_REC $C_SUB $null;$capPhotoInfo.ForeColor=$C_ACCENT;StyleBtn $capSave $C_ACCENT $C_ON_ACCENT $null
-  $focusStrip.BackColor=$C_REC;$focusRing.BackColor=$C_REC;$focusKicker.ForeColor=$C_ACCENT;$focusTitle.ForeColor=$C_INK
+  $script:band=if($k -eq 'night'){Hex '#203E39'}elseif($k -eq 'linen'){Hex '#824631'}else{Hex '#20514A'}
+  $focusStrip.BackColor=$band;$focusRing.BackColor=$band
+  $focusKicker.ForeColor=Hex '#E1EFEA';$focusTitle.ForeColor=[Drawing.Color]::White
+  $focusTitle.BackColor=[Drawing.Color]::Transparent;$focusKicker.BackColor=[Drawing.Color]::Transparent
   $planTime.ForeColor=$C_ACCENT
   $findTask.BackColor=$C_CARD;$findTask.ForeColor=$C_INK;$findHint.BackColor=$C_CANVAS;$findHint.ForeColor=$C_MUTED
   StyleBtn $findClear $C_REC $C_SUB $null
@@ -1826,8 +1873,22 @@ try{
   SyncFocusPlayback $script:focusPlayer $script:focusRunning $false
   SyncFocusUI
  })
+ function LocateFocus{
+  $ft=$script:rows|Where-Object {!$_.done -and $_.focused}|Select-Object -First 1
+  if(!$ft){return}
+  $script:taskFilter=0
+  $script:selectedTaskId=$ft.id
+  $script:justDone=$null
+  $findTask.Clear()
+  RefreshToday
+  if($taskList.SelectedIndex -ge 0){$taskList.TopIndex=$taskList.SelectedIndex}
+  [void]$taskList.Focus()
+ }
+ $focusKicker.Add_Click({LocateFocus})
+ $focusTitle.Add_Click({LocateFocus})
  $focusRing.Add_Click({$focusToggle.PerformClick()})
  $taskList.Add_SelectedIndexChanged({
+  if($script:taskDrag){return}
   if($taskList.SelectedIndex -ge 0 -and $taskList.SelectedIndex -lt $script:shown.Count){
    if($script:justDone -and $script:shown[$taskList.SelectedIndex].id -ne $script:justDone.id){$script:justDone=$null}
    $script:selectedTaskId=$script:shown[$taskList.SelectedIndex].id}
@@ -1839,9 +1900,74 @@ try{
   if($script:shown[$idx].done){ReopenTask $script:shown[$idx]}
   else{CompleteSelectedTask}
  }
+ function StopTaskDrag{
+  $script:taskDrag=$null
+  $taskList.Cursor=[Windows.Forms.Cursors]::Default
+  $taskList.Invalidate()
+ }
+ function DragIndex($list,$point){
+  if(!$list.ClientRectangle.Contains($point)){return -1}
+  $idx=$list.IndexFromPoint($point)
+  if($idx -lt 0 -or $idx -ge $script:shown.Count){return -1}
+  $row=$script:shown[$idx]
+  if($row.done -or $row.focused){return -1}
+  return $idx
+ }
+ $taskList.Add_MouseDown({
+  param($sender,$e)
+  $script:checkPressed=$null
+  if($script:taskDrag){StopTaskDrag}
+  if($e.Button -ne 'Left'){return}
+  $idx=$sender.IndexFromPoint($e.Location)
+  if($idx -lt 0 -or $idx -ge $script:shown.Count){return}
+  if($e.X -lt 38){$script:checkPressed=$script:shown[$idx].id;return}
+  if($e.X -lt $sender.ClientSize.Width-36 -or (DragIndex $sender $e.Location) -lt 0){return}
+  $script:taskDrag=@{id=$script:shown[$idx].id;source=$idx;start=$e.Y;target=$idx;active=$false}
+  $sender.Capture=$true
+ })
+ $taskList.Add_MouseMove({
+  param($sender,$e)
+  $drag=$script:taskDrag
+  if(!$drag){
+   $hot=$e.X -ge $sender.ClientSize.Width-36 -and (DragIndex $sender $e.Location) -ge 0
+   $sender.Cursor=if($hot){[Windows.Forms.Cursors]::SizeNS}else{[Windows.Forms.Cursors]::Default}
+   return
+  }
+  if($e.Button -ne 'Left'){StopTaskDrag;return}
+  if(!$drag.active -and [Math]::Abs($e.Y-$drag.start) -lt [Windows.Forms.SystemInformation]::DragSize.Height){return}
+  $drag.active=$true
+  $target=DragIndex $sender $e.Location
+  $sender.Cursor=if($target -lt 0){[Windows.Forms.Cursors]::No}else{[Windows.Forms.Cursors]::SizeNS}
+  if($drag.target -ne $target){$drag.target=$target;$sender.Invalidate()}
+ })
+ $taskList.Add_MouseUp({
+  param($sender,$e)
+  $drag=$script:taskDrag
+  if(!$drag){return}
+  $idx=DragIndex $sender $e.Location
+  StopTaskDrag
+  $sender.Capture=$false
+  if($drag.source -ge $script:shown.Count -or $script:shown[$drag.source].id -cne $drag.id){return}
+  $target=if($idx -ge 0){$script:shown[$idx].id}
+  $top=$sender.TopIndex
+  $sender.SelectedIndex=$drag.source
+  SyncTaskActions
+  if($drag.active -and $e.Button -eq 'Left' -and $idx -ge 0 -and $idx -ne $drag.source){
+   ShiftTask 0 $target
+  }
+  if($top -ge 0 -and $top -lt $sender.Items.Count){$sender.TopIndex=$top}
+ })
+ $taskList.Add_MouseCaptureChanged({
+  if(!$taskList.Capture -and $script:taskDrag){
+   [void]$taskList.BeginInvoke([Action]{if(!$taskList.Capture -and $script:taskDrag){StopTaskDrag}})
+  }
+ })
  $taskList.Add_MouseClick({
   param($sender,$e)
-  if($e.Button -eq 'Left' -and $e.X -lt 38 -and $sender.IndexFromPoint($e.Location) -ge 0){ToggleSelectedTask}
+  $idx=$sender.IndexFromPoint($e.Location)
+  if($script:checkPressed -and $e.Button -eq 'Left' -and $e.X -lt 38 -and $idx -ge 0 -and
+     $idx -eq $sender.SelectedIndex -and $script:shown[$idx].id -ceq $script:checkPressed){ToggleSelectedTask}
+  $script:checkPressed=$null
  })
  function ShowDayPlanner{
   $source=@(OrderedTasks @(Records)|Where-Object {!$_.done})
@@ -1997,12 +2123,12 @@ try{
   }catch{Message $_.Exception.Message}
  }
  $actPlan.Add_Click({ToggleDayPlan})
- function ShiftTask([int]$direction){
+ function ShiftTask([int]$direction,[string]$targetId=''){
   $i=$taskList.SelectedIndex
   if($i -lt 0 -or $i -ge $script:shown.Count){return}
   try{
    $id=$script:shown[$i].id
-   $nextRows=@(MoveVisibleTask @(Records) $script:shown $id $direction)
+   $nextRows=@(MoveVisibleTask @(Records) $script:shown $id $direction $targetId)
    if(!$nextRows.Count){SetStatus '已到可移动范围的边界。专注项固定在首位。';return}
    WriteRecords $nextRows
    $script:selectedTaskId=$id
@@ -2116,7 +2242,7 @@ try{
  })
  $taskList.Add_MouseDoubleClick({
   param($sender,$e)
-  if($e.Button -ne 'Left' -or $e.X -lt 38 -or $sender.IndexFromPoint($e.Location) -lt 0){return}
+  if($e.Button -ne 'Left' -or $e.X -lt 38 -or $e.X -ge $sender.ClientSize.Width-36 -or $sender.IndexFromPoint($e.Location) -lt 0){return}
   if($taskList.SelectedIndex -ge 0 -and $taskList.SelectedIndex -lt $script:shown.Count){
    $r=$script:shown[$taskList.SelectedIndex]
    if($r.done){OpenCaptureForTask $r}else{ShowTaskDialog $r}
@@ -2139,6 +2265,14 @@ try{
  $quickNext.Add_Click({SaveQuickTask $true})
  $form.Add_KeyDown({
   param($s,$e)
+  if($script:taskDrag -and $e.KeyCode -eq 'Escape'){
+   $e.SuppressKeyPress=$true
+   $idx=$script:taskDrag.source
+   StopTaskDrag
+   $taskList.Capture=$false
+   $taskList.SelectedIndex=$idx
+   return
+  }
   if($reader.Visible){
    if($e.KeyCode -eq 'Escape'){$e.SuppressKeyPress=$true;CloseReading;return}
    if($e.Alt -and $e.KeyCode -eq 'Left'){$e.SuppressKeyPress=$true;$readPrev.PerformClick();return}

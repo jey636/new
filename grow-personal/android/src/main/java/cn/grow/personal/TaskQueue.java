@@ -53,6 +53,10 @@ final class TaskQueue {
     }
 
     static int move(Context c, String id, int delta, int filter, String setId) throws JSONException {
+        return move(c, id, delta, filter, setId, null);
+    }
+
+    static int move(Context c, String id, int delta, int filter, String setId, List<JSONObject> expected) throws JSONException {
         ArrayList<JSONObject> rows = load(c, false);
         ArrayList<Integer> slots = new ArrayList<>();
         int index = -1;
@@ -62,6 +66,13 @@ final class TaskQueue {
             if (!matches(t, filter, setId, day)) continue;
             if (t.optString("id").equals(id)) index = slots.size();
             slots.add(i);
+        }
+        if (expected != null) {
+            if (slots.size() != expected.size()) throw new JSONException("列表已变化，请重新排序");
+            for (int i = 0; i < slots.size(); i++) {
+                if (!rows.get(slots.get(i)).getString("id").equals(expected.get(i).getString("id")))
+                    throw new JSONException("列表已变化，请重新排序");
+            }
         }
         if (index < 0) throw new JSONException("列表已变化，请重新选择");
         int dest = Math.max(0, Math.min(slots.size() - 1, index + delta));

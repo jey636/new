@@ -2,13 +2,13 @@ plugins { id 'com.android.application' version '8.7.3' }
 android {
  namespace 'cn.grow.personal'
  compileSdk 35
- defaultConfig { applicationId 'cn.grow.personal.focus'; minSdk 26; targetSdk 35; versionCode 13; versionName '1.2.0' }
+ defaultConfig { applicationId 'cn.grow.personal.focus'; minSdk 26; targetSdk 35; versionCode 14; versionName '1.3.0' }
  buildTypes {
      preview {
          initWith debug
-         applicationIdSuffix '.flowdesk'
-         versionNameSuffix '-flowdesk'
-         manifestPlaceholders = [appTitle: '向内生长·排序']
+         applicationIdSuffix '.studio'
+         versionNameSuffix '-studio'
+         manifestPlaceholders = [appTitle: '向内生长·预览']
      }
  }
  defaultConfig.manifestPlaceholders = [appTitle: '向内生长·专注']

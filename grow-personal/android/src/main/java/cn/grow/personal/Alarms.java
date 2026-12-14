@@ -10,6 +10,8 @@ import java.util.*;
 public class Alarms extends BroadcastReceiver {
     static final String FIRE = "cn.grow.personal.FIRE", CHANNEL = "deadlines";
     static final String FOCUS_END = "cn.grow.personal.FOCUS_END";
+    static final String WORK_FIRE = "cn.grow.personal.WORK_FIRE";
+    static final String ACT_WORK_SNOOZE = "cn.grow.personal.ACT_WORK_SNOOZE";
     static final String ACT_DONE = "cn.grow.personal.ACT_DONE";
     static final String ACT_SNOOZE = "cn.grow.personal.ACT_SNOOZE";
     static final long LATE_LIMIT = 24L * 60 * 60 * 1000;
@@ -78,6 +80,7 @@ public class Alarms extends BroadcastReceiver {
             }
             plan(c, t, false);
         } catch (Exception ignored) {}
+        WorkSchedule.restoreAll(c);
         return missing;
     }
 
@@ -131,6 +134,8 @@ public class Alarms extends BroadcastReceiver {
         if (i == null) return;
         String act = i.getAction();
         if (FOCUS_END.equals(act)) { focusFinished(c, i); return; }
+        if (WORK_FIRE.equals(act)) { WorkSchedule.handleWorkAlarmFire(c, i); return; }
+        if (ACT_WORK_SNOOZE.equals(act)) { WorkSchedule.handleWorkSnooze(c, i); return; }
         if (ACT_DONE.equals(act)) {
             try {
                 String id = i.getStringExtra("id");
@@ -219,13 +224,18 @@ public class Alarms extends BroadcastReceiver {
                 .setData(Uri.parse("grow://snooze/" + id)).putExtra("id", id);
             PendingIntent piSnooze = PendingIntent.getBroadcast(c, 3, snzIn, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
-            String text = late ? (now - end < 60000L ? "已到结束时间，完成后点「标记完成」" : "已过结束时间 " + Main.time(end))
-                               : "结束时间 " + Main.time(end) + " · 提前 " + leadLabel(lead);
+            String rawTitle = t.getString("title");
+            String notifTitle = late
+                ? (now - end < 60000L ? "⏰ 任务已到截止时间：" + rawTitle : "⏰ 任务已超时：" + rawTitle)
+                : "⏰ 即将截止：" + rawTitle;
+            String text = late
+                ? (now - end < 60000L ? "已到截止时间 " + Main.time(end) + "，完成后点「标记完成」或「顺延30分」" : "已过截止时间 " + Main.time(end))
+                : "还剩 " + leadLabel(lead) + " 截止（" + Main.time(end) + "）· 点此专注或顺延";
             if (late) cancelTaskNotifications(c, id, t);
             Notification notice = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notify_sprout)
                 .setColor(0xFF3A7AFE)
-                .setContentTitle(t.getString("title"))
+                .setContentTitle(notifTitle)
                 .setContentText(text)
                 .addAction(new Notification.Action.Builder(null, "开始专注", piFocus).build())
                 .addAction(new Notification.Action.Builder(null, "标记完成", piDone).build())

@@ -98,6 +98,7 @@ public class CraftViews {
         final Path farHill = new Path();
         final Path nearHill = new Path();
         final Path ridge = new Path();
+        final Path snowCap = new Path();
         final Path fir = new Path();
         final RectF rect = new RectF();
         float lastW = -1, lastH = -1;
@@ -168,6 +169,12 @@ public class CraftViews {
             ridge.cubicTo(w * .90f, h * .28f, w * .94f, h * .41f, w, h * .24f);
             ridge.lineTo(w, h);
             ridge.close();
+
+            snowCap.reset();
+            snowCap.moveTo(w * 0.56f, h * 0.24f);
+            snowCap.lineTo(w * 0.525f, h * 0.37f);
+            snowCap.lineTo(w * 0.595f, h * 0.36f);
+            snowCap.close();
         }
 
         @Override public void draw(Canvas canvas) {
@@ -201,6 +208,17 @@ public class CraftViews {
             canvas.drawPath(farHill, p);
             p.setColor(sc.hillNear);
             canvas.drawPath(nearHill, p);
+            if (sc.style == 4 || sc.style == 1) {
+                // Crisp sunlit snow-peak facets on alpine cards (cached Path)
+                p.setColor(0x52FFFFFF);
+                canvas.drawPath(snowCap, p);
+            } else if (sc.style == 3 || sc.style == 5) {
+                // Subtle twilight stars
+                p.setColor(0x88FFFFFF);
+                canvas.drawCircle(w * 0.62f, h * 0.20f, Math.max(1.6f, unit * 0.015f), p);
+                canvas.drawCircle(w * 0.72f, h * 0.14f, Math.max(1.2f, unit * 0.011f), p);
+                canvas.drawCircle(w * 0.51f, h * 0.27f, Math.max(1.1f, unit * 0.010f), p);
+            }
             p.setColor(0x61304557);
             for (int i = 0; i < 34; i++) {
                 float x = w * (.63f + .012f * i);

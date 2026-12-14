@@ -129,6 +129,39 @@ public class Store {
     }
     static void setAmbientSound(Context c, String s) { settingsDb(c).edit().putString("ambientSound", s).apply(); }
 
+    static String getCustomAudioUri(Context c) {
+        try { return settingsDb(c).getString("customAudioUri", ""); } catch (Exception e) { return ""; }
+    }
+    static String getCustomAudioName(Context c) {
+        try { return settingsDb(c).getString("customAudioName", ""); } catch (Exception e) { return ""; }
+    }
+    static void setCustomAudio(Context c, String uri, String name) {
+        settingsDb(c).edit()
+            .putString("customAudioUri", uri == null ? "" : uri)
+            .putString("customAudioName", name == null ? "" : name)
+            .apply();
+    }
+    static String queryDisplayName(Context c, Uri uri) {
+        if (uri == null) return "本地音乐";
+        try (android.database.Cursor cur = c.getContentResolver().query(uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cur != null && cur.moveToFirst()) {
+                String n = cur.getString(0);
+                if (n != null && !n.trim().isEmpty()) {
+                    int dot = n.lastIndexOf('.');
+                    return dot > 0 ? n.substring(0, dot) : n;
+                }
+            }
+        } catch (Throwable ignored) {}
+        String seg = uri.getLastPathSegment();
+        if (seg != null && !seg.isEmpty()) {
+            int slash = seg.lastIndexOf('/');
+            if (slash >= 0 && slash + 1 < seg.length()) seg = seg.substring(slash + 1);
+            int dot = seg.lastIndexOf('.');
+            return dot > 0 ? seg.substring(0, dot) : seg;
+        }
+        return "本地音乐";
+    }
+
     static String getUserMotto(Context c) {
         try { return settingsDb(c).getString("userMotto", "千里之行，始于足下"); } catch (Exception e) { return "千里之行，始于足下"; }
     }

@@ -1,13 +1,15 @@
 package cn.grow.personal;
 
+import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
 import java.util.Random;
 
-/** Built-in focus sounds and the offline soundscape renderer. */
+/** Built-in focus sounds, curated online streams, and the offline soundscape renderer. */
 public class AmbientAudio {
     static final String DEFAULT_KEY = "waltz";
+    static final String KEY_LOCAL = "local";
     static final String[][] SOUNDS = {
         {DEFAULT_KEY, "圆舞曲", "钢琴", "2:44"},
         {"prelude", "前奏曲", "钢琴", "1:19"},
@@ -30,6 +32,15 @@ public class AmbientAudio {
         R.raw.bamboo_moon, R.raw.deep_space, R.raw.sunset_beats
     };
 
+    /** Verified HTTPS royalty-free focus tracks (Kevin MacLeod / Incompetech, CC-BY 4.0). */
+    static final String[][] ONLINE_TRACKS = {
+        {"net_gymnopedie", "萨蒂 · 裸体歌舞", "古典钢琴", "3:07", "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Gymnopedie%20No%201.mp3"},
+        {"net_calmant", "静谧琴语", "舒缓钢琴", "3:11", "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Calmant.mp3"},
+        {"net_meditation", "冥想即兴曲", "冥想纯音", "3:43", "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Meditation%20Impromptu%2003.mp3"},
+        {"net_bluepaint", "静蓝画室", "柔和氛围", "2:19", "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Blue%20Paint.mp3"},
+        {"net_ethereal", "空灵云境", "长时深度", "14:43", "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Ethereal%20Relaxation.mp3"}
+    };
+
     static int recordingOf(String key) {
         for (int i = 0; i < RECORDINGS.length; i++) {
             if (SOUNDS[i][0].equals(key)) return RECORDINGS[i];
@@ -37,12 +48,34 @@ public class AmbientAudio {
         return 0;
     }
 
+    static String onlineUrlOf(String key) {
+        if (key == null) return null;
+        for (String[] track : ONLINE_TRACKS) {
+            if (track[0].equals(key)) return track[4];
+        }
+        return null;
+    }
+
+    static boolean isOnline(String key) { return onlineUrlOf(key) != null; }
+    static boolean isLocal(String key) { return KEY_LOCAL.equals(key); }
+    static boolean isExtended(String key) { return isOnline(key) || isLocal(key); }
+
     private volatile Thread worker;
     private volatile float gain = 0.45f;
 
     static String labelOf(String key) {
         for (String[] sound : SOUNDS) if (sound[0].equals(key)) return sound[1];
+        for (String[] track : ONLINE_TRACKS) if (track[0].equals(key)) return track[1];
+        if (KEY_LOCAL.equals(key)) return "本地音乐";
         return SOUNDS[0][1];
+    }
+
+    static String labelOf(Context c, String key) {
+        if (KEY_LOCAL.equals(key) && c != null) {
+            String name = Store.getCustomAudioName(c);
+            if (!name.isEmpty()) return "本地 · " + name;
+        }
+        return labelOf(key);
     }
 
     void setGain(float value) { gain = value; }

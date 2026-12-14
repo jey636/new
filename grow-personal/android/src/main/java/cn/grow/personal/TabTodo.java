@@ -206,6 +206,61 @@ public class TabTodo {
             m.text(m.page, "今天还剩 " + planned + " 项  ·  预计 " + Store.formatDurationCn(minutesLeft), 13, m.SUB, true)
                 .setPadding(m.dp(3), 0, 0, m.dp(9));
         }
+
+        // Approaching-Deadline Alert Strip (only shown when tasks are overdue or due within 24h)
+        if (m.filterSetId == null || m.filterSetId.isEmpty()) {
+            ArrayList<JSONObject> urgentDue = WorkSchedule.upcomingDeadlines(m, 24L * 3600000L);
+            if (!urgentDue.isEmpty()) {
+                JSONObject topDue = urgentDue.get(0);
+                long nowMs = System.currentTimeMillis();
+                long leftMs = topDue.optLong("end") - nowMs;
+                boolean isLate = leftMs <= 0;
+                LinearLayout dueStrip = new LinearLayout(m);
+                dueStrip.setOrientation(LinearLayout.HORIZONTAL);
+                dueStrip.setGravity(Gravity.CENTER_VERTICAL);
+                dueStrip.setBackground(m.round(isLate ? m.URGENT_BG : m.AMBER_BG, 0, 15));
+                dueStrip.setPadding(m.dp(14), m.dp(10), m.dp(10), m.dp(10));
+                dueStrip.setOnClickListener(v -> WorkSchedule.showCenterSheet(m));
+                m.page.addView(dueStrip, m.vParams(0, 10));
+
+                LinearLayout dInfo = new LinearLayout(m);
+                dInfo.setOrientation(LinearLayout.VERTICAL);
+                dueStrip.addView(dInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                String headTxt = (isLate ? "工作任务已超时 · " : "工作任务即将截止 · ")
+                    + WorkSchedule.formatRemaining(topDue.optLong("end"), nowMs);
+                TextView dh = m.text(dInfo, headTxt, 12.5f, isLate ? m.URGENT : m.AMBER_INK, true);
+                dh.setFontFeatureSettings("tnum");
+                String subTxt = "「" + topDue.optString("title") + "」"
+                    + (urgentDue.size() > 1 ? (" · 另有 " + (urgentDue.size() - 1) + " 项即将截止") : (" · 截止 " + Main.shortTime(topDue.optLong("end"))));
+                TextView ds = m.text(dInfo, subTxt, 11.5f, m.SUB, false);
+                ds.setMaxLines(1);
+                ds.setEllipsize(TextUtils.TruncateAt.END);
+                ds.setPadding(0, m.dp(2), m.dp(6), 0);
+
+                Button goBtn = m.styledButton(dueStrip, "立即专注", isLate ? m.URGENT : m.ACCENT, m.ON_ACCENT, 0, 11, 10, 6, v -> {
+                    m.launchFocus(topDue, topDue.optInt("scene", 0));
+                });
+                goBtn.setTextSize(11.5f);
+                CraftViews.attachPressScale(goBtn);
+            }
+            if (m.todoFilter == 2) {
+                LinearLayout wsCard = new LinearLayout(m);
+                wsCard.setOrientation(LinearLayout.HORIZONTAL);
+                wsCard.setGravity(Gravity.CENTER_VERTICAL);
+                wsCard.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 15));
+                wsCard.setPadding(m.dp(14), m.dp(11), m.dp(12), m.dp(11));
+                wsCard.setOnClickListener(v -> WorkSchedule.showCenterSheet(m));
+                CraftViews.attachPressScale(wsCard);
+                m.page.addView(wsCard, m.vParams(0, 10));
+
+                LinearLayout wInfo = new LinearLayout(m);
+                wInfo.setOrientation(LinearLayout.VERTICAL);
+                wsCard.addView(wInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                m.text(wInfo, "定时工作闹钟 & 截止预警中心", 13.5f, m.INK, true);
+                m.text(wInfo, WorkSchedule.summaryForProfile(m), 11.5f, m.MUTED, false).setPadding(0, m.dp(2), 0, 0);
+                m.text(wsCard, "设置 ›", 12, m.ACCENT, true);
+            }
+        }
         // Upcoming Future Countdown Mini Banner (if user created any)
         ArrayList<JSONObject> cds = Store.loadCountdowns(m);
         if (!dayView && !cds.isEmpty() && (m.filterSetId == null || m.filterSetId.isEmpty())) {
@@ -1219,8 +1274,15 @@ public class TabTodo {
                     LinearLayout card = TabAnalytics.frostedCard(m);
                     LinearLayout head = new LinearLayout(m);
                     head.setGravity(Gravity.CENTER_VERTICAL);
-                    card.addView(head);
-                    TextView label = m.text(head, s.optString("name"), 18, m.INK, true);
+                    card.addView(head, m.vParams(0, 6));
+                    TextView badge = m.text(head, String.valueOf(count), 13.5f, Color.WHITE, true);
+                    badge.setGravity(Gravity.CENTER);
+                    badge.setFontFeatureSettings("tnum");
+                    badge.setBackground(m.round(color, 0, 11));
+                    LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(m.dp(34), m.dp(34));
+                    bLp.setMargins(0, 0, m.dp(11), 0);
+                    badge.setLayoutParams(bLp);
+                    TextView label = m.text(head, s.optString("name"), 17.5f, m.INK, true);
                     label.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
                     label.setMaxLines(2);
                     label.setEllipsize(TextUtils.TruncateAt.END);
@@ -1478,6 +1540,12 @@ public class TabTodo {
             if (holder[0] != null) holder[0].dismiss();
             TaskSearch.open(m);
         });
+
+        Button bWork = m.styledButton(box, "⏰  定时工作与截止预警", m.ACCENT_SOFT, m.ACCENT, 0, 14, 14, 12, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            WorkSchedule.showCenterSheet(m);
+        });
+        bWork.setLayoutParams(m.vParams(0, 8));
 
         Button bNote = m.styledButton(box, "✎  快速记一条经历手记", m.RECESSED, m.INK, 0, 14, 14, 12, v -> {
             if (holder[0] != null) holder[0].dismiss();

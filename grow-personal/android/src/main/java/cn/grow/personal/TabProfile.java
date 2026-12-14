@@ -46,9 +46,12 @@ public class TabProfile {
         hTop.addView(hInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         m.text(hInfo, "向内生长", 17.5f, m.INK, true);
 
+        HorizontalScrollView badgeScroll = new HorizontalScrollView(m);
+        badgeScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout badges = new LinearLayout(m);
         badges.setOrientation(LinearLayout.HORIZONTAL);
-        hInfo.addView(badges, m.vParams(5, 0));
+        badgeScroll.addView(badges);
+        hInfo.addView(badgeScroll, m.vParams(5, 0));
         addMiniPill(m, badges, "共专注 " + g.totalFocusDays + " 天", m.ACCENT_SOFT, m.ACCENT);
         addMiniPill(m, badges, "连续 " + g.streakDays + " 天", m.RECESSED, m.SUB);
         ArrayList<Store.BadgeInfo> medalList = Store.evaluateBadges(g);
@@ -231,7 +234,7 @@ public class TabProfile {
         addIndentedDivider(m, grpFocus);
 
         final String curSound = Store.getAmbientSound(m);
-        LinearLayout sndHead = addInlineHeader(m, grpFocus, 0xFFED9A3B, "sound", "专注音乐", AmbientAudio.labelOf(curSound) + "  ·  换曲 ›");
+        LinearLayout sndHead = addInlineHeader(m, grpFocus, 0xFFED9A3B, "sound", "专注音乐", AmbientAudio.labelOf(m, curSound) + "  ·  在线/本地曲库 ›");
         TextView previewBtn = m.text(sndHead, m.soundPreview != null ? "■ 停止" : "▶ 试听", 11.5f, m.soundPreview != null ? m.ON_ACCENT : m.ACCENT, true);
         previewBtn.setBackground(m.round(m.soundPreview != null ? m.ACCENT : m.ACCENT_SOFT, 0, 12));
         previewBtn.setPadding(m.dp(11), m.dp(5), m.dp(11), m.dp(5));
@@ -243,20 +246,11 @@ public class TabProfile {
         });
         CraftViews.attachPressScale(previewBtn);
 
-        sndHead.setOnClickListener(v -> {
-            String[] labels = new String[AmbientAudio.SOUNDS.length];
-            int selected = -1;
-            for (int i = 0; i < labels.length; i++) {
-                String[] sound = AmbientAudio.SOUNDS[i];
-                labels[i] = sound[1] + "   ·   " + sound[2];
-                if (sound[0].equals(curSound)) selected = i;
-            }
-            AlertDialog dialog = CraftViews.createGlassMenu(m, m.th, m.liquidGlass, "设置默认曲目", labels,
-                selected, pick -> chooseSound(m, pick));
-            m.trackDialog(dialog);
-            dialog.show();
-        });
+        sndHead.setOnClickListener(v -> showMusicLibrarySheet(m));
         addIndentedDivider(m, grpFocus);
+
+        // 2.25 定时工作与截止预警
+        addSettingRow(m, grpFocus, 0xFF2B8A6E, "clock", "定时工作与截止提醒", WorkSchedule.summaryForProfile(m), true, v -> WorkSchedule.showCenterSheet(m));
 
         // 2.3 启动首屏 (Direct 1-Tap 4-Pill Strip)
         int stTab = Math.max(0, Math.min(3, Store.getStartupTab(m)));
@@ -276,8 +270,144 @@ public class TabProfile {
 
         String verStr = Updater.currentVersionName(m);
         addSettingRow(m, grpApp, 0xFF2F80ED, "update", "检查更新", "当前 v" + verStr + " · 点此检测并应用内直接安装", true, v -> Updater.showUpdateSheet(m));
+
+        // Interactive Cookie & Credential Quick-Paste / Manage Row
+        LinearLayout ckRow = addInlineHeader(m, grpApp, 0xFFE68A2E, "key", "Cookie 与凭证", Updater.cookieSummary(m));
+        ckRow.setPadding(0, m.dp(12), 0, m.dp(12));
+        TextView pasteBtn = m.text(ckRow, "粘贴", 11.5f, m.ACCENT, true);
+        pasteBtn.setBackground(m.round(m.ACCENT_SOFT, 0, 11));
+        pasteBtn.setPadding(m.dp(10), m.dp(5), m.dp(10), m.dp(5));
+        pasteBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if (Updater.pasteCredentialFromClipboard(m)) m.home();
+        });
+        CraftViews.attachPressScale(pasteBtn);
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pLp.setMargins(m.dp(6), 0, m.dp(6), 0);
+        pasteBtn.setLayoutParams(pLp);
+
+        TextView mgrBtn = m.text(ckRow, "管理 ›", 11.5f, m.SUB, true);
+        mgrBtn.setBackground(m.round(m.RECESSED, 0, 11));
+        mgrBtn.setPadding(m.dp(10), m.dp(5), m.dp(10), m.dp(5));
+        mgrBtn.setOnClickListener(v -> Updater.showCookieManagerSheet(m));
+        CraftViews.attachPressScale(mgrBtn);
+        ckRow.setOnClickListener(v -> Updater.showCookieManagerSheet(m));
+        addIndentedDivider(m, grpApp);
+
         addSettingRow(m, grpApp, 0xFF5856D6, "backup", "数据导入与备份", "CSV 任务表格 · 跨端 JSON 备份", true, v -> m.showBackupMenu());
         addSettingRow(m, grpApp, 0xFF6E7B8B, "info", "关于向内生长", "当前 v" + verStr + " · 纯本地数据 · 手动按需更新", false, v -> showAboutSheet(m));
+    }
+
+    static void showMusicLibrarySheet(Main m) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        ScrollView sv = new ScrollView(m);
+        LinearLayout box = new LinearLayout(m);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(18));
+        sv.addView(box);
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        String curSound = Store.getAmbientSound(m);
+
+        LinearLayout head = new LinearLayout(m);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        box.addView(head, m.vParams(0, 4));
+        TextView ht = m.text(head, "专注音乐曲库", 18, m.INK, true);
+        ht.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView prv = m.text(head, m.soundPreview != null ? "■ 停止试听" : "▶ 试听当前", 12, m.soundPreview != null ? m.ON_ACCENT : m.ACCENT, true);
+        prv.setBackground(m.round(m.soundPreview != null ? m.ACCENT : m.ACCENT_SOFT, 0, 12));
+        prv.setPadding(m.dp(11), m.dp(6), m.dp(11), m.dp(6));
+        prv.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if (m.soundPreview != null) m.stopSoundPreview();
+            else m.previewSound(Store.getAmbientSound(m));
+            if (holder[0] != null) holder[0].dismiss();
+            m.home();
+            showMusicLibrarySheet(m);
+        });
+        CraftViews.attachPressScale(prv);
+
+        m.text(box, "当前默认：" + AmbientAudio.labelOf(m, curSound), 12, m.MUTED, false)
+            .setPadding(0, 0, 0, m.dp(12));
+
+        // Section 1: 6 Offline Built-in Tracks
+        m.text(box, "离线内置精品 · 6 首（零流量即开即播）", 12.5f, m.SUB, true).setPadding(0, 0, 0, m.dp(8));
+        addMusicGrid(m, box, AmbientAudio.SOUNDS, 0, AmbientAudio.RECORDINGS.length, false, curSound, holder);
+
+        // Section 2: 5 Curated Online Focus Tracks
+        m.text(box, "网络精选纯音乐 · 5 首（在线直连 · 断网自动回退）", 12.5f, m.SUB, true).setPadding(0, m.dp(10), 0, m.dp(8));
+        addMusicGrid(m, box, AmbientAudio.ONLINE_TRACKS, 0, AmbientAudio.ONLINE_TRACKS.length, true, curSound, holder);
+
+        // Section 3: Local Phone Audio Import
+        m.text(box, "手机本地音乐（MP3 / M4A / FLAC）", 12.5f, m.SUB, true).setPadding(0, m.dp(10), 0, m.dp(8));
+        String localUri = Store.getCustomAudioUri(m);
+        String localName = Store.getCustomAudioName(m);
+        if (!localUri.isEmpty()) {
+            boolean on = AmbientAudio.KEY_LOCAL.equals(curSound);
+            Button locBtn = m.styledButton(box, (on ? "✓  " : "♪  ") + "本地音乐 · " + (localName.isEmpty() ? "已导入音频" : localName),
+                on ? m.ACCENT_SOFT : m.RECESSED, on ? m.ACCENT : m.INK, on ? m.ACCENT : 0, 12, 14, 10, v -> {
+                    Store.setAmbientSound(m, AmbientAudio.KEY_LOCAL);
+                    m.previewSound(AmbientAudio.KEY_LOCAL);
+                    if (holder[0] != null) holder[0].dismiss();
+                    m.home();
+                });
+            locBtn.setLayoutParams(m.vParams(0, 8));
+        }
+        Button pickBtn = m.styledButton(box, localUri.isEmpty() ? "＋ 从手机选择本地音乐文件" : "更换手机本地音乐文件",
+            m.ACCENT_SOFT, m.ACCENT, 0, 12, 14, 10, v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                m.pickCustomMusic();
+            });
+        pickBtn.setLayoutParams(m.vParams(0, 10));
+
+        // Section 4: 8 Nature Soundscapes
+        m.text(box, "沉浸自然环境音 · 8 种", 12.5f, m.SUB, true).setPadding(0, m.dp(4), 0, m.dp(8));
+        addMusicGrid(m, box, AmbientAudio.SOUNDS, AmbientAudio.RECORDINGS.length, AmbientAudio.SOUNDS.length, false, curSound, holder);
+
+        Button done = m.styledButton(box, "完成", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 11, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+        });
+        done.setLayoutParams(m.vParams(6, 0));
+        CraftViews.attachPressScale(done);
+
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
+        holder[0] = d;
+        m.trackDialog(d);
+        d.show();
+    }
+
+    private static void addMusicGrid(Main m, LinearLayout parent, String[][] source, int start, int end,
+                                     boolean online, String curSound, AlertDialog[] holder) {
+        for (int i = start; i < end; i += 2) {
+            LinearLayout row = new LinearLayout(m);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            parent.addView(row, m.vParams(0, 8));
+            for (int c = 0; c < 2 && i + c < end; c++) {
+                String[] item = source[i + c];
+                String key = item[0];
+                boolean on = key.equals(curSound);
+                String sub = item.length >= 4 ? (item[2] + " · " + item[3] + (online ? " 在线" : "")) : item[2];
+                LinearLayout tile = new LinearLayout(m);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setGravity(Gravity.CENTER_HORIZONTAL);
+                tile.setBackground(m.round(on ? m.ACCENT_SOFT : m.RECESSED, on ? m.ACCENT : 0, 13));
+                tile.setPadding(m.dp(10), m.dp(10), m.dp(10), m.dp(10));
+                tile.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    Store.setAmbientSound(m, key);
+                    m.previewSound(key);
+                    if (holder[0] != null) holder[0].dismiss();
+                    m.home();
+                });
+                CraftViews.attachPressScale(tile);
+                m.text(tile, (on ? "✓ " : "") + item[1], 13.5f, on ? m.ACCENT : m.INK, true).setGravity(Gravity.CENTER);
+                m.text(tile, sub, 11, on ? m.ACCENT : m.MUTED, false).setPadding(0, m.dp(3), 0, 0);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (c == 0) lp.setMargins(0, 0, m.dp(8), 0);
+                row.addView(tile, lp);
+            }
+        }
     }
 
     static LinearLayout addInlineHeader(Main m, LinearLayout group, int iconColor, String glyph, String title, String sub) {
@@ -871,7 +1001,7 @@ public class TabProfile {
 
         String ver = Updater.currentVersionName(m);
         m.text(box, "关于向内生长 v" + ver, 17.5f, m.INK, true);
-        m.text(box, "本地优先的个人专注、习惯与准点提醒工具。\n\n• 专注、任务与手记 100% 存储在手机本地，无需注册登录\n• 支持跨设备导出/导入 JSON 备份（与 Windows 桌面端完全互通）\n• 6 首离线曲目来自 craftonautJP 和 Open Lo-Fi（CC0），另有 8 种环境音\n• 联网权限仅在手动点击「检查更新」时访问 GitHub Releases", 13.5f, m.SUB, false)
+        m.text(box, "本地优先的个人专注、定时工作与任务截止提醒工具。\n\n• 专注、任务、手记与定时工作计划 100% 存储在手机本地，无需注册登录\n• 支持每日/工作日定时工作闹钟，以及任务临近截止的多次提前预警\n• 支持跨设备导出/导入 JSON 备份（与 Windows 桌面端完全互通）\n• 6 首离线曲目来自 craftonautJP 与 Open Lo-Fi（CC0），5 首网络精选曲目来自 Incompetech（CC-BY 4.0），支持导入手机本地音频与 8 种自然环境音\n• 联网仅在手动「检查更新」或播放网络精选曲目时按需发起", 13.5f, m.SUB, false)
             .setPadding(0, m.dp(10), 0, m.dp(16));
 
         final AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);

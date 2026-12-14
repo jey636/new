@@ -20,7 +20,14 @@ Android 8.0 及以上可安装。Windows 用户请完整解压后双击 `Grow.cm
 散步,健康,,
 ```
 
+## 核心功能（v1.3.0）
+
+- **定时工作与任务截止预警**：支持设置每日 / 工作日 / 一次性定时工作闹钟（含「09:30 上午开工」「14:00 午后专注」「17:30 截止核对」快捷模板），首页临近 24 小时截止自动弹出预警条，通知栏支持「立即专注 / 标记完成 / 顺延 30 分」与一键自测。
+- **全能专注音乐库**：内置 6 首离线精品音乐 + 5 首网络精选纯音乐（断网自动切回离线圆舞曲）+ 8 种自然环境音，并支持从手机本地导入 MP3 / M4A / FLAC。
+- **日计划与清单体验**：支持重点视图 / 清单视图切换、拖拽排序、子步骤清单、长手记静读与草稿恢复、桌面小组件、自定义底部图标、Cookie 与外观调色台。
+
 ## 音乐来源
 
 - 两端都可以离线循环播放肖邦的《a 小调圆舞曲》和《A 大调前奏曲》。[录音由 craftonautJP 以 CC0 公开](https://github.com/craftonautJP/imperfect-piano-performances/tree/39477ee7dd2fe256c0c5547ff95f8083717b52ee)。
 - 《雨中萨克斯》《竹间月》《深空》《日落节拍》分别采用 Saxophone in the Rain、Moon Through Bamboo、Deep Space Loop 和 Sunset Offbeat。四首 AI 生成曲目来自 [Open Lo-Fi（CC0）](https://github.com/btahir/open-lofi)，采用[离线 MP3 版本](https://github.com/MdShahnawazSheikh/thaxas-lofi/tree/acd12b60f1d561b5093097921c6d1de906ed2397)。
+- 安卓端「网络精选纯音乐」5 首直连曲目（*Gymnopédie No. 1*、*Calmant*、*Meditation Impromptu 03*、*Blue Paint*、*Ethereal Relaxation*）由 Kevin MacLeod ([incompetech.com](https://incompetech.com/)) 以 CC-BY 4.0 授权发布。

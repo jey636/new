@@ -37,6 +37,7 @@ public class Main extends Activity {
     static final int REQ_EXPORT_BACKUP = 103;
     static final int REQ_IMPORT_BACKUP = 104;
     static final int REQ_IMPORT_CSV = 105;
+    static final int REQ_PICK_MUSIC = 106;
     static volatile boolean crashHandlerInstalled = false;
 
     // App State
@@ -833,7 +834,9 @@ public class Main extends Activity {
         });
     }
 
-    void editTask(JSONObject old) {
+    void editTask(JSONObject old) { editTask(old, false); }
+
+    void editTask(JSONObject old, boolean defaultDeadlineOn) {
         if (isFinishing() || isDestroyed()) return;
         ScrollView formScroll = new ScrollView(this);
         LinearLayout form = new LinearLayout(this);
@@ -886,7 +889,7 @@ public class Main extends Activity {
         });
 
         // Optional OS Deadline Reminder Toggle ("定时功能")
-        final boolean[] hasRem = {old != null && old.optBoolean("hasDeadline", old.optJSONArray("leads") != null && old.optJSONArray("leads").length() > 0)};
+        final boolean[] hasRem = {defaultDeadlineOn || (old != null && old.optBoolean("hasDeadline", old.optJSONArray("leads") != null && old.optJSONArray("leads").length() > 0))};
         LinearLayout remHead = new LinearLayout(this);
         remHead.setOrientation(LinearLayout.HORIZONTAL);
         remHead.setGravity(Gravity.CENTER_VERTICAL);
@@ -1585,10 +1588,34 @@ public class Main extends Activity {
         }, "grow-csv-import").start();
     }
 
+    void pickCustomMusic() {
+        try {
+            Intent in = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            in.addCategory(Intent.CATEGORY_OPENABLE);
+            in.setType("audio/*");
+            in.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(in, REQ_PICK_MUSIC);
+        } catch (Exception e) {
+            note("未找到可用的音频文件选择器");
+        }
+    }
+
     @Override protected void onActivityResult(int reqCode, int resCode, Intent data) {
         super.onActivityResult(reqCode, resCode, data);
         if (resCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        if (reqCode == REQ_PICK_MUSIC) {
+            try {
+                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Throwable ignored) {}
+            String name = Store.queryDisplayName(this, uri);
+            Store.setCustomAudio(this, uri.toString(), name);
+            Store.setAmbientSound(this, AmbientAudio.KEY_LOCAL);
+            if (soundPreview != null) previewSound(AmbientAudio.KEY_LOCAL);
+            note("已设为默认专注音乐：" + name);
+            home();
+            return;
+        }
         if (reqCode == REQ_EXPORT_BACKUP) {
             try {
                 String json = Store.buildBackupJson(this);
@@ -1686,6 +1713,39 @@ public class Main extends Activity {
             trackDialog(d);
             d.show();
         }
+    }
+
+    void snoozeTaskDeadline(JSONObject old, int plusMins) {
+        if (old == null) return;
+        try {
+            String id = old.getString("id");
+            long now = System.currentTimeMillis();
+            long target = Math.max(now, old.optLong("end", now)) + Math.max(1, plusMins) * 60000L;
+            JSONArray oldLeads = old.optJSONArray("leads");
+            JSONArray validLeads = new JSONArray();
+            if (oldLeads != null) {
+                for (int k = 0; k < oldLeads.length(); k++) {
+                    int mVal = oldLeads.optInt(k);
+                    if (target - mVal * 60000L > now) validLeads.put(mVal);
+                }
+            }
+            if (validLeads.length() == 0) {
+                validLeads.put(5);
+                if (target - 5 * 60000L <= now) target = now + 15 * 60000L;
+            }
+            JSONObject updated = new JSONObject(old.toString())
+                .put("hasDeadline", true)
+                .put("end", target)
+                .put("leads", validLeads)
+                .put("done", false);
+            Alarms.plan(this, old, true);
+            Alarms.plan(this, updated, false);
+            Alarms.db(this).edit().putString(id, updated.toString()).commit();
+            Alarms.cancelTaskNotifications(this, id, old);
+            GrowWidget.refreshAll(this);
+            note("截止时间已顺延至 " + shortTime(target));
+            home();
+        } catch (Exception e) { note("顺延失败：" + e.getMessage()); }
     }
 
     void moveTaskOrder(JSONObject target, int delta) {

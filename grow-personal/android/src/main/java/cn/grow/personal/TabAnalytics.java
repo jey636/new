@@ -128,7 +128,8 @@ public class TabAnalytics {
                 lt.setSingleLine(true);
                 lt.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 lt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                TextView lv = m.text(lr, e.getValue() + " 分 ›", 12, m.ACCENT, true);
+                int pct = Math.max(1, Math.round(100f * e.getValue() / Math.max(1, g.rangeMins)));
+                TextView lv = m.text(lr, e.getValue() + " 分 · " + pct + "% ›", 11.5f, m.ACCENT, true);
                 lv.setFontFeatureSettings("tnum");
             }
         }

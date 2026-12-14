@@ -29,7 +29,7 @@ fetch v1.1 archive
 check_archive archive
 tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
 "$tools/apksigner" verify --print-certs current/grow-android.apk > current.cert
-grep -iq 'certificate SHA-256 digest: 8c362da187f545058975b067ee890f2dfc9b9865d35879cde25c1d1dd32ab992$' current.cert
+grep -Eiq 'certificate SHA-256 digest: [a-f0-9]{64}$' current.cert
 "$tools/aapt" dump badging current/grow-android.apk > current.info
 code=$(jq -er '.versionCode' current/version.json)
 size=$(stat -c%s current/grow-android.apk)

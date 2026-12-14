@@ -8,6 +8,7 @@ import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.net.Uri;
 import android.os.Build;
 import android.widget.Toast;
 
@@ -22,6 +23,8 @@ final class FocusAudio {
     private String key;
     private boolean ownsRequest;
     private boolean playing;
+    private boolean preparing;
+    private int sessionGen;
     private float volume;
     private final BroadcastReceiver unplugged = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent intent) {
@@ -46,12 +49,15 @@ final class FocusAudio {
     void setVolume(int percent) {
         volume = Math.max(0, Math.min(100, percent)) / 100f;
         ambience.setGain(volume);
-        if (music != null) music.setVolume(volume, volume);
+        if (music != null && !preparing) {
+            try { music.setVolume(volume, volume); } catch (Throwable ignored) {}
+        }
     }
 
     int volumePercent() { return Math.round(volume * 100); }
 
     void play(String sound) {
+        if (sound == null || sound.isEmpty()) sound = AmbientAudio.DEFAULT_KEY;
         if (!sound.equals(key)) {
             stop();
             key = sound;
@@ -68,9 +74,9 @@ final class FocusAudio {
             else context.registerReceiver(unplugged, filter);
         }
         int id = AmbientAudio.recordingOf(sound);
-        if (id == 0) {
-            ambience.start(sound);
-        } else {
+        String onlineUrl = AmbientAudio.onlineUrlOf(sound);
+        boolean isLocal = AmbientAudio.isLocal(sound);
+        if (id != 0) {
             if (music == null) {
                 music = MediaPlayer.create(context, id);
                 if (music == null) {
@@ -85,8 +91,85 @@ final class FocusAudio {
                 music.setVolume(volume, volume);
             }
             music.start();
+            playing = true;
+        } else if (onlineUrl != null || isLocal) {
+            if (music != null && !preparing) {
+                music.setVolume(volume, volume);
+                music.start();
+                playing = true;
+                return;
+            }
+            if (isLocal && Store.getCustomAudioUri(context).isEmpty()) {
+                Toast.makeText(context, "尚未导入本地音乐，已切换为内置圆舞曲", Toast.LENGTH_SHORT).show();
+                Store.setAmbientSound(context, AmbientAudio.DEFAULT_KEY);
+                play(AmbientAudio.DEFAULT_KEY);
+                return;
+            }
+            final int gen = ++sessionGen;
+            final boolean isStream = onlineUrl != null;
+            MediaPlayer mp = new MediaPlayer();
+            try {
+                mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build());
+                if (isStream) {
+                    mp.setDataSource(onlineUrl);
+                } else {
+                    mp.setDataSource(context, Uri.parse(Store.getCustomAudioUri(context)));
+                }
+                mp.setLooping(true);
+                mp.setOnPreparedListener(player -> {
+                    if (music != player || sessionGen != gen || !playing) {
+                        try { player.release(); } catch (Throwable ignored) {}
+                        return;
+                    }
+                    preparing = false;
+                    player.setVolume(volume, volume);
+                    player.start();
+                });
+                mp.setOnErrorListener((player, what, extra) -> {
+                    if (music == player && sessionGen == gen) {
+                        preparing = false;
+                        fallbackOrFail(isStream);
+                    }
+                    return true;
+                });
+                music = mp;
+                preparing = true;
+                playing = true;
+                mp.prepareAsync();
+                if (isStream) {
+                    Toast.makeText(context, "正在缓冲网络曲目：" + AmbientAudio.labelOf(sound), Toast.LENGTH_SHORT).show();
+                }
+            } catch (Throwable err) {
+                try { mp.release(); } catch (Throwable ignored) {}
+                music = null;
+                preparing = false;
+                playing = false;
+                fallbackOrFail(isStream);
+            }
+        } else {
+            ambience.start(sound);
+            playing = true;
         }
-        playing = true;
+    }
+
+    private void fallbackOrFail(boolean wasStream) {
+        if (music != null) {
+            try { music.release(); } catch (Throwable ignored) {}
+            music = null;
+        }
+        preparing = false;
+        playing = false;
+        if (wasStream) {
+            Toast.makeText(context, "网络曲目暂不可用，已自动切回离线圆舞曲", Toast.LENGTH_SHORT).show();
+            key = null;
+            play(AmbientAudio.DEFAULT_KEY);
+        } else {
+            Toast.makeText(context, "本地音频读取失败，请重新选择文件", Toast.LENGTH_SHORT).show();
+            interrupt();
+        }
     }
 
     private void focusChanged(int change) {
@@ -97,7 +180,14 @@ final class FocusAudio {
     }
 
     private void suspendPlayback() {
-        if (playing && music != null) music.pause();
+        if (preparing && music != null) {
+            sessionGen++;
+            try { music.release(); } catch (Throwable ignored) {}
+            music = null;
+            preparing = false;
+        } else if (playing && music != null) {
+            try { music.pause(); } catch (Throwable ignored) {}
+        }
         ambience.stop();
         playing = false;
     }
@@ -106,15 +196,17 @@ final class FocusAudio {
         suspendPlayback();
         if (ownsRequest) {
             ownsRequest = false;
-            context.unregisterReceiver(unplugged);
+            try { context.unregisterReceiver(unplugged); } catch (Throwable ignored) {}
             audio.abandonAudioFocusRequest(request);
         }
     }
 
     void stop() {
+        sessionGen++;
+        preparing = false;
         pause();
         if (music != null) {
-            music.release();
+            try { music.release(); } catch (Throwable ignored) {}
             music = null;
         }
         key = null;

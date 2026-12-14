@@ -459,15 +459,43 @@ function SyncFocusPlayback($player,[bool]$running,[bool]$reset){
  else{$player.Pause()}
 }
 function TodayKey{(Get-Date).ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)}
+function NextPlanDay([string]$day){
+ $culture=[Globalization.CultureInfo]::InvariantCulture
+ return [datetime]::ParseExact($day,'yyyy-MM-dd',$culture).AddDays(1).ToString('yyyy-MM-dd',$culture)
+}
+function PlanMinutes($r){
+ $n=0
+ if(![int]::TryParse([string]$r.focusMins,[ref]$n) -or $n -le 0){return 25}
+ return [Math]::Min(1440,$n)
+}
+function SaveDayDraft([string]$day,$original,$draft){
+ if($day -ne (TodayKey)){throw '日期已变化，请重新安排。'}
+ $next=NextPlanDay $day
+ $rows=@(Records)
+ $byId=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+ foreach($task in $rows){$byId.Add($task.id,$task)}
+ $changed=0
+ foreach($old in $original){
+  if(!$draft.ContainsKey($old.id)){continue}
+  $target=[string]$draft[$old.id]
+  if($target -eq [string]$old.plannedDate){continue}
+  if($target -and $target -ne $day -and $target -ne $next){throw '计划日期无效。'}
+  $item=$byId[$old.id]
+  if(!$item -or $item.done -or [string]$item.plannedDate -ne [string]$old.plannedDate){throw '任务已变化，请重新安排。'}
+  if(!$target){$item.PSObject.Properties.Remove('plannedDate')}
+  else{$item|Add-Member -NotePropertyName plannedDate -NotePropertyValue $target -Force}
+  $changed++
+ }
+ if($changed){WriteRecords $rows}
+ return $changed
+}
 function PlanSummary($rows,[string]$day){
  $count=0;$done=0;$mins=0
  foreach($r in $rows){
   if($r.plannedDate -ne $day){continue}
   if($r.done){$done++;continue}
   $count++
-  $n=0
-  if(![int]::TryParse([string]$r.focusMins,[ref]$n) -or $n -le 0){$n=25}
-  $mins += [Math]::Min(1440,$n)
+  $mins += PlanMinutes $r
  }
  return [pscustomobject]@{left=$count;done=$done;minutes=$mins}
 }
@@ -724,6 +752,9 @@ try{
  $quickNext=AddCtrl $side Button '接着做' 99 284 77 32
  $quickHelp=AddCtrl $side Label "Enter 记到末尾`r`nCtrl+Enter 排到当前项后" 18 324 160 44
  $quickHelp.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ $planOpen=AddCtrl $side Button '排计划    今天 / 明天' 16 382 160 38
+ $planOpen.AccessibleName='排计划 Ctrl+P'
+ $planOpen.Add_Click({ShowDayPlanner})
  $btnNewMain=AddCtrl $side Button '＋ 新建待办' 16 480 160 36;StyleBtn $btnNewMain $C_ACCENT $C_ON_ACCENT $null;$btnNewMain.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Bold)
  $thLbl=AddCtrl $side Label '纸本主题' 18 524 156 16;$thLbl.ForeColor=$C_MUTED;$thLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
  $thBtns=@();$thx=16
@@ -1175,6 +1206,7 @@ try{
   $leadDesc=(@($r.leads)|ForEach-Object {LeadLabel ([int]$_)}) -join ' / '
   $subTxt=('{0}  ·  {1}' -f $r.topic,$slotTxt)
   if(!$r.done -and $r.plannedDate -eq $script:dateKey){$subTxt='今天  ·  '+$subTxt}
+  elseif(!$r.done -and $r.plannedDate -eq $script:tomorrowKey){$subTxt='明天  ·  '+$subTxt}
   elseif(!$r.done -and $r.plannedDate -and $r.plannedDate -lt $script:dateKey){$subTxt='之前未完成  ·  '+$subTxt}
   if($hasEnd){$subTxt+=('  ·  截止 {0:MM-dd HH:mm}' -f $at)}
   if($r.subtasks.Count){
@@ -1343,6 +1375,7 @@ try{
   $doneCnt=@($script:rows|Where-Object {$_.done}).Count
   $script:todayDoneCnt=$doneCnt;$script:todayTotalCnt=$script:rows.Count
   $script:dateKey=TodayKey
+  $script:tomorrowKey=NextPlanDay $script:dateKey
   $daily=PlanSummary $script:rows $script:dateKey
   $tH1.Text=if($script:taskFilter -eq 5){'今天的计划'}else{'待办'}
   $tStats.Text="已完成 $doneCnt / $($script:rows.Count)"
@@ -1444,6 +1477,7 @@ try{
   SetPalette $k;SaveThemeKey $k
   $form.BackColor=$C_REC;$form.ForeColor=$C_INK
   $side.BackColor=$C_REC;$brandMark.BackColor=$C_ACCENT;$brandLbl.ForeColor=$C_INK;$brandSub.ForeColor=$C_MUTED;$navRail.BackColor=$C_ACCENT
+  StyleBtn $planOpen $C_ACCENT_SOFT $C_ACCENT $null
   $quickLabel.ForeColor=$C_INK;$quickHelp.ForeColor=$C_MUTED
   $quickTitle.BackColor=$C_CARD;$quickTitle.ForeColor=$C_INK
   StyleBtn $quickEnd $C_ACCENT $C_ON_ACCENT $null;StyleBtn $quickNext $C_CARD $C_ACCENT $C_LINE
@@ -1809,6 +1843,143 @@ try{
   param($sender,$e)
   if($e.Button -eq 'Left' -and $e.X -lt 38 -and $sender.IndexFromPoint($e.Location) -ge 0){ToggleSelectedTask}
  })
+ function ShowDayPlanner{
+  $source=@(OrderedTasks @(Records)|Where-Object {!$_.done})
+  if(!$source.Count){ShowTaskDialog $null;return}
+  $today=TodayKey
+  $dates=@($today,(NextPlanDay $today))
+  $labels=@('今天','明天')
+  $draft=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+  foreach($task in $source){$draft[$task.id]=[string]$task.plannedDate}
+  $view=@{filter=-1;offset=0;rows=@()}
+  $planner=New-Object Windows.Forms.Form
+  $planner.Text='安排待办';$planner.StartPosition='CenterParent';$planner.FormBorderStyle='FixedDialog'
+  $planner.ClientSize=New-Object Drawing.Size(568,552);$planner.Font=$form.Font
+  $planner.MinimizeBox=$false;$planner.MaximizeBox=$false
+  $planner.BackColor=$C_CANVAS;$planner.ForeColor=$C_INK
+  $totals=@()
+  for($j=0;$j -lt 2;$j++){
+   $stat=AddCtrl $planner Button '' (20+270*$j) 18 258 46
+   $stat.Tag=$j
+   $stat.Add_Click({
+    param($sender,$eventArgs)
+    $view.filter=if($view.filter -eq $sender.Tag){-1}else{[int]$sender.Tag}
+    $view.offset=0
+    UpdatePlanner
+   })
+   $totals+=$stat
+  }
+  $filterLabel=AddCtrl $planner Label '搜索' 20 82 40 24
+  $filterLabel.ForeColor=$C_SUB
+  $queryBox=AddCtrl $planner TextBox '' 62 78 306 28
+  $queryBox.BorderStyle='FixedSingle';$queryBox.AccessibleName='搜索待办'
+  $queryBox.BackColor=$C_CARD;$queryBox.ForeColor=$C_INK
+  $prevPage=AddCtrl $planner Button '上一页' 380 76 58 30
+  $pageNum=AddCtrl $planner Label '' 440 80 48 22
+  $pageNum.TextAlign='MiddleCenter'
+  $nextPage=AddCtrl $planner Button '下一页' 490 76 58 30
+  foreach($b in @($prevPage,$nextPage)){StyleBtn $b $C_REC $C_SUB $null}
+  $emptyPlan=AddCtrl $planner Label '暂无匹配项，清空搜索或再次点击所选日期。' 22 235 522 55
+  $emptyPlan.TextAlign='MiddleCenter';$emptyPlan.ForeColor=$C_SUB
+  $slots=@()
+  for($k=0;$k -lt 6;$k++){
+   $line=AddCtrl $planner Panel '' 20 (118+54*$k) 528 52
+   $line.BackColor=$C_CARD
+   $caption=AddCtrl $line Label '' 12 5 354 22
+   $caption.AutoEllipsis=$true;$caption.UseMnemonic=$false
+   $hint=AddCtrl $line Label '' 12 28 354 20
+   $hint.Font=$quickHelp.Font;$hint.AutoEllipsis=$true
+   $choices=@()
+   for($j=0;$j -lt 2;$j++){
+    $b=AddCtrl $line Button $labels[$j] (376+74*$j) 9 66 34
+    $b.Tag=@{slot=$k;day=$j}
+    $b.Add_Click({
+     param($sender,$eventArgs)
+     $key=$view.rows[$view.offset+$sender.Tag.slot].id
+     $target=$dates[$sender.Tag.day]
+     $draft[$key]=if($draft[$key] -eq $target){''}else{$target}
+     UpdatePlanner
+    })
+    $choices+=$b
+   }
+   $slots+=@{panel=$line;caption=$caption;hint=$hint;choices=$choices}
+  }
+  $advice=AddCtrl $planner Label '' 20 454 530 26
+  $dismissPlan=AddCtrl $planner Button '取消' 306 494 94 38
+  $savePlan=AddCtrl $planner Button '保存计划' 410 494 138 38
+  StyleBtn $dismissPlan $C_CARD $C_SUB $C_LINE
+  StyleBtn $savePlan $C_ACCENT $C_ON_ACCENT $null
+  $dismissPlan.DialogResult=[Windows.Forms.DialogResult]::Cancel
+  $planner.CancelButton=$dismissPlan
+  function UpdatePlanner{
+   $counts=@(0,0);$minutes=@(0,0);$warnings=0
+   $query=$queryBox.Text.Trim()
+   $view.rows=@(foreach($r in $source){
+    $day=$draft[$r.id]
+    for($j=0;$j -lt 2;$j++){
+     if($day -ne $dates[$j]){continue}
+     $counts[$j]++
+     $minutes[$j]+=PlanMinutes $r
+     if((HasTaskDeadline $r) -and [datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime().ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture) -lt $day){$warnings++}
+    }
+    if(($view.filter -lt 0 -or $day -eq $dates[$view.filter]) -and (MatchesTask $r $query)){$r}
+   })
+   $advice.Text=if($warnings){"$warnings 项安排在截止日之后，原提醒不变。"}else{'点日期安排，再点取消。截止时间和提醒不变。'}
+   $advice.ForeColor=if($warnings){$C_URGENT}else{$C_SUB}
+   for($j=0;$j -lt 2;$j++){
+    $b=$totals[$j]
+    $b.Text="$($labels[$j])  $($counts[$j]) 项    $($minutes[$j]) 分钟"
+    if($view.filter -eq $j){StyleBtn $b $C_ACCENT $C_ON_ACCENT $null}else{StyleBtn $b $C_ACCENT_SOFT $C_ACCENT $null}
+   }
+   $pages=[Math]::Max(1,[int][Math]::Ceiling($view.rows.Count/6))
+   $view.offset=[Math]::Min([int]$view.offset,[int](6*($pages-1)))
+   $pageNum.Text="$($view.offset/6+1)/$pages"
+   $prevPage.Enabled=$view.offset -gt 0
+   $nextPage.Enabled=($view.offset+6) -lt $view.rows.Count
+   $emptyPlan.Visible=!$view.rows.Count
+   for($k=0;$k -lt 6;$k++){
+    $slot=$slots[$k];$at=$view.offset+$k
+    $slot.panel.Visible=$at -lt $view.rows.Count
+    if($at -ge $view.rows.Count){continue}
+    $r=$view.rows[$at];$day=$draft[$r.id]
+    $slot.caption.Text=$r.title
+    $detail="$(PlanMinutes $r) 分钟"
+    $slot.hint.ForeColor=$C_SUB
+    if(HasTaskDeadline $r){
+     $due=[datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime()
+     $detail+='  ·  '+$due.ToString('MM-dd HH:mm')+' 截止'
+     if($due -le (Get-Date) -or $due.ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture) -lt $day){$slot.hint.ForeColor=$C_URGENT}
+    }
+    if($day -and $day -lt $today){$detail+='  ·  之前未完成'}
+    elseif($day -gt $dates[1]){$detail+='  ·  '+$day}
+    $slot.hint.Text=$detail
+    for($j=0;$j -lt 2;$j++){
+     $b=$slot.choices[$j]
+     $b.AccessibleName="安排$($labels[$j]) $($r.title)"
+     if($day -eq $dates[$j]){StyleBtn $b $C_ACCENT $C_ON_ACCENT $null}else{StyleBtn $b $C_REC $C_SUB $null}
+    }
+   }
+  }
+  $queryBox.Add_TextChanged({$view.offset=0;UpdatePlanner})
+  $prevPage.Add_Click({$view.offset-=6;UpdatePlanner})
+  $nextPage.Add_Click({$view.offset+=6;UpdatePlanner})
+  $savePlan.Add_Click({
+   try{
+    $view.saved=SaveDayDraft $today $source $draft
+    $planner.DialogResult=[Windows.Forms.DialogResult]::OK
+   }catch{Message $_.Exception.Message}
+  })
+  UpdatePlanner
+  try{
+   if($planner.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){
+    $script:taskFilter=if($draft.ContainsValue($today)){5}else{0}
+    $script:justDone=$null
+    $findTask.Clear()
+    SwitchTab 'today'
+    SetStatus "已调整 $($view.saved) 项计划，原截止时间和提醒不变。"
+   }
+  }finally{$planner.Dispose()}
+ }
  function ToggleDayPlan{
   $i=$taskList.SelectedIndex
   if($i -lt 0 -or $i -ge $script:shown.Count -or $script:shown[$i].done){return}
@@ -1981,6 +2152,7 @@ try{
   }
   elseif($findTask.Focused -and $e.KeyCode -eq 'Escape'){$e.SuppressKeyPress=$true;$findTask.Clear();[void]$taskList.Focus()}
   elseif($findTask.Focused -and $e.KeyCode -eq 'Enter' -and $script:shown.Count){$e.SuppressKeyPress=$true;$taskList.SelectedIndex=0;[void]$taskList.Focus()}
+  elseif($e.Control -and $e.KeyCode -eq 'P'){$e.SuppressKeyPress=$true;ShowDayPlanner}
   elseif($e.Control -and $e.KeyCode -eq 'J'){$e.SuppressKeyPress=$true;[void]$quickTitle.Focus();$quickTitle.SelectAll()}
   elseif($quickTitle.Focused -and $e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;SaveQuickTask $e.Control}
   elseif($quickTitle.Focused -and $e.KeyCode -eq 'Escape'){$e.SuppressKeyPress=$true;[void]$side.SelectNextControl($quickTitle,$false,$true,$true,$true)}

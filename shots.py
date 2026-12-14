@@ -3,7 +3,7 @@ from xml.etree import ElementTree as ET
 from pathlib import Path
 
 ui=runpy.run_path("grow-personal/scripts/test-android-form.py")
-pkg='cn.grow.personal.focus.checklist'
+pkg='cn.grow.personal.focus.planner'
 device,cmd=ui['device'],ui['command']
 assert device('getprop','ro.kernel.qemu')=='1'
 cmd('install','-t',sys.argv[1])
@@ -48,10 +48,23 @@ def read_tasks():
     xml = ET.fromstring(cmd("exec-out", "run-as", pkg, "cat", "shared_prefs/tasks.xml"))
     return {x.get('name'):json.loads(x.text) for x in xml.findall("string")}
 first, other = read_tasks()['a']['title'], read_tasks()['c']['title']
-ui['press'](text='安排今天')
-ui['press'](**ui['row']('安排 '+first))
-ui['press'](**ui['row']('安排 '+other))
-ui['locate'](text='已选 2 项  ·  预计 45 分钟')
+ui['press'](text='排计划')
+ui['press'](**ui['row']('安排今天 '+first))
+ui['press'](**ui['row']('安排今天 '+other))
+ui['locate'](text='今天  2 项\n45 分钟')
+ui['press'](**ui['row']('安排明天 '+read_tasks()['b']['title']))
+ui['locate'](text='1 项安排在截止日之后，原提醒不变。')
+ui['locate'](text='明天  1 项\n20 分钟')
+shot('two-days-mobile')
+ui['press'](**ui['row']('只看明天计划'))
+assert ui['find'](ui['screen'](), **ui['row']('安排今天 '+first)) is None
+ui['press'](**ui['row']('显示全部明天计划'))
+ui['press'](**ui['row']('搜索待办'))
+device('input','text','RIVER')
+ui['dismiss_keyboard']()
+ui['locate'](**ui['row']('安排明天 '+read_tasks()['b']['title']))
+assert ui['find'](ui['screen'](), **ui['row']('安排今天 '+first)) is None
+ui['locate'](text='今天  2 项\n45 分钟')
 shot('planner')
 ui['press'](text='保存计划')
 ui['locate'](text='今天还剩 2 项  ·  预计 45 分钟')
@@ -70,6 +83,8 @@ check_order([0,1,2])
 assert read_tasks()['a']['leads']==[10,5]
 device('am','force-stop',pkg)
 launch()
+assert read_tasks()['b']['plannedDate']==(datetime.date.fromisoformat(date)+datetime.timedelta(days=1)).isoformat()
+print('PLAN_RESTART_OK',flush=True)
 ui['press'](**ui['row']('今天的计划'))
 ui['locate'](text='今天还剩 2 项  ·  预计 45 分钟')
 ui['press'](**ui['row']('全部待办'))
@@ -160,6 +175,10 @@ ui['press'](text='待办')
 device('wm','density','520')
 time.sleep(1)
 shot('narrow')
+ui['press'](text='排计划')
+ui['locate'](**ui['row']('安排明天 '+first))
+shot('plan-narrow')
+ui['press'](text='取消')
 assert ui['locate'](**ui['row']('标记完成 把读完的书写成一页笔记')) is not None
 ui['press'](**ui['row']('开始专注 把读完的书写成一页笔记'))
 ui['locate'](text='快记')
@@ -197,8 +216,8 @@ ui['press'](text='接着做')
 ui['locate'](text='今天还剩 3 项  ·  预计 1 小时 10 分钟')
 today_items = sorted([t for t in read_tasks().values() if t.get('plannedDate')==date],key=lambda x:x["sortOrder"])
 assert [t['title'] for t in today_items]==[first,'TodayOnly',other]
-ui['press'](text='安排今天')
-ui['press'](**ui['row']('安排 TodayOnly'))
+ui['press'](text='排计划')
+ui['press'](**ui['row']('安排今天 TodayOnly'))
 ui['press'](text='保存计划')
 ui['locate'](text='今天还剩 2 项  ·  预计 45 分钟')
 assert 'plannedDate' not in read_tasks()[today_items[1]['id']]

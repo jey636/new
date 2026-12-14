@@ -77,6 +77,15 @@ $demo=@'
  if(!$script:shown.Count){throw 'clear search'}
  $taskList.SelectedIndex=0
  Write-Host 'FILTER_OK'
+ $savedJson=[IO.File]::ReadAllText($db)
+ $planOpen.PerformClick()
+ if(!$script:cancelPlanProof -or [IO.File]::ReadAllText($db) -cne $savedJson){throw 'plan cancel wrote data'}
+ $planOpen.PerformClick()
+ $plannedRow=@(Records|Where-Object {$_.id -eq 'demo-27'})[0]
+ if(!$script:savePlanProof -or $plannedRow.plannedDate -ne (NextPlanDay (TodayKey)) -or !$script:focusRunning -or $script:shown[0].end -ne $due){throw 'plan save or timer'}
+ $tFltBtns[0].PerformClick()
+ $taskList.SelectedIndex=0
+ Write-Host 'PLANNER_UI_OK'
  $before=$taskList.Size
  $form.ClientSize=New-Object Drawing.Size(1140,800)
  [Windows.Forms.Application]::DoEvents()
@@ -184,5 +193,37 @@ $panelTest=@'
 '@
 $needle='try{[void]$sheet.ShowDialog($form)}'
 $ps=$ps.Replace($needle,$panelTest+[Environment]::NewLine+$needle)
+$planTest=@'
+  $planner.Add_Shown({
+   try{
+    if(!$nextPage.Enabled){throw 'paging unavailable'}
+    $nextPage.PerformClick()
+    if($view.offset -ne 6){throw 'paging failed'}
+    $prevPage.PerformClick()
+    $queryBox.Text='花'
+    if($view.rows.Count -ne 1){throw 'plan search'}
+    $slots[0].choices[1].PerformClick()
+    if($totals[1].Text -notlike '*25 分钟*' -or $advice.Text -notlike '1 项安排*'){throw 'late plan warning'}
+    $queryBox.Clear()
+    $totals[1].PerformClick()
+    if($view.rows.Count -ne 1){throw 'day filter'}
+    $totals[1].PerformClick()
+    if(!$script:cancelPlanProof){
+     $script:cancelPlanProof=$true
+     $dismissPlan.PerformClick()
+    }else{
+     [Windows.Forms.Application]::DoEvents()
+     $bmp=New-Object Drawing.Bitmap($planner.Width,$planner.Height)
+     $planner.DrawToBitmap($bmp,[Drawing.Rectangle]::new(0,0,$planner.Width,$planner.Height))
+     $bmp.Save((Join-Path $env:GITHUB_WORKSPACE 'two-days-desktop.png'),[Drawing.Imaging.ImageFormat]::Png)
+     $bmp.Dispose()
+     $script:savePlanProof=$true
+     $savePlan.PerformClick()
+    }
+   }catch{Write-Host $_.Exception.ToString();$planner.Close()}
+  })
+'@
+$needle='if($planner.ShowDialog($form)'
+$ps=$ps.Replace($needle,$planTest+[Environment]::NewLine+$needle)
 [IO.File]::WriteAllText($path,$ps,[Text.UTF8Encoding]::new($true))
 & $path

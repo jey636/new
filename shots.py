@@ -1,9 +1,9 @@
-import runpy, sys, time, subprocess, json, datetime
+import re, runpy, sys, time, subprocess, json, datetime
 from xml.etree import ElementTree as ET
 from pathlib import Path
 
 ui=runpy.run_path("grow-personal/scripts/test-android-form.py")
-pkg='cn.grow.personal.focus.planner'
+pkg='cn.grow.personal.focus.flowdesk'
 device,cmd=ui['device'],ui['command']
 assert device('getprop','ro.kernel.qemu')=='1'
 cmd('install','-t',sys.argv[1])
@@ -94,6 +94,28 @@ snapshot = read_tasks()
 ui['press'](**ui['row']('切换到清单视图'))
 ui['locate'](**ui['row']('标记完成 '+other))
 shot('list')
+def grip(task):
+    n=ui['locate'](**ui['row']('拖动排序 '+task))
+    left,top,right,bottom=map(int,re.findall(r'-?\d+',n.get('bounds')))
+    return (left+right)//2,(top+bottom)//2
+def slide(source,target,expected):
+    device('input','swipe',*grip(source),*grip(target),420)
+    time.sleep(.45)
+    check_order(expected)
+slide(other,first,[1,2,0])
+shot('drag-mobile')
+slide(other,read_tasks()['b']['title'],[0,1,2])
+assert read_tasks()==snapshot
+ui['press'](**ui['row']('今天的计划'))
+slide(first,other,[2,1,0])
+shot('drag-filter')
+slide(first,other,[0,1,2])
+ui['press'](**ui['row']('全部待办'))
+ui['press'](**ui['row']('拖动排序 '+first))
+ui['locate'](text='↑  上移一条')
+device('input','keyevent','KEYCODE_BACK')
+assert read_tasks()==snapshot
+print('DRAG_FILTER_OK',flush=True)
 ui['press'](**ui['row']('完成步骤 摘下打动我的三句话'))
 ui['locate'](**ui['row']('撤回步骤 摘下打动我的三句话'))
 shot('steps-list')

@@ -88,6 +88,17 @@ if((`$matchesFound.id -join '') -ne 'acd' -or !(MatchesTask `$sample[2] 'outside
 `$moved=@(MoveVisibleTask `$sample `$matchesFound 'c' -1)
 if((`$moved.id -join '') -ne 'pcbad' -or `$moved[3].leads[0] -ne 10 -or `$sample[1].sortOrder -ne 1){throw 'Filtered move changed hidden tasks'}
 if(@(MoveVisibleTask `$sample `$sample 'p' 1).Count -ne 0){throw 'Moved pinned item'}
+`$chain=`$sample+@([pscustomobject]@{id='e';title='Read last';sortOrder=4})
+`$visible=@(OrderedTasks `$chain|Where-Object {`$_.id -ne 'b'})
+`$dragged=@(MoveVisibleTask `$chain `$visible 'a' 0 'e')
+if((`$dragged.id -join '') -ne 'pcbead' -or `$dragged[4].leads[0] -ne 10){throw 'Multi-row drag changed order or reminders'}
+if(@(MoveVisibleTask `$dragged `$visible 'a' 0 'c').Count){throw 'Stale drag applied'}
+foreach(`$bad in @('p','b','a','d','missing')){
+ if(@(MoveVisibleTask `$chain `$visible 'a' 0 `$bad).Count){throw 'Invalid drop allowed'}
+}
+`$restored=@(MoveVisibleTask `$dragged @(`$dragged|Where-Object {`$_.id -ne 'b'}) 'a' 0 'c')
+if((`$restored.id -join '') -ne 'pabced' -or `$sample[1].sortOrder -ne 1){throw 'Reverse drag mutated input'}
+Write-Host 'DRAG_UNIT_OK'
 `$oldSteps=@([pscustomobject]@{t='A';d=`$true},[pscustomobject]@{title='A';done=`$false},[pscustomobject]@{t='a';d=`$true})
 `$changedSteps=@(StepsFromText `$oldSteps (@('a',' A ','','new','A') -join [Environment]::NewLine))
 if(`$changedSteps.Count -ne 4 -or !`$changedSteps[0].d -or !`$changedSteps[1].d -or `$changedSteps[2].d -or `$changedSteps[3].done){throw 'Step identity or duplicate order lost'}

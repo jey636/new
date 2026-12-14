@@ -19,6 +19,7 @@ $demo=@'
  foreach($n in @(44,-27,68,0)){
   $tasks += [pscustomobject]@{id="demo$n";end=[datetime]::UtcNow.AddMinutes($n).Ticks.ToString();hasDeadline=$n -ne 0;done=$false;title=$(switch($n){44{'把读完的书写成一页笔记'} -27{'沿着河岸慢跑，顺路买一束花'} 68{'读一章书，记录自己对这一章的看法，并找一个能和生活联系起来的例子'} 0{'整理桌上的资料'}});topic='行动';slot='day';leads=@();focused=$n -eq 44}
  }
+ $tasks[0]|Add-Member -NotePropertyName subtasks -NotePropertyValue @([pscustomobject]@{t='选好章节';d=$true},[pscustomobject]@{title='摘下打动我的三句话';done=$false},[pscustomobject]@{t='写下自己的理解';d=$false})
  WriteRecords $tasks
  RefreshToday
  if($script:shown.Count -ne 4){throw 'task count'}
@@ -37,6 +38,16 @@ $demo=@'
  $actPlan.PerformClick()
  $tFltBtns[5].PerformClick()
  if($script:shown.Count -ne 2 -or $script:shown[0].end -ne $due -or !$script:focusRunning -or $planTime.Text -notlike '*50 分钟*'){throw 'today filter or deadline'}
+ $taskList.SelectedIndex=0
+ if(!$stepBar.Visible -or $stepText.Text -notlike '*三句话*' -or $taskList.Bottom -ge $stepBar.Top){throw 'desktop step UI'}
+ $stepNext.PerformClick()
+ if(!$stepUndo.Visible -or $stepText.Text -notlike '*自己的理解*' -or $stepCount.Text -notlike '*2 / 3*'){throw 'desktop step advance'}
+ Capture 'steps-desktop'
+ $stepNext.PerformClick()
+ if($stepNext.Visible -or !$stepUndo.Visible -or $script:shown[0].done){throw 'last step closed task'}
+ $stepUndo.PerformClick()
+ if(!$stepNext.Visible -or $stepUndo.Visible -or !$script:focusRunning -or $script:shown[0].end -ne $due){throw 'undo changed task timing'}
+ Write-Host 'STEP_DESKTOP_OK'
  Capture 'day-desktop'
  $taskList.SelectedIndex=1
  $actPlan.PerformClick()
@@ -68,7 +79,7 @@ $demo=@'
  SetCaptureOpen $true
  if($taskList.Bottom -ge $actBar.Top){throw 'list overlaps toolbar'}
  SetCaptureOpen $false
- if($taskList.Bottom -ne $actBar.Top-8){throw 'collapsed list height'}
+ if($taskList.Bottom -ne $stepBar.Top-8){throw 'collapsed list height'}
  Capture 'wide'
  $form.ClientSize=New-Object Drawing.Size(920,668)
  $focusToggle.PerformClick()
@@ -104,9 +115,39 @@ $demo=@'
  if($readPrev.Enabled -or $readNext.Enabled -or $readBody.Text -ne $original){throw 'reader escaped mood filter'}
  $readBack.PerformClick()
  Write-Host 'READING_OK'
+ SwitchTab 'today'
+ ShowTaskDialog $null
+ $savedTask=@(Records|Where-Object {$_.title -eq '出门散步'})[0]
+ if(!$savedTask -or $savedTask.subtasks.Count -ne 3 -or $savedTask.subtasks[0].t -ne '带好水杯' -or $savedTask.hasDeadline){throw 'new checklist not saved'}
+ $advanced=SetTaskStep $savedTask 0 $true
+ RefreshToday
+ ShowTaskDialog $advanced
+ $savedTask=@(Records|Where-Object {$_.title -eq '出门散步'})[0]
+ if($savedTask.subtasks.Count -ne 4 -or !$savedTask.subtasks[1].d -or $savedTask.subtasks[0].d -or $savedTask.subtasks[2].d){throw 'progress lost after editing'}
+ Write-Host 'EDIT_CHECKLIST_OK'
  $form.Close()
  Write-Host 'WINDOWS_PREVIEW_OK'
 '@
 $ps=$ps.Replace('[void]$form.ShowDialog()', $demo).Replace('try{$swept=Sweep $script:rows;', 'try{$swept=0;')
+$editTest=@'
+  $d.Add_Shown({
+   if(!$old){
+    $tbTitle.Text='出门散步'
+    $deadlineBox.Checked=$false
+    $tbSteps.Lines=@('带好水杯','带好水杯','走一圈')
+   }else{
+    $tbSteps.Lines=@('穿好鞋','带好水杯','带好水杯','走一圈')
+    [Windows.Forms.Application]::DoEvents()
+    $bmp=New-Object Drawing.Bitmap($d.Width,$d.Height)
+    $d.DrawToBitmap($bmp,[Drawing.Rectangle]::new(0,0,$d.Width,$d.Height))
+    $bmp.Save((Join-Path $env:GITHUB_WORKSPACE 'steps-editor.png'),[Drawing.Imaging.ImageFormat]::Png)
+    $bmp.Dispose()
+   }
+   $btnOk.PerformClick()
+   if($d.Visible){$d.Close()}
+  })
+'@
+$needle='if($d.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){SwitchTab'
+$ps=$ps.Replace($needle,$editTest+[Environment]::NewLine+$needle)
 [IO.File]::WriteAllText($path,$ps,[Text.UTF8Encoding]::new($true))
 & $path

@@ -3,7 +3,7 @@ from xml.etree import ElementTree as ET
 from pathlib import Path
 
 ui=runpy.run_path("grow-personal/scripts/test-android-form.py")
-pkg='cn.grow.personal.focus.flow'
+pkg='cn.grow.personal.focus.steps'
 device,cmd=ui['device'],ui['command']
 assert device('getprop','ro.kernel.qemu')=='1'
 cmd('install','-t',sys.argv[1])
@@ -33,7 +33,7 @@ device('am','force-stop',pkg)
 now=int(device('date','+%s'))
 date=device("date","+%F")
 write("tasks",{
-    "a":dict(id='a',title='把读完的书写成一页笔记',topic='阅读',scene=5,sortOrder=0,end=(now+2380)*1000,hasDeadline=True,leads=[10,5],focusMins=25,subtasks=[{'t':'选好章节','d':True},{'t':'摘下打动我的三句话','d':False},{'t':'写下自己的理解','d':False}]),
+    "a":dict(id='a',title='把读完的书写成一页笔记',topic='阅读',scene=5,sortOrder=0,end=(now+2380)*1000,hasDeadline=True,leads=[10,5],focusMins=25,subtasks=[{'t':'选好章节','d':True},{'title':'摘下打动我的三句话','done':False},{'t':'写下自己的理解','d':False}]),
     "b":dict(id='b',title='沿着河岸慢跑，顺路买一束花',topic='身体',scene=3,note='RIVER route',sortOrder=1,end=(now-3300)*1000,leads=[],hasDeadline=True,focusMins=20),
     "c":dict(id='c',title='读一章书，记录自己对这一章的看法，并找一个能和生活联系起来的例子',topic='习惯',scene=1,sortOrder=2,end=now*1000,leads=[],hasDeadline=False,focusMins=20),
     "d":dict(id='d',title='给窗台的薄荷浇水',topic='生活',done=True,completedAt=(now-150)*1000,end=now*1000,leads=[],hasDeadline=False)})
@@ -79,6 +79,13 @@ snapshot = read_tasks()
 ui['press'](**ui['row']('切换到清单视图'))
 ui['locate'](**ui['row']('标记完成 '+other))
 shot('list')
+ui['press'](**ui['row']('完成步骤 摘下打动我的三句话'))
+ui['locate'](**ui['row']('撤回步骤 摘下打动我的三句话'))
+shot('steps-list')
+ui['press'](**ui['row']('撤回步骤 摘下打动我的三句话'))
+ui['locate'](**ui['row']('完成步骤 摘下打动我的三句话'))
+assert read_tasks()==snapshot
+print('STEP_LIST_OK',flush=True)
 device('am','force-stop',pkg)
 launch()
 ui['press'](**ui['row']('切换到重点视图'))
@@ -108,7 +115,7 @@ ui['press'](**ui['row']('撤回步骤 写下自己的理解'))
 ui['locate'](**ui['row']('完成步骤 写下自己的理解'))
 xml = ET.fromstring(cmd("exec-out", "run-as", pkg, "cat", "shared_prefs/tasks.xml"))
 task=json.loads(xml.find("string[@name='a']").text)
-assert [i['d'] for i in task['subtasks']] == [True, True, False]
+assert [i.get('d',i.get('done')) for i in task['subtasks']] == [True, True, False]
 assert not task.get('done') and task['leads']==[10,5]
 print('STEP_PROGRESS_OK',flush=True)
 ui['press'](text='手记')

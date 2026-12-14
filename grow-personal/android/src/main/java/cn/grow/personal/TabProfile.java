@@ -289,9 +289,9 @@ public class TabProfile {
         TextView mgrBtn = m.text(ckRow, "管理 ›", 11.5f, m.SUB, true);
         mgrBtn.setBackground(m.round(m.RECESSED, 0, 11));
         mgrBtn.setPadding(m.dp(10), m.dp(5), m.dp(10), m.dp(5));
-        mgrBtn.setOnClickListener(v -> Updater.showCookieManagerSheet(m));
+        mgrBtn.setOnClickListener(v -> Updater.showCredentialSheet(m));
         CraftViews.attachPressScale(mgrBtn);
-        ckRow.setOnClickListener(v -> Updater.showCookieManagerSheet(m));
+        ckRow.setOnClickListener(v -> Updater.showCredentialSheet(m));
         addIndentedDivider(m, grpApp);
 
         addSettingRow(m, grpApp, 0xFF5856D6, "backup", "数据导入与备份", "CSV 任务表格 · 跨端 JSON 备份", true, v -> m.showBackupMenu());

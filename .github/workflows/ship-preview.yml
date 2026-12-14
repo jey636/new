@@ -1,0 +1,62 @@
+name: Publish verified two-day planner
+on:
+  push:
+    branches: ['delivery/planner-preview-1']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD: '49267324641'
+      QA: '49267537411'
+      SOURCE: '8341c5cc3881cf8229983923e035cef8bad4052c'
+      TAG: 'planner-preview-1'
+    steps:
+      - name: Verify builds, signature and package names
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/$BUILD --jq '.head_sha + " " + .conclusion')" = "$SOURCE success"
+          test "$(gh api repos/$GH_REPO/actions/runs/$QA --jq '.head_sha + " " + .conclusion')" = "05d7b5273a79f92839722cd82cc9c8d56d2a872e success"
+          test "$(gh api repos/$GH_REPO/commits/main --jq .sha)" = "$SOURCE"
+          gh run download "$BUILD" -n Grow-Windows -D windows
+          gh run download "$BUILD" -n Grow-Android-preview -D android
+          gh run download "$QA" -n mobile-ui -D ui
+          gh run download "$QA" -n desktop-ui -D ui
+          test -s windows/Grow.cmd
+          test "$(ls windows/Music/*.mp3 | wc -l)" -eq 6
+          (cd windows && zip -qr ../Grow-Windows.zip Grow.cmd Music)
+          unzip -tq Grow-Windows.zip
+          cp android/*.apk Grow-Android-preview.apk
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs Grow-Android-preview.apk
+          "$tools/aapt" dump badging Grow-Android-preview.apk > app.info
+          grep -F "package: name='cn.grow.personal.focus.planner'" app.info
+          sha256sum Grow-Android-preview.apk Grow-Windows.zip > SHA256SUMS.txt
+          cat > release.md <<'NOTES'
+          ## 今天做什么，哪些留给明天
+
+          - 安卓打开待办页的「排计划」，Windows 点侧栏「排计划」或按 Ctrl + P。
+          - 给每项待办点「今天」或「明天」，再点已选日期可取消安排。上方同时显示两天的任务数和预计用时，每项按一次专注估算。
+          - 点击上方的日期可以单独看某一天，再次点击恢复全部。也可以搜标题、主题、备注或步骤。筛选不会丢失已经选好的任务。
+          - 确认「保存计划」后生效，取消或关闭不会写入。调整计划不改变截止时间和系统提醒。如果计划日期晚于截止日，保存前会提示。
+          - 保留清单、专注、手记和本地备份。未接入新的外部服务。
+
+          ## 安装前
+
+          安卓体验版采用独立包名和临时调试签名，名称为「向内生长·计划」，可以与旧版并存，数据独立。请先在原应用导出备份，在新应用导入并核对，保留原应用。体验版后续不保证能覆盖安装，换版本前先导出备份。两边都导入同一任务并开启通知可能造成重复提醒。
+
+          Windows 沿用已有本地数据。先导出备份，关闭旧窗口，再完整解压 Grow-Windows.zip 并运行 Grow.cmd。正式版更新渠道保持不变。
+
+          下方截图均为演示数据。
+          NOTES
+          for name in two-days-mobile two-days-desktop plan-narrow planner checklist-mobile checklist-desktop steps-list steps-desktop steps-editor list todo today reader lookup narrow focus journal desktop search desktop-reader desktop-journal wide; do
+            test -s "ui/$name.png"
+          done
+          gh release create "$TAG" --target "$SOURCE" --prerelease --latest=false --title '向内生长 · 两日计划体验版' --notes-file release.md Grow-Android-preview.apk Grow-Windows.zip SHA256SUMS.txt ui/{two-days-mobile,two-days-desktop,plan-narrow,planner,checklist-mobile,checklist-desktop,steps-list,steps-desktop,steps-editor,list,todo,today,reader,lookup,narrow,focus,journal,desktop,search,desktop-reader,desktop-journal,wide}.png
+          gh release download "$TAG" -p Grow-Android-preview.apk -p Grow-Windows.zip -D verified
+          (cd verified && sha256sum -c ../SHA256SUMS.txt)

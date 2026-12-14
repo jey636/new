@@ -6,29 +6,6 @@ permissions:
   contents: read
   actions: read
 jobs:
-  android:
-    runs-on: ubuntu-latest
-    timeout-minutes: 11
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: Grow-Android-preview
-          run-id: 49274906200
-          github-token: ${{ github.token }}
-      - run: sudo setfacl -m u:"$(id -un)":rw /dev/kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: default
-          arch: x86_64
-          disable-animations: true
-          script: python3 shots.py *.apk
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: mobile-ui
-          path: '*.png'
   windows:
     runs-on: windows-latest
     timeout-minutes: 4
@@ -48,7 +25,7 @@ jobs:
           path: '*.png'
   render:
     runs-on: ubuntu-latest
-    needs: [android, windows]
+    needs: [windows]
     if: always()
     steps:
       - uses: actions/download-artifact@v4

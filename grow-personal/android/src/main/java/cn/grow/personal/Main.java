@@ -77,7 +77,7 @@ public class Main extends Activity {
     ArrayList<String> dlgPhotos = null;
     Runnable dlgPhotoRefresh = null;
     JSONObject justCompleted = null;
-    String lastStepTask = "";
+    String lastStepTask = "", lastStepSnapshot = "";
     int lastStepIndex = -1;
 
     ScrollView activeScroll = null;

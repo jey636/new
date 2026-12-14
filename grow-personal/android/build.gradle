@@ -6,9 +6,9 @@ android {
  buildTypes {
      preview {
          initWith debug
-         applicationIdSuffix '.steps'
-         versionNameSuffix '-steps'
-         manifestPlaceholders = [appTitle: '向内生长·步骤']
+         applicationIdSuffix '.checklist'
+         versionNameSuffix '-checklist'
+         manifestPlaceholders = [appTitle: '向内生长·清单']
      }
  }
  defaultConfig.manifestPlaceholders = [appTitle: '向内生长·专注']

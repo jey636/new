@@ -412,12 +412,18 @@ public class TabTodo {
                         v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                         m.lastStepTask = t.optString("id");
                         m.lastStepIndex = index;
+                        m.lastStepSnapshot = steps.toString();
                         m.home();
                     }
                 });
             }
+            Button list = m.styledButton(line, "全部 ›", Color.TRANSPARENT, compact ? m.ACCENT : Color.WHITE,
+                0, 10, 8, 8, v -> showChecklist(m, t));
+            list.setMinimumHeight(m.dp(44));
+            list.setContentDescription("全部步骤 " + t.optString("title"));
             int previous = m.lastStepIndex;
-            if (m.lastStepTask.equals(t.optString("id")) && steps.optJSONObject(previous) != null &&
+            if (m.lastStepTask.equals(t.optString("id")) && m.lastStepSnapshot.equals(steps.toString()) &&
+                    steps.optJSONObject(previous) != null &&
                     TaskSteps.checked(steps.optJSONObject(previous))) {
                 Button undo = m.styledButton(line, "撤回", Color.TRANSPARENT, compact ? m.ACCENT : Color.WHITE, 0, 10, 9, 8, v -> {
                     if (setStep(m, t, previous, false)) {
@@ -638,6 +644,105 @@ public class TabTodo {
         CraftViews.attachPressScale(doneBtn);
     }
 
+    private static void showChecklist(Main m, JSONObject task) {
+        if (m.isFinishing() || m.isDestroyed()) return;
+        LinearLayout content = new LinearLayout(m);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(m.dp(16), m.dp(8), m.dp(16), m.dp(14));
+        LinearLayout header = new LinearLayout(m);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        content.addView(header, m.vParams(0, 6));
+        TextView title = m.text(header, task.optString("title"), 17, m.INK, true);
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        ScrollView scroll = new ScrollView(m);
+        content.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
+        LinearLayout body = new LinearLayout(m);
+        body.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(body);
+        boolean[] dirty = {false};
+        addChecklist(m, body, task, () -> dirty[0] = true);
+        AlertDialog dialog = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, content, true, true);
+        Button back = m.styledButton(header, "收起", m.ACCENT_SOFT, m.ACCENT, 0, 12, 14, 10, v -> dialog.dismiss());
+        back.setMinimumHeight(m.dp(44));
+        dialog.setOnDismissListener(d -> {
+            if (dirty[0] && !m.isFinishing() && !m.isDestroyed()) m.home();
+        });
+        m.trackDialog(dialog);
+        dialog.show();
+    }
+
+    private static void addChecklist(Main m, LinearLayout body, JSONObject t, Runnable changed) {
+        JSONArray subs = t.optJSONArray("subtasks");
+        LinearLayout subCard = new LinearLayout(m);
+        subCard.setOrientation(LinearLayout.VERTICAL);
+        subCard.setBackground(m.round(m.RECESSED, 0, 16));
+        subCard.setPadding(m.dp(14), m.dp(14), m.dp(14), m.dp(10));
+        body.addView(subCard, m.vParams(0, 10));
+
+        final TextView subHead = m.text(subCard, "子步骤清单", 13.5f, m.ACCENT, true);
+        subHead.setPadding(0, 0, 0, m.dp(6));
+
+        ProgressBar track = new ProgressBar(m, null, android.R.attr.progressBarStyleHorizontal);
+        track.setProgressTintList(android.content.res.ColorStateList.valueOf(m.ACCENT));
+        track.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(m.HAIRLINE));
+        subCard.addView(track, new LinearLayout.LayoutParams(-1, m.dp(6)));
+
+        Runnable refreshSubHead = () -> {
+            TaskSteps tally = new TaskSteps(t);
+            track.setMax(tally.total);
+            track.setProgress(tally.completed);
+            subHead.setText("子步骤清单 · " + tally.completed + "/" + tally.total);
+        };
+        refreshSubHead.run();
+
+        for (int i = 0; i < subs.length(); i++) {
+            final int sIdx = i;
+            final JSONObject item = subs.optJSONObject(i);
+            if (TaskSteps.title(item).isEmpty()) continue;
+
+            LinearLayout sRow = new LinearLayout(m);
+            sRow.setOrientation(LinearLayout.HORIZONTAL);
+            sRow.setGravity(Gravity.CENTER_VERTICAL);
+            sRow.setMinimumHeight(m.dp(48));
+            sRow.setPadding(0, m.dp(9), 0, m.dp(9));
+            sRow.setBackground(m.ripple(Color.TRANSPARENT, 0, 8, 0x1A808080));
+            sRow.setFocusable(true);
+            subCard.addView(sRow);
+
+            final TextView boxView = m.text(sRow, "", 11, m.ON_ACCENT, true);
+            boxView.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(m.dp(18), m.dp(18));
+            bLp.setMargins(0, 0, m.dp(10), 0);
+            boxView.setLayoutParams(bLp);
+
+            final TextView stLbl = m.text(sRow, TaskSteps.title(item), 13.5f, m.INK, false);
+            stLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            Runnable syncRow = () -> {
+                boolean dOn = TaskSteps.checked(item);
+                sRow.setContentDescription("第" + (sIdx + 1) + "步 " + TaskSteps.title(item) + (dOn ? " 已完成" : " 未完成"));
+                boxView.setText(dOn ? "✓" : "");
+                boxView.setBackground(m.round(dOn ? m.ACCENT : m.ELEVATED, dOn ? 0 : m.HAIRLINE, 5));
+                stLbl.setTextColor(dOn ? m.MUTED : m.INK);
+                if (dOn) stLbl.setPaintFlags(stLbl.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+                else stLbl.setPaintFlags(stLbl.getPaintFlags() & ~Paint.STRIKE_THRU_TEXT_FLAG);
+            };
+            syncRow.run();
+
+            sRow.setOnClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if (setStep(m, t, sIdx, !TaskSteps.checked(item))) {
+                    m.lastStepTask = "";
+                    syncRow.run();
+                    refreshSubHead.run();
+                    changed.run();
+                }
+            });
+        }
+    }
+
     static void showTaskDetailModal(Main m, JSONObject t, int sceneIdx) {
         if (m.isFinishing() || m.isDestroyed()) return;
         Store.TaskStats st = Store.computeTaskStats(m, t.optString("id"));
@@ -775,65 +880,7 @@ public class TabTodo {
             note.setTextIsSelectable(true);
         }
 
-        // Interactive Subtasks Checklist Card (if task has subtasks)
-        final JSONArray subs = t.optJSONArray("subtasks");
-        if (subs != null && subs.length() > 0) {
-            LinearLayout subCard = new LinearLayout(m);
-            subCard.setOrientation(LinearLayout.VERTICAL);
-            subCard.setBackground(m.round(m.RECESSED, 0, 16));
-            subCard.setPadding(m.dp(14), m.dp(12), m.dp(14), m.dp(10));
-            body.addView(subCard, m.vParams(0, 10));
-
-            final TextView subHead = m.text(subCard, "子步骤清单", 13.5f, m.ACCENT, true);
-            subHead.setPadding(0, 0, 0, m.dp(6));
-
-            Runnable refreshSubHead = () -> {
-                TaskSteps tally = new TaskSteps(t);
-                subHead.setText("子步骤清单 · " + tally.completed + "/" + tally.total);
-            };
-            refreshSubHead.run();
-
-            for (int i = 0; i < subs.length(); i++) {
-                final int sIdx = i;
-                final JSONObject item = subs.optJSONObject(i);
-                if (TaskSteps.title(item).isEmpty()) continue;
-
-                LinearLayout sRow = new LinearLayout(m);
-                sRow.setOrientation(LinearLayout.HORIZONTAL);
-                sRow.setGravity(Gravity.CENTER_VERTICAL);
-                sRow.setPadding(0, m.dp(6), 0, m.dp(6));
-                subCard.addView(sRow);
-
-                final TextView boxView = m.text(sRow, "", 11, m.ON_ACCENT, true);
-                boxView.setGravity(Gravity.CENTER);
-                LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(m.dp(18), m.dp(18));
-                bLp.setMargins(0, 0, m.dp(10), 0);
-                boxView.setLayoutParams(bLp);
-
-                final TextView stLbl = m.text(sRow, TaskSteps.title(item), 13.5f, m.INK, false);
-                stLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-                Runnable syncRow = () -> {
-                    boolean dOn = TaskSteps.checked(item);
-                    boxView.setText(dOn ? "✓" : "");
-                    boxView.setBackground(m.round(dOn ? m.ACCENT : m.ELEVATED, dOn ? 0 : m.HAIRLINE, 5));
-                    stLbl.setTextColor(dOn ? m.MUTED : m.INK);
-                    if (dOn) stLbl.setPaintFlags(stLbl.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
-                    else stLbl.setPaintFlags(stLbl.getPaintFlags() & ~Paint.STRIKE_THRU_TEXT_FLAG);
-                };
-                syncRow.run();
-
-                sRow.setOnClickListener(v -> {
-                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    if (setStep(m, t, sIdx, !TaskSteps.checked(item))) {
-                        m.lastStepTask = "";
-                        syncRow.run();
-                        refreshSubHead.run();
-                        m.home();
-                    }
-                });
-            }
-        }
+        if (new TaskSteps(t).total > 0) addChecklist(m, body, t, m::home);
 
         // 周热力图 Card (Interactive: tap any day dot to inspect exact focus minutes!)
         LinearLayout heatCard = new LinearLayout(m);

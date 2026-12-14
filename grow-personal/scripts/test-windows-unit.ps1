@@ -106,6 +106,15 @@ if(!`$rejected){throw 'Stale checklist overwrote progress'}
 [void](SetTaskStep `$afterStep 1 `$false)
 `$afterUndo=@(Records)[0]
 if(`$afterUndo.subtasks[1].done -or !`$afterUndo.subtasks[0].d){throw 'Undo changed the wrong step'}
+`$partial=SetTaskStep `$afterUndo 2 `$false
+if(!`$partial.subtasks[0].d -or `$partial.subtasks[1].done -or `$partial.subtasks[2].d){throw 'Reopened wrong step'}
+`$jump=SetTaskStep `$partial 2 `$true
+if((StepSummary `$jump).next -ne 1 -or `$jump.subtasks[1].done -or !`$jump.subtasks[2].d){throw 'Nonsequential progress'}
+`$jump.done=`$true
+WriteRecords @(`$jump)
+`$rejected=`$false
+try{[void](SetTaskStep `$jump 2 `$false)}catch{`$rejected=`$true}
+if(!`$rejected){throw 'Completed task changed'}
 WriteRecords @()
 Write-Host 'STEP_UNIT_OK'
 `$summary = PlanSummary @(

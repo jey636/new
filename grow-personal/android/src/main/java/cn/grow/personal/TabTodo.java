@@ -874,32 +874,38 @@ public class TabTodo {
                     LinearLayout card = new LinearLayout(m);
                     card.setOrientation(LinearLayout.HORIZONTAL);
                     card.setGravity(Gravity.CENTER_VERTICAL);
-                    card.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 16));
-                    card.setPadding(m.dp(14), m.dp(14), m.dp(14), m.dp(14));
+                    card.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
+                    card.setPadding(m.dp(14), m.dp(13), m.dp(12), m.dp(13));
                     card.setOnClickListener(v -> { m.filterSetId = sid; m.tab = 0; m.home(); });
                     CraftViews.attachPressScale(card);
                     m.page.addView(card, m.vParams(0, 10));
 
-                    View colorBar = new View(m);
-                    colorBar.setBackground(m.round(color, 0, 4));
-                    LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(m.dp(6), m.dp(34));
-                    cbLp.setMargins(0, 0, m.dp(12), 0);
-                    card.addView(colorBar, cbLp);
+                    TextView countBadge = m.text(card, String.valueOf(cnt), 15.5f, Color.WHITE, true);
+                    countBadge.setGravity(Gravity.CENTER);
+                    countBadge.setFontFeatureSettings("tnum");
+                    countBadge.setBackground(m.round(color, 0, 12));
+                    LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(m.dp(38), m.dp(38));
+                    cbLp.setMargins(0, 0, m.dp(13), 0);
+                    countBadge.setLayoutParams(cbLp);
 
                     LinearLayout mid = new LinearLayout(m);
                     mid.setOrientation(LinearLayout.VERTICAL);
                     card.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                     m.text(mid, s.optString("name"), 15.5f, m.INK, true);
-                    m.text(mid, cnt + " 条进行中待办 · 轻点进入筛选", 12, m.MUTED, false).setPadding(0, m.dp(2), 0, 0);
+                    m.text(mid, cnt + " 条进行中待办 · 轻点查看", 12, m.MUTED, false).setPadding(0, m.dp(3), 0, 0);
 
                     final String setName = s.optString("name");
-                    TextView del = m.text(card, "删除", 12, m.URGENT, false);
-                    del.setPadding(m.dp(10), m.dp(6), m.dp(4), m.dp(6));
-                    del.setOnClickListener(v -> {
+                    FrameLayout moreBtn = new FrameLayout(m);
+                    moreBtn.setBackground(m.round(m.RECESSED, 0, 14));
+                    moreBtn.addView(new CraftViews.ActionGlyphView(m, "more", m.SUB),
+                        new FrameLayout.LayoutParams(m.dp(15), m.dp(15), Gravity.CENTER));
+                    moreBtn.setOnClickListener(v -> {
                         AlertDialog cd = CraftViews.createGlassMenu(m, m.th, m.liquidGlass,
-                            "删除待办集「" + setName + "」？",
-                            new String[]{"确认删除待办集（保留其中待办）", "取消"}, -1, w -> {
+                            "待办集 · " + setName,
+                            new String[]{"查看其中待办", "删除待办集（保留其中待办）", "取消"}, -1, w -> {
                                 if (w == 0) {
+                                    m.filterSetId = sid; m.tab = 0; m.home();
+                                } else if (w == 1) {
                                     Store.deleteSet(m, sid);
                                     if (sid.equals(m.filterSetId)) m.filterSetId = "";
                                     m.note("已删除待办集");
@@ -909,6 +915,8 @@ public class TabTodo {
                         m.trackDialog(cd);
                         cd.show();
                     });
+                    CraftViews.attachPressScale(moreBtn);
+                    card.addView(moreBtn, new LinearLayout.LayoutParams(m.dp(30), m.dp(30)));
                 }
             }
         } else {
@@ -921,21 +929,26 @@ public class TabTodo {
                 card.setPadding(m.dp(16), m.dp(14), m.dp(16), m.dp(14));
                 m.page.addView(card, m.vParams(0, 10));
 
-                m.text(card, "#" + p.optString("topic") + " · 约 " + p.optInt("mins", 20) + " 分钟", 11.5f, m.ACCENT, true);
-                m.text(card, p.optString("title"), 15.5f, m.INK, true).setPadding(0, m.dp(3), 0, m.dp(3));
+                TextView tag = m.text(card, "#" + p.optString("topic") + " · 约 " + p.optInt("mins", 20) + " 分钟", 11, m.ACCENT, true);
+                tag.setBackground(m.round(m.ACCENT_SOFT, 0, 9));
+                tag.setPadding(m.dp(8), m.dp(3), m.dp(8), m.dp(3));
+                tag.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                m.text(card, p.optString("title"), 15.5f, m.INK, true).setPadding(0, m.dp(7), 0, m.dp(3));
                 String hint = p.optString("hint");
                 if (!hint.isEmpty()) m.text(card, hint, 12.5f, m.MUTED, false);
 
                 LinearLayout btns = new LinearLayout(m);
                 btns.setOrientation(LinearLayout.HORIZONTAL);
                 card.addView(btns, m.vParams(10, 0));
-                Button cDay = m.styledButton(btns, "领入今日待办", m.ACCENT_SOFT, m.ACCENT, 0, 10, 12, 6, v -> m.claimPoolItem(p, "day"));
+                Button cDay = m.styledButton(btns, "领入今日待办", m.ACCENT_SOFT, m.ACCENT, 0, 12, 12, 7, v -> m.claimPoolItem(p, "day"));
                 cDay.setTextSize(12);
+                CraftViews.attachPressScale(cDay);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 lp.setMargins(0, 0, m.dp(8), 0);
                 cDay.setLayoutParams(lp);
-                Button cEve = m.styledButton(btns, "放到今晚留白", m.RECESSED, m.EVENING, 0, 10, 12, 6, v -> m.claimPoolItem(p, "evening"));
+                Button cEve = m.styledButton(btns, "放到今晚留白", m.RECESSED, m.EVENING, 0, 12, 12, 7, v -> m.claimPoolItem(p, "evening"));
                 cEve.setTextSize(12);
+                CraftViews.attachPressScale(cEve);
             }
         }
     }

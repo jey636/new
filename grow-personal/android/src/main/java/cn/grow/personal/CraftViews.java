@@ -175,7 +175,19 @@ public class CraftViews {
             p.setColor(sc.hillNear);
             canvas.drawPath(nearHill, p);
 
-            if (sc.style == 2) {
+            if (sc.style == 0) {
+                // Soft luminous sun disc on clear azure sky
+                p.setColor(0x40FFFFFF);
+                canvas.drawCircle(sunX, h * 0.28f, Math.min(w, h) * 0.16f, p);
+            } else if (sc.style == 1 || sc.style == 4) {
+                // Subtle snow-peak ridge highlight on alpine silhouettes
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(1.6f, h * 0.014f));
+                p.setColor(0x55FFFFFF);
+                canvas.drawLine(w * 0.56f, h * 0.24f, w * 0.63f, h * 0.43f, p);
+                canvas.drawLine(w * 0.66f, h * 0.30f, w * 0.72f, h * 0.52f, p);
+                p.setStyle(Paint.Style.FILL);
+            } else if (sc.style == 2) {
                 // Delicate minimalist flying birds on mint breeze card
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(Math.max(1.8f, h * 0.015f));
@@ -185,6 +197,14 @@ public class CraftViews {
                 canvas.drawArc(w * 0.53f, h * 0.25f, w * 0.56f, h * 0.30f, 200, 120, false, p);
                 canvas.drawArc(w * 0.56f, h * 0.25f, w * 0.59f, h * 0.30f, 220, 120, false, p);
                 p.setStyle(Paint.Style.FILL);
+            } else if (sc.style == 3 || sc.style == 5) {
+                // Quiet twilight stars in upper sky
+                p.setColor(0x66FFFFFF);
+                float sr = Math.max(1.5f, h * 0.012f);
+                canvas.drawCircle(w * 0.44f, h * 0.22f, sr, p);
+                canvas.drawCircle(w * 0.58f, h * 0.16f, sr * 1.25f, p);
+                canvas.drawCircle(w * 0.71f, h * 0.26f, sr * 0.9f, p);
+                canvas.drawCircle(w * 0.84f, h * 0.18f, sr, p);
             }
 
             p.setShader(veilSh);
@@ -192,8 +212,8 @@ public class CraftViews {
             p.setShader(null);
 
             p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(Math.max(1.5f, radiusPx * 0.08f));
-            p.setColor(0x40FFFFFF);
+            p.setStrokeWidth(Math.max(1.5f, radiusPx * 0.075f));
+            p.setColor(0x52FFFFFF);
             canvas.drawRoundRect(rect, radiusPx, radiusPx, p);
             canvas.restoreToCount(save);
         }

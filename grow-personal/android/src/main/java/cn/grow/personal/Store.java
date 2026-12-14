@@ -124,9 +124,22 @@ public class Store {
     static void setKeepScreenOn(Context c, boolean on) { settingsDb(c).edit().putBoolean("keepScreenOn", on).apply(); }
 
     static String getAmbientSound(Context c) {
-        try { return settingsDb(c).getString("ambientSound", "rain"); } catch (Exception e) { return "rain"; }
+        try { return settingsDb(c).getString("ambientSound", "piano"); } catch (Exception e) { return "piano"; }
     }
     static void setAmbientSound(Context c, String s) { settingsDb(c).edit().putString("ambientSound", s).apply(); }
+
+    static String getCustomMusicUri(Context c) {
+        try { return settingsDb(c).getString("customMusicUri", ""); } catch (Exception e) { return ""; }
+    }
+    static String getCustomMusicName(Context c) {
+        try { return settingsDb(c).getString("customMusicName", ""); } catch (Exception e) { return ""; }
+    }
+    static void setCustomMusic(Context c, String uri, String name) {
+        settingsDb(c).edit()
+            .putString("customMusicUri", uri == null ? "" : uri)
+            .putString("customMusicName", name == null ? "" : name)
+            .apply();
+    }
 
     static String getUserMotto(Context c) {
         try { return settingsDb(c).getString("userMotto", "千里之行，始于足下"); } catch (Exception e) { return "千里之行，始于足下"; }

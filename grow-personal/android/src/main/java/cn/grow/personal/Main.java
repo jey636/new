@@ -35,6 +35,7 @@ public class Main extends Activity {
     static final int REQ_PICK_EXP_PHOTO = 102;
     static final int REQ_EXPORT_BACKUP = 103;
     static final int REQ_IMPORT_BACKUP = 104;
+    static final int REQ_PICK_MUSIC = 105;
     static volatile boolean crashHandlerInstalled = false;
 
     // App State
@@ -51,6 +52,7 @@ public class Main extends Activity {
     String filterSetId = "";
     String journalTopic = "全部";
     String journalQuery = "";
+    boolean journalSearchOpen = false;
     String bgStyle = "aurora";
     float fontScale = 1.0f;
     boolean liquidGlass = true;
@@ -1165,6 +1167,16 @@ public class Main extends Activity {
         } catch (Exception e) { note("无法打开系统相册"); }
     }
 
+    void pickLocalMusic() {
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("audio/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(i, REQ_PICK_MUSIC);
+        } catch (Exception e) { note("无法打开系统音频选择器"); }
+    }
+
     void showPhotoLightbox(String fileName) {
         if (isFinishing() || isDestroyed()) return;
         Bitmap bmp = Store.loadPhoto(this, fileName, 1280);
@@ -1479,6 +1491,17 @@ public class Main extends Activity {
                 trackDialog(d);
                 d.show();
             } catch (Exception e) { note(e.getMessage()); }
+            return;
+        }
+        if (reqCode == REQ_PICK_MUSIC) {
+            try {
+                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Throwable ignored) {}
+            String name = AmbientAudio.queryDisplayName(this, uri);
+            Store.setCustomMusic(this, uri.toString(), name);
+            Store.setAmbientSound(this, "custom");
+            note("已导入本地专注音乐：" + name);
+            home();
             return;
         }
         if (reqCode == REQ_PICK_EXP_PHOTO && dlgPhotos != null) {

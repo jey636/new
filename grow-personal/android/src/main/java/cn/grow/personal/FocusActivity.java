@@ -24,6 +24,7 @@ public class FocusActivity extends Activity {
         "专注，是给自己时间最温柔的尊重。"
     };
 
+    static final int REQ_PICK_MUSIC = 201;
     String taskId, taskTitle, taskTopic;
     int focusMins = 25;
     int sceneIdx = 0;
@@ -556,10 +557,11 @@ public class FocusActivity extends Activity {
         box.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView hTitle = new TextView(this);
-        hTitle.setText("离线白噪音");
+        hTitle.setText("专注轻音乐与白噪音");
         hTitle.setTextSize(17);
         hTitle.setTextColor(th.ink);
         hTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        hTitle.setIncludeFontPadding(false);
         head.addView(hTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         CraftViews.GlassSwitchView sw = new CraftViews.GlassSwitchView(this, soundOn, 0xFF4CD964, th.hairline);
@@ -568,20 +570,30 @@ public class FocusActivity extends Activity {
         sw.setOnClickListener(v -> {
             soundOn = !soundOn;
             sw.setChecked(soundOn);
-            if (soundOn) AmbientAudio.start(soundKey);
+            if (soundOn) AmbientAudio.start(this, soundKey);
             else AmbientAudio.stop();
             syncUI();
         });
 
         TextView hint = new TextView(this);
-        hint.setText("纯本地实时合成，飞行模式也可安静播放");
+        hint.setText("5 首网络精选轻音乐（CC-BY）+ 12 种离线乐曲/白噪音，断网自动回退离线钢琴");
         hint.setTextSize(12);
         hint.setTextColor(th.muted);
-        hint.setPadding(0, dp(4), 0, dp(12));
+        hint.setPadding(0, dp(4), 0, dp(10));
         box.addView(hint);
 
+        final TextView[] netTiles = new TextView[AmbientAudio.ONLINE_TRACKS.length];
         final TextView[] tiles = new TextView[AmbientAudio.SOUNDS.length];
         Runnable syncTiles = () -> {
+            for (int i = 0; i < AmbientAudio.ONLINE_TRACKS.length; i++) {
+                boolean sel = AmbientAudio.ONLINE_TRACKS[i][0].equals(soundKey) && soundOn;
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(dp(14));
+                bg.setColor(sel ? th.accentSoft : th.recessed);
+                if (sel) bg.setStroke(dp(1.5f), th.accent);
+                netTiles[i].setBackground(bg);
+                netTiles[i].setTextColor(sel ? th.accent : th.ink);
+            }
             for (int i = 0; i < AmbientAudio.SOUNDS.length; i++) {
                 boolean sel = AmbientAudio.SOUNDS[i][0].equals(soundKey) && soundOn;
                 GradientDrawable bg = new GradientDrawable();
@@ -592,6 +604,53 @@ public class FocusActivity extends Activity {
                 tiles[i].setTextColor(sel ? th.accent : th.ink);
             }
         };
+
+        TextView netLbl = new TextView(this);
+        netLbl.setText("网络精选曲库（边缓冲边循环播放）");
+        netLbl.setTextSize(12.5f);
+        netLbl.setTextColor(th.accent);
+        netLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        netLbl.setPadding(0, 0, 0, dp(8));
+        box.addView(netLbl);
+
+        for (int rowIdx = 0; rowIdx < AmbientAudio.ONLINE_TRACKS.length; rowIdx += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.setMargins(0, 0, 0, dp(8));
+            box.addView(row, rLp);
+            for (int c = 0; c < 2 && rowIdx + c < AmbientAudio.ONLINE_TRACKS.length; c++) {
+                final int idx = rowIdx + c;
+                TextView tile = new TextView(this);
+                tile.setText(AmbientAudio.ONLINE_TRACKS[idx][1] + "\n" + AmbientAudio.ONLINE_TRACKS[idx][2]);
+                tile.setTextSize(13);
+                tile.setIncludeFontPadding(false);
+                tile.setPadding(dp(14), dp(11), dp(14), dp(11));
+                tile.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    soundKey = AmbientAudio.ONLINE_TRACKS[idx][0];
+                    Store.setAmbientSound(this, soundKey);
+                    soundOn = AmbientAudio.start(this, soundKey);
+                    sw.setChecked(soundOn);
+                    syncTiles.run();
+                    syncUI();
+                    Toast.makeText(this, "正在缓冲播放：" + AmbientAudio.ONLINE_TRACKS[idx][1], Toast.LENGTH_SHORT).show();
+                });
+                CraftViews.attachPressScale(tile);
+                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (c == 0 && rowIdx + 1 < AmbientAudio.ONLINE_TRACKS.length) tLp.setMargins(0, 0, dp(8), 0);
+                row.addView(tile, tLp);
+                netTiles[idx] = tile;
+            }
+        }
+
+        TextView offLbl = new TextView(this);
+        offLbl.setText("离线合成轻音乐与自然白噪音");
+        offLbl.setTextSize(12.5f);
+        offLbl.setTextColor(th.sub);
+        offLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        offLbl.setPadding(0, dp(4), 0, dp(8));
+        box.addView(offLbl);
 
         for (int rowIdx = 0; rowIdx < AmbientAudio.SOUNDS.length; rowIdx += 2) {
             LinearLayout row = new LinearLayout(this);
@@ -623,6 +682,68 @@ public class FocusActivity extends Activity {
             }
         }
         syncTiles.run();
+
+        // Local Music Row (play imported MP3/M4A/FLAC or pick from phone)
+        String customName = Store.getCustomMusicName(this);
+        boolean hasCustom = !Store.getCustomMusicUri(this).isEmpty();
+        LinearLayout localRow = new LinearLayout(this);
+        localRow.setOrientation(LinearLayout.HORIZONTAL);
+        localRow.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable locBg = new GradientDrawable();
+        locBg.setCornerRadius(dp(14));
+        boolean customSel = hasCustom && "custom".equals(soundKey) && soundOn;
+        locBg.setColor(customSel ? th.accentSoft : th.recessed);
+        if (customSel) locBg.setStroke(dp(1.5f), th.accent);
+        localRow.setBackground(locBg);
+        localRow.setPadding(dp(14), dp(10), dp(10), dp(10));
+        LinearLayout.LayoutParams locLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        locLp.setMargins(0, dp(2), 0, dp(8));
+        box.addView(localRow, locLp);
+
+        TextView tvLocal = new TextView(this);
+        tvLocal.setText(hasCustom ? ("本地音乐 · " + (customName.isEmpty() ? "已选曲目" : customName)) : "导入手机本地音乐（MP3 / M4A / FLAC）");
+        tvLocal.setTextSize(13);
+        tvLocal.setTextColor(customSel ? th.accent : th.ink);
+        tvLocal.setTypeface(customSel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        tvLocal.setSingleLine(true);
+        tvLocal.setIncludeFontPadding(false);
+        localRow.addView(tvLocal, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (hasCustom) {
+            localRow.setOnClickListener(v -> {
+                soundKey = "custom";
+                Store.setAmbientSound(this, "custom");
+                soundOn = AmbientAudio.start(this, "custom");
+                sw.setChecked(soundOn);
+                syncTiles.run();
+                syncUI();
+                if (!soundOn) Toast.makeText(this, "无法读取该音乐文件，请重新导入", Toast.LENGTH_SHORT).show();
+            });
+        }
+
+        TextView pickBtn = new TextView(this);
+        pickBtn.setText(hasCustom ? "更换曲目" : "选择文件");
+        pickBtn.setTextSize(12);
+        pickBtn.setTextColor(th.accent);
+        pickBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        pickBtn.setIncludeFontPadding(false);
+        GradientDrawable pbBg = new GradientDrawable();
+        pbBg.setColor(th.accentSoft);
+        pbBg.setCornerRadius(dp(10));
+        pickBtn.setBackground(pbBg);
+        pickBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+        pickBtn.setOnClickListener(v -> {
+            try {
+                Intent pi = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("audio/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                startActivityForResult(pi, REQ_PICK_MUSIC);
+            } catch (Throwable e) {
+                Toast.makeText(this, "无法打开音频文件选择器", Toast.LENGTH_SHORT).show();
+            }
+        });
+        CraftViews.attachPressScale(pickBtn);
+        localRow.addView(pickBtn);
 
         // Ambient sound independent volume slider
         LinearLayout volRow = new LinearLayout(this);
@@ -817,6 +938,26 @@ public class FocusActivity extends Activity {
             finish();
         } else {
             showStopOptionsDialog();
+        }
+    }
+
+    @Override protected void onActivityResult(int reqCode, int resCode, Intent data) {
+        super.onActivityResult(reqCode, resCode, data);
+        if (reqCode == REQ_PICK_MUSIC && resCode == RESULT_OK && data != null && data.getData() != null) {
+            android.net.Uri uri = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Throwable ignored) {}
+            String name = AmbientAudio.queryDisplayName(this, uri);
+            Store.setCustomMusic(this, uri.toString(), name);
+            soundKey = "custom";
+            Store.setAmbientSound(this, "custom");
+            soundOn = AmbientAudio.start(this, "custom");
+            if (activeDialog != null && activeDialog.isShowing()) {
+                try { activeDialog.dismiss(); } catch (Throwable ignored) {}
+            }
+            syncUI();
+            Toast.makeText(this, soundOn ? ("正在循环播放：" + name) : "读取音乐失败", Toast.LENGTH_SHORT).show();
         }
     }
 

@@ -39,17 +39,21 @@ public class TabProfile {
         hTop.addView(hInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         m.text(hInfo, "向内生长", 17.5f, m.INK, true);
 
+        HorizontalScrollView badgeScroll = new HorizontalScrollView(m);
+        badgeScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout badges = new LinearLayout(m);
         badges.setOrientation(LinearLayout.HORIZONTAL);
-        hInfo.addView(badges, m.vParams(5, 0));
+        badgeScroll.addView(badges);
+        hInfo.addView(badgeScroll, m.vParams(6, 0));
         addMiniPill(m, badges, "共专注 " + g.totalFocusDays + " 天", m.ACCENT_SOFT, m.ACCENT);
         addMiniPill(m, badges, "连续 " + g.streakDays + " 天", m.RECESSED, m.SUB);
         ArrayList<Store.BadgeInfo> medalList = Store.evaluateBadges(g);
         int unlockedCnt = 0;
         for (Store.BadgeInfo bi : medalList) if (bi.unlocked) unlockedCnt++;
         TextView medalPill = m.text(badges, "✦ 勋章 " + unlockedCnt + "/" + medalList.size() + " ›", 11, m.AMBER_INK, true);
+        medalPill.setSingleLine(true);
         medalPill.setBackground(m.round(m.AMBER_BG, 0, 10));
-        medalPill.setPadding(m.dp(8), m.dp(3), m.dp(8), m.dp(3));
+        medalPill.setPadding(m.dp(8), m.dp(4), m.dp(8), m.dp(4));
         medalPill.setOnClickListener(v -> showBadgesSheet(m, medalList));
         CraftViews.attachPressScale(medalPill);
 
@@ -254,11 +258,25 @@ public class TabProfile {
         });
         addIndentedDivider(m, grpFocus);
 
-        // 2.2 默认白噪音 (Direct 1-Tap 6-Sound Strip + Inline Preview/Stop Pill!)
+        // 2.2 默认专注音乐与白噪音 (12 Built-in Music/Nature Tracks + Local MP3 Import + Inline Preview!)
         final String curSound = Store.getAmbientSound(m);
-        LinearLayout sndHead = addInlineHeader(m, grpFocus, 0xFFED9A3B, "sound", "默认离线白噪音", AmbientAudio.labelOf(curSound));
-        TextView previewBtn = m.text(sndHead, m.soundPreviewing ? "■ 停止" : "▶ 试听", 11.5f, m.soundPreviewing ? m.ON_ACCENT : m.ACCENT, true);
-        previewBtn.setBackground(m.round(m.soundPreviewing ? m.ACCENT : m.ACCENT_SOFT, 0, 12));
+        String customMusicName = Store.getCustomMusicName(m);
+        String curSoundSub = "custom".equals(curSound) && !customMusicName.isEmpty()
+            ? ("本地音乐 · " + customMusicName)
+            : AmbientAudio.labelOf(curSound);
+        LinearLayout sndHead = addInlineHeader(m, grpFocus, 0xFFED9A3B, "sound", "专注音乐与白噪音", curSoundSub);
+
+        TextView importMusBtn = m.text(sndHead, "导入音乐", 11, m.SUB, true);
+        importMusBtn.setBackground(m.round(m.RECESSED, 0, 11));
+        importMusBtn.setPadding(m.dp(9), m.dp(5), m.dp(9), m.dp(5));
+        importMusBtn.setOnClickListener(v -> m.pickLocalMusic());
+        CraftViews.attachPressScale(importMusBtn);
+        LinearLayout.LayoutParams imLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        imLp.setMargins(0, 0, m.dp(6), 0);
+        importMusBtn.setLayoutParams(imLp);
+
+        TextView previewBtn = m.text(sndHead, m.soundPreviewing ? "停止" : "试听", 11.5f, m.soundPreviewing ? m.ON_ACCENT : m.ACCENT, true);
+        previewBtn.setBackground(m.round(m.soundPreviewing ? m.ACCENT : m.ACCENT_SOFT, 0, 11));
         previewBtn.setPadding(m.dp(11), m.dp(5), m.dp(11), m.dp(5));
         previewBtn.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -266,23 +284,39 @@ public class TabProfile {
                 AmbientAudio.stop();
                 m.soundPreviewing = false;
             } else {
-                AmbientAudio.start(curSound);
-                m.soundPreviewing = true;
+                m.soundPreviewing = AmbientAudio.start(m, curSound);
             }
             m.home();
         });
         CraftViews.attachPressScale(previewBtn);
 
-        String[] sndLabels = new String[AmbientAudio.SOUNDS.length];
+        boolean hasCustomMus = !Store.getCustomMusicUri(m).isEmpty();
+        int netCnt = AmbientAudio.ONLINE_TRACKS.length;
+        int offCnt = AmbientAudio.SOUNDS.length;
+        int totalSnd = netCnt + offCnt + (hasCustomMus ? 1 : 0);
+        String[] sndLabels = new String[totalSnd];
+        final String[] sndKeys = new String[totalSnd];
         int sndSel = 0;
-        for (int i = 0; i < AmbientAudio.SOUNDS.length; i++) {
-            sndLabels[i] = AmbientAudio.SOUNDS[i][1];
-            if (AmbientAudio.SOUNDS[i][0].equals(curSound)) sndSel = i;
+        for (int i = 0; i < netCnt; i++) {
+            sndLabels[i] = AmbientAudio.ONLINE_TRACKS[i][1] + " · 在线";
+            sndKeys[i] = AmbientAudio.ONLINE_TRACKS[i][0];
+            if (sndKeys[i].equals(curSound)) sndSel = i;
+        }
+        for (int i = 0; i < offCnt; i++) {
+            int pos = netCnt + i;
+            sndLabels[pos] = AmbientAudio.SOUNDS[i][1];
+            sndKeys[pos] = AmbientAudio.SOUNDS[i][0];
+            if (sndKeys[pos].equals(curSound)) sndSel = pos;
+        }
+        if (hasCustomMus) {
+            sndLabels[totalSnd - 1] = "本地 · " + (customMusicName.length() > 6 ? customMusicName.substring(0, 6) + "…" : customMusicName);
+            sndKeys[totalSnd - 1] = "custom";
+            if ("custom".equals(curSound)) sndSel = totalSnd - 1;
         }
         addInlinePillStrip(m, grpFocus, sndLabels, sndSel, idx -> {
-            String key = AmbientAudio.SOUNDS[idx][0];
+            String key = sndKeys[idx];
             Store.setAmbientSound(m, key);
-            if (m.soundPreviewing) AmbientAudio.start(key);
+            if (m.soundPreviewing) AmbientAudio.start(m, key);
             m.home();
         });
         addIndentedDivider(m, grpFocus);

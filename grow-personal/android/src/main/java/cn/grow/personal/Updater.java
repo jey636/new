@@ -139,7 +139,7 @@ public class Updater {
             PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
             if (pi.versionName != null && !pi.versionName.isEmpty()) return pi.versionName;
         } catch (Throwable ignored) {}
-        return "1.1";
+        return "1.2";
     }
 
     static class ReleaseInfo {

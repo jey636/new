@@ -31,29 +31,39 @@ public class TabAnalytics {
         });
         calBtn.setTextSize(12);
 
-        // Card 1: 累计专注 (次数 | 时长 | 日均时长)
-        LinearLayout c1 = frostedCard(m);
-        m.text(c1, "累计专注", 14, m.ACCENT, true);
+        // Unified Hero Overview Card (Today + Cumulative in one calm Bento sheet, zero card-soup!)
+        LinearLayout hero = frostedCard(m);
+        LinearLayout hTop = new LinearLayout(m);
+        hTop.setOrientation(LinearLayout.HORIZONTAL);
+        hTop.setGravity(Gravity.CENTER_VERTICAL);
+        hero.addView(hTop);
+        TextView tToday = m.text(hTop, "今日专注 · " + Store.todayDate(), 13.5f, m.ACCENT, true);
+        tToday.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView streakPill = m.text(hTop, "连续 " + g.streakDays + " 天", 11.5f, m.ACCENT, true);
+        streakPill.setBackground(m.round(m.ACCENT_SOFT, 0, 11));
+        streakPill.setPadding(m.dp(9), m.dp(4), m.dp(9), m.dp(4));
+        streakPill.setFontFeatureSettings("tnum");
+
+        LinearLayout todayBigRow = new LinearLayout(m);
+        todayBigRow.setOrientation(LinearLayout.HORIZONTAL);
+        todayBigRow.setGravity(Gravity.BOTTOM);
+        hero.addView(todayBigRow, m.vParams(10, 12));
+        TextView tvTodayBig = m.text(todayBigRow, formatHmCompact(g.todayMins), 26, m.INK, true);
+        tvTodayBig.setFontFeatureSettings("tnum");
+        TextView tvTodayCnt = m.text(todayBigRow, "  ·  今日 " + g.todayCount + " 次", 12.5f, m.MUTED, false);
+        tvTodayCnt.setFontFeatureSettings("tnum");
+        tvTodayCnt.setPadding(0, 0, 0, m.dp(3));
+
+        View sep = new View(m);
+        sep.setBackgroundColor(CraftViews.withAlpha(m.HAIRLINE, 150));
+        hero.addView(sep, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m.dp(1)));
+
         LinearLayout r1 = new LinearLayout(m);
         r1.setOrientation(LinearLayout.HORIZONTAL);
-        c1.addView(r1, m.vParams(10, 2));
-        statMetric(m, r1, "次数", String.valueOf(g.totalCount), "次");
-        statMetric(m, r1, "时长", formatHmCompact(g.totalMins), "");
+        hero.addView(r1, m.vParams(12, 2));
+        statMetric(m, r1, "累计次数", String.valueOf(g.totalCount), "次");
+        statMetric(m, r1, "累计时长", formatHmCompact(g.totalMins), "");
         statMetric(m, r1, "日均时长", formatHmCompact(g.dailyAvgMins), "");
-
-        // Card 2: 当日专注
-        LinearLayout c2 = frostedCard(m);
-        LinearLayout c2h = new LinearLayout(m);
-        c2h.setOrientation(LinearLayout.HORIZONTAL);
-        c2.addView(c2h);
-        TextView t2 = m.text(c2h, "当日专注  " + Store.todayDate(), 14, m.ACCENT, true);
-        t2.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        m.text(c2h, "连续 " + g.streakDays + " 天", 12, m.MUTED, false);
-        LinearLayout r2 = new LinearLayout(m);
-        r2.setOrientation(LinearLayout.HORIZONTAL);
-        c2.addView(r2, m.vParams(10, 2));
-        statMetric(m, r2, "次数", String.valueOf(g.todayCount), "次");
-        statMetric(m, r2, "时长", formatHmCompact(g.todayMins), "");
 
         // Card 3: 专注时长分布 (日 / 周 / 月 + Donut Chart)
         LinearLayout c3 = frostedCard(m);
@@ -95,22 +105,25 @@ public class TabAnalytics {
         } else {
             ArrayList<Map.Entry<String, Integer>> entries = new ArrayList<>(g.distByTitle.entrySet());
             Collections.sort(entries, (a, b) -> Integer.compare(b.getValue(), a.getValue()));
+            int totalDist = 0;
+            for (Map.Entry<String, Integer> e : entries) totalDist += e.getValue();
             for (int i = 0; i < Math.min(4, entries.size()); i++) {
                 Map.Entry<String, Integer> e = entries.get(i);
+                int pct = totalDist > 0 ? Math.round(e.getValue() * 100f / totalDist) : 0;
                 LinearLayout lr = new LinearLayout(m);
                 lr.setOrientation(LinearLayout.HORIZONTAL);
                 lr.setGravity(Gravity.CENTER_VERTICAL);
-                lr.setPadding(0, m.dp(3), 0, m.dp(3));
+                lr.setPadding(0, m.dp(4), 0, m.dp(4));
                 legend.addView(lr);
                 View dot = new View(m);
                 dot.setBackground(m.round(Themes.SET_COLORS[(i + 1) % Themes.SET_COLORS.length], 0, 5));
                 LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(m.dp(9), m.dp(9));
-                dLp.setMargins(0, 0, m.dp(6), 0);
+                dLp.setMargins(0, 0, m.dp(7), 0);
                 lr.addView(dot, dLp);
                 TextView lt = m.text(lr, e.getKey(), 12, m.INK, false);
                 lt.setSingleLine(true);
                 lt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                TextView lv = m.text(lr, e.getValue() + "m", 12, m.ACCENT, true);
+                TextView lv = m.text(lr, e.getValue() + "m · " + pct + "%", 11.5f, m.ACCENT, true);
                 lv.setFontFeatureSettings("tnum");
             }
         }
@@ -178,21 +191,39 @@ public class TabAnalytics {
         m.page.addView(top, m.vParams(2, 10));
         TextView h1 = m.text(top, "专注手记", 24, m.INK, true);
         h1.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button newBtn = m.styledButton(top, "＋ 完整手记", m.ACCENT_SOFT, m.ACCENT, 0, 14, 12, 7, v -> m.showExpDialog(null));
+        Button toggleSearchBtn = m.styledButton(top, m.journalSearchOpen || !m.journalQuery.isEmpty() ? "收起搜索" : "搜索",
+            m.RECESSED, m.SUB, 0, 14, 11, 7, v -> {
+                m.journalSearchOpen = !m.journalSearchOpen;
+                if (!m.journalSearchOpen) m.journalQuery = "";
+                m.home();
+            });
+        toggleSearchBtn.setTextSize(12);
+        LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tsLp.setMargins(0, 0, m.dp(6), 0);
+        toggleSearchBtn.setLayoutParams(tsLp);
+        CraftViews.attachPressScale(toggleSearchBtn);
+
+        Button newBtn = m.styledButton(top, "完整手记", m.ACCENT_SOFT, m.ACCENT, 0, 14, 12, 7, v -> m.showExpDialog(null));
         newBtn.setTextSize(12);
         CraftViews.attachPressScale(newBtn);
 
-        // 1-Tap Quick-Write Strip directly on the page (no dialog needed!)
+        // 1-Tap Quick-Write Strip directly on the page (crisp vector pen icon + inline save)
         LinearLayout quickWrite = new LinearLayout(m);
         quickWrite.setOrientation(LinearLayout.HORIZONTAL);
         quickWrite.setGravity(Gravity.CENTER_VERTICAL);
         quickWrite.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
-        quickWrite.setPadding(m.dp(14), m.dp(6), m.dp(8), m.dp(6));
+        quickWrite.setPadding(m.dp(13), m.dp(7), m.dp(8), m.dp(7));
         m.page.addView(quickWrite, m.vParams(0, 12));
+
+        CraftViews.ActionGlyphView penIc = new CraftViews.ActionGlyphView(m, "pen", m.ACCENT);
+        LinearLayout.LayoutParams penLp = new LinearLayout.LayoutParams(m.dp(16), m.dp(16));
+        penLp.setMargins(0, 0, m.dp(9), 0);
+        quickWrite.addView(penIc, penLp);
 
         EditText quickInput = new EditText(m);
         quickInput.setBackground(null);
         quickInput.setSingleLine(true);
+        quickInput.setIncludeFontPadding(false);
         quickInput.setHint("随手记一句此刻心得或闪念…");
         quickInput.setHintTextColor(m.MUTED);
         quickInput.setTextColor(m.INK);
@@ -235,32 +266,35 @@ public class TabAnalytics {
         // Interactive Monthly Calendar Card (Video 00:59)
         renderCalendarCard(m, activeDates);
 
-        // Search input row
-        LinearLayout searchRow = new LinearLayout(m);
-        searchRow.setOrientation(LinearLayout.HORIZONTAL);
-        searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        searchRow.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 14));
-        searchRow.setPadding(m.dp(12), m.dp(4), m.dp(8), m.dp(4));
-        m.page.addView(searchRow, m.vParams(0, 10));
+        // On-demand Search input row (hidden by default for airy editorial calm)
+        if (m.journalSearchOpen || !m.journalQuery.isEmpty()) {
+            LinearLayout searchRow = new LinearLayout(m);
+            searchRow.setOrientation(LinearLayout.HORIZONTAL);
+            searchRow.setGravity(Gravity.CENTER_VERTICAL);
+            searchRow.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 14));
+            searchRow.setPadding(m.dp(12), m.dp(6), m.dp(8), m.dp(6));
+            m.page.addView(searchRow, m.vParams(0, 10));
 
-        EditText searchInput = new EditText(m);
-        searchInput.setBackground(null);
-        searchInput.setSingleLine(true);
-        searchInput.setHint("按关键词、日期或任务名搜索手记…");
-        searchInput.setHintTextColor(m.MUTED);
-        searchInput.setTextColor(m.INK);
-        searchInput.setTextSize(13.5f);
-        searchInput.setText(m.journalQuery);
-        searchInput.setSelection(m.journalQuery.length());
-        searchInput.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        searchRow.addView(searchInput);
+            EditText searchInput = new EditText(m);
+            searchInput.setBackground(null);
+            searchInput.setSingleLine(true);
+            searchInput.setIncludeFontPadding(false);
+            searchInput.setHint("按关键词、日期或任务名搜索手记…");
+            searchInput.setHintTextColor(m.MUTED);
+            searchInput.setTextColor(m.INK);
+            searchInput.setTextSize(13.5f);
+            searchInput.setText(m.journalQuery);
+            searchInput.setSelection(m.journalQuery.length());
+            searchInput.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            searchRow.addView(searchInput);
 
-        Button searchBtn = m.styledButton(searchRow, m.journalQuery.isEmpty() ? "搜索" : "清除", m.RECESSED, m.SUB, 0, 10, 10, 5, v -> {
-            if (m.journalQuery.isEmpty()) m.journalQuery = searchInput.getText().toString().trim();
-            else m.journalQuery = "";
-            m.home();
-        });
-        searchBtn.setTextSize(11.5f);
+            Button searchBtn = m.styledButton(searchRow, m.journalQuery.isEmpty() ? "搜索" : "清除", m.RECESSED, m.SUB, 0, 10, 10, 5, v -> {
+                if (m.journalQuery.isEmpty()) m.journalQuery = searchInput.getText().toString().trim();
+                else m.journalQuery = "";
+                m.home();
+            });
+            searchBtn.setTextSize(11.5f);
+        }
 
         // Topic chips
         HorizontalScrollView hsv = new HorizontalScrollView(m);

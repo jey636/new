@@ -1,0 +1,61 @@
+name: Publish verified checklists
+on:
+  push:
+    branches: ['delivery/checklist-preview-1']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD: '49261840221'
+      QA: '49262070505'
+      SOURCE: 'f7828fbdb61c44cf9cd9a54b91018831f1489bdd'
+      TAG: 'checklist-preview-1'
+    steps:
+      - name: Verify builds, signature and package names
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/$BUILD --jq '.head_sha + " " + .conclusion')" = "$SOURCE success"
+          test "$(gh api repos/$GH_REPO/actions/runs/$QA --jq '.head_sha + " " + .conclusion')" = "ec4bf3d47f2672e501784bfbd34f12c69cc8d3a7 success"
+          test "$(gh api repos/$GH_REPO/commits/main --jq .sha)" = "$SOURCE"
+          gh run download "$BUILD" -n Grow-Windows -D windows
+          gh run download "$BUILD" -n Grow-Android-preview -D android
+          gh run download "$QA" -n mobile-ui -D ui
+          gh run download "$QA" -n desktop-ui -D ui
+          test -s windows/Grow.cmd
+          test "$(ls windows/Music/*.mp3 | wc -l)" -eq 6
+          (cd windows && zip -qr ../Grow-Windows.zip Grow.cmd Music)
+          unzip -tq Grow-Windows.zip
+          cp android/*.apk Grow-Android-preview.apk
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs Grow-Android-preview.apk
+          "$tools/aapt" dump badging Grow-Android-preview.apk > app.info
+          grep -F "package: name='cn.grow.personal.focus.checklist'" app.info
+          sha256sum Grow-Android-preview.apk Grow-Windows.zip > SHA256SUMS.txt
+          cat > release.md <<'NOTES'
+          ## 先做哪一步，自己选
+
+          - 安卓在待办的「下一步」旁点「全部」，Windows 选中待办后点下方的「全部」进度按钮，或在任务列表按 Ctrl + Enter。
+          - 每行可单独勾选或取消。跳过前面的步骤也能直接做后面的，收起再打开仍会保留进度。已勾选的同名步骤按出现顺序区分。
+          - 每次勾选自动保存。全部勾完后，整项任务仍需手动标记完成，原有截止时间和提醒照常生效。
+          - 对于没有步骤的任务，在编辑界面每行填写一步，最多 20 条。安卓请先展开「更多设置」。
+
+          ## 安装前
+
+          安卓体验版采用独立包名和临时调试签名，名称为「向内生长·清单」，可以与旧版并存，数据独立。请先在原应用导出备份，在新应用导入并核对，保留原应用。体验版后续不保证能覆盖安装，换版本前先导出备份。两边都导入同一任务并开启通知可能造成重复提醒。
+
+          Windows 沿用已有本地数据。先导出备份，关闭旧窗口，再完整解压 Grow-Windows.zip 并运行 Grow.cmd。正式版更新渠道保持不变。
+
+          下方截图均为演示数据。
+          NOTES
+          for name in checklist-mobile checklist-desktop steps-list steps-desktop steps-editor list todo today reader lookup narrow focus journal desktop search desktop-reader desktop-journal wide; do
+            test -s "ui/$name.png"
+          done
+          gh release create "$TAG" --target "$SOURCE" --prerelease --latest=false --title '向内生长 · 自由勾选体验版' --notes-file release.md Grow-Android-preview.apk Grow-Windows.zip SHA256SUMS.txt ui/{checklist-mobile,checklist-desktop,steps-list,steps-desktop,steps-editor,list,todo,today,reader,lookup,narrow,focus,journal,desktop,search,desktop-reader,desktop-journal,wide}.png
+          gh release download "$TAG" -p Grow-Android-preview.apk -p Grow-Windows.zip -D verified
+          (cd verified && sha256sum -c ../SHA256SUMS.txt)

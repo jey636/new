@@ -1,0 +1,49 @@
+name: Android update compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, fix/update-matrix]
+    paths:
+      - '.github/workflows/upgrade-matrix.yml'
+      - '.github/scripts/upgrade-matrix.py'
+      - 'grow-personal/android/src/main/java/cn/grow/personal/Updater.java'
+      - 'grow-personal/android/build.gradle'
+permissions:
+  contents: read
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK 35
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Download published reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.3.0 -p grow-android.apk
+          echo '0afe8e711fdeba23c5330decf7cef39289b92647f1adfd952a50640e8f24362a  grow-android.apk' | sha256sum -c -
+      - name: Build disposable same-key fixtures
+        run: |
+          python3 .github/scripts/upgrade-matrix.py build
+          sudo setfacl -m u:"$(id -un)":rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: python3 .github/scripts/upgrade-matrix.py test

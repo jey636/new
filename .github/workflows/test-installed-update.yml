@@ -1,9 +1,8 @@
-name: Test live Android in-app update
+name: Verify published Android upgrade paths
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths: ['.github/scripts/test-installed-update.py', '.github/workflows/test-installed-update.yml']
+    branches: [qa/installed-130]
 permissions:
   contents: read
 jobs:
@@ -20,7 +19,19 @@ jobs:
         run: |
           gh release download v1.1 -p grow-android.apk -O legacy.apk
           echo '280f7478a4c323e22be89a49a336c2724411c7541bde08ec8ef7ce62dc66fad3  legacy.apk' | sha256sum -c -
-          gh release download "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" -p grow-android.apk -p version.json
+          gh release download v1.2.0 -p grow-android.apk -O before.apk
+          gh release download v1.3.0 -p grow-android.apk -p version.json
+          gh release download reorder-preview-1 -p Grow-Android-preview.apk -O preview.apk
+          echo '1a365857882dd160446eb5cec4dc4471c3bec5d30410d056c2f1c698135f772a  before.apk' | sha256sum -c -
+          echo '0afe8e711fdeba23c5330decf7cef39289b92647f1adfd952a50640e8f24362a  grow-android.apk' | sha256sum -c -
+          echo 'd499e30ca9423dd14b28302203b41afaaee9d03ca4c8c3dea7970886fe8b982f  preview.apk' | sha256sum -c -
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          for apk in *.apk; do
+            echo "$apk"
+            "$tools/apksigner" verify --print-certs "$apk" | grep 'certificate SHA-256'
+            "$tools/aapt" dump badging "$apk" > appinfo
+            head -1 appinfo
+          done
           sudo setfacl -m u:"$(id -un)":rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:

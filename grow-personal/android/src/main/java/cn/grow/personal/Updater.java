@@ -3,6 +3,8 @@ package cn.grow.personal;
 import android.app.AlertDialog;
 import android.content.*;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.graphics.*;
 import android.net.Uri;
 import android.os.*;
@@ -26,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class Updater {
     static final String DEFAULT_REPO = "jey636/new";
     static final String RELEASE_TAG = "latest";
+    static final String STABLE = "cn.grow.personal.focus";
     static final String PREFS = "grow_updater";
 
     static SharedPreferences prefs(Context c) {
@@ -262,7 +265,7 @@ public class Updater {
                     JSONObject a = assets.optJSONObject(i);
                     if (a == null) continue;
                     String name = a.optString("name");
-                    if (ApkProvider.APK_NAME.equals(name) || name.endsWith(".apk")) {
+                    if (ApkProvider.APK_NAME.equals(name)) {
                         info.apkApiUrl = a.optString("url");
                         info.apkSize = a.optLong("size", 0L);
                     } else if ("version.json".equals(name)) {
@@ -291,6 +294,35 @@ public class Updater {
         } finally {
             conn.disconnect();
         }
+    }
+
+    private static Signature[] signers(PackageInfo info) {
+        if (Build.VERSION.SDK_INT >= 28)
+            return info.signingInfo == null ? null : info.signingInfo.getApkContentsSigners();
+        return info.signatures;
+    }
+
+    static void verifyUpgrade(Context context, File file, ReleaseInfo expected) throws IOException {
+        if (expected.apkSize <= 0 || file.length() != expected.apkSize)
+            throw new IOException("文件大小不符，请重新检查更新。");
+        PackageManager pm = context.getPackageManager();
+        int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+        PackageInfo apk = pm.getPackageArchiveInfo(file.getAbsolutePath(), flags);
+        if (apk == null) throw new IOException("安装包无法验证，请重新检查更新。");
+        if (!STABLE.equals(context.getPackageName()) || !context.getPackageName().equals(apk.packageName))
+            throw new IOException("安装包与当前应用不同。请先导出备份，保留原应用。");
+        PackageInfo installed;
+        try {
+            installed = pm.getPackageInfo(context.getPackageName(), flags);
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IOException("无法核对本机版本，已停止安装。", e);
+        }
+        long code = Build.VERSION.SDK_INT >= 28 ? apk.getLongVersionCode() : apk.versionCode;
+        if (code != expected.versionCode || !expected.versionName.equals(apk.versionName) || code <= currentVersionCode(context))
+            throw new IOException("安装包版本不符或未高于本机版本，请重新检查更新。");
+        Signature[] before = signers(installed), after = signers(apk);
+        if (before == null || after == null || before.length != 1 || after.length != 1 || !before[0].equals(after[0]))
+            throw new IOException("签名不同，无法覆盖安装。请保留当前应用并导出备份，等待兼容版本。");
     }
 
     static boolean launchInstall(Main m) {
@@ -398,20 +430,27 @@ public class Updater {
             showCredentialSheet(m);
         });
 
-        Button webBtn = m.styledButton(subActs, "浏览器直下 APK", m.RECESSED, m.SUB, 0, 12, 12, 9, v -> {
-            String url = "https://github.com/" + repo + "/releases/latest/download/" + ApkProvider.APK_NAME;
-            try { m.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
-            catch (Throwable e) { m.note("无法打开浏览器"); }
+        Button backup = m.styledButton(subActs, "导出备份", m.RECESSED, m.SUB, 0, 12, 12, 9, v -> {
+            d.dismiss();
+            m.startExportBackup();
         });
-        webBtn.setTextSize(12);
-        LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f);
-        wLp.setMargins(0, 0, m.dp(8), 0);
-        webBtn.setLayoutParams(wLp);
+        LinearLayout.LayoutParams backupLp = new LinearLayout.LayoutParams(0, -2, 1);
+        backupLp.setMarginEnd(m.dp(8));
+        backup.setLayoutParams(backupLp);
 
         Button closeBtn = m.styledButton(subActs, "收起", m.RECESSED, m.SUB, 0, 12, 12, 9, v -> d.dismiss());
         closeBtn.setTextSize(12);
         closeBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        if (!STABLE.equals(m.getPackageName())) {
+            tvStatus.setText("这是独立体验版，不能用正式版覆盖");
+            tvNotes.setText("请先保存草稿并导出备份，再到「向内生长·专注」中导入。核对记录前请保留体验版。");
+            credLinkRow.setVisibility(View.GONE);
+            primaryBtn.setVisibility(View.GONE);
+            m.trackDialog(d);
+            d.show();
+            return;
+        }
         final boolean[] busy = {false};
 
         Runnable startCheck = () -> {
@@ -431,10 +470,12 @@ public class Updater {
             new Thread(() -> {
                 try {
                     ReleaseInfo info = fetchLatestRelease(repo, tok);
+                    if (info.versionCode <= 0 || info.apkSize <= 0 || info.versionName.isEmpty())
+                        throw new IOException("发布信息不完整，请稍后再试。");
                     ui.post(() -> {
                         if (cancelled.get() || m.isFinishing() || m.isDestroyed()) return;
                         busy[0] = false;
-                        found[0] = info;
+                        found[0] = info.versionCode > curCode ? info : null;
                         pb.setIndeterminate(false);
                         pb.setVisibility(View.GONE);
                         primaryBtn.setEnabled(true);
@@ -445,9 +486,9 @@ public class Updater {
                             tvStatus.setTextColor(m.ACCENT);
                             primaryBtn.setText("下载并安装 v" + info.versionName);
                         } else {
-                            tvStatus.setText("当前已是最新版本 (v" + info.versionName + " · Build " + info.versionCode + ")" + sizeTxt);
+                            tvStatus.setText(info.versionCode == curCode ? "当前已是最新版本" : "本机版本高于发布版本，已阻止降级");
                             tvStatus.setTextColor(m.INK);
-                            primaryBtn.setText("重新下载并安装 v" + info.versionName);
+                            primaryBtn.setText("重新检查更新");
                         }
                         tvNotes.setText(info.notes == null || info.notes.isEmpty() ? "包含最新界面优化与体验改进" : info.notes);
                     });
@@ -468,7 +509,7 @@ public class Updater {
         };
 
         Runnable startDownload = () -> {
-            if (busy[0] || found[0] == null) return;
+            if (busy[0] || found[0] == null || found[0].versionCode <= curCode) return;
             final ReleaseInfo info = found[0];
             final String tok = getToken(m);
             busy[0] = true;
@@ -482,7 +523,7 @@ public class Updater {
 
             new Thread(() -> {
                 File target = ApkProvider.apkFile(m);
-                File tmp = new File(target.getParentFile(), ApkProvider.APK_NAME + ".part");
+                File tmp = new File(target.getParentFile(), java.util.UUID.randomUUID() + ".apk");
                 HttpURLConnection conn = null;
                 try {
                     conn = openSafeHttps(info.apkApiUrl, "application/octet-stream", tok);
@@ -496,13 +537,9 @@ public class Updater {
                          FileOutputStream fos = new FileOutputStream(tmp)) {
                         byte[] buf = new byte[16384];
                         int n;
-                        boolean checkedMagic = false;
                         while ((n = is.read(buf)) > 0) {
                             if (cancelled.get()) throw new IOException("已取消下载");
-                            if (!checkedMagic && n >= 2) {
-                                checkedMagic = true;
-                                if (buf[0] != 'P' || buf[1] != 'K') throw new IOException("下载文件并非有效 APK");
-                            }
+                            if (done + n > info.apkSize) throw new IOException("文件超过发布大小");
                             fos.write(buf, 0, n);
                             done += n;
                             if (total > 0) {
@@ -521,7 +558,8 @@ public class Updater {
                             }
                         }
                     }
-                    if (target.exists()) target.delete();
+                    verifyUpgrade(m, tmp, info);
+                    if (cancelled.get()) throw new IOException("已取消下载");
                     if (!tmp.renameTo(target)) throw new IOException("无法写入本地安装缓存");
 
                     ui.post(() -> {
@@ -546,8 +584,9 @@ public class Updater {
                         pb.setIndeterminate(false);
                         pb.setVisibility(View.GONE);
                         primaryBtn.setEnabled(true);
-                        primaryBtn.setText("重试下载 v" + info.versionName);
-                        tvStatus.setText("下载失败：" + msg);
+                        found[0] = null;
+                        primaryBtn.setText("重新检查更新");
+                        tvStatus.setText("未安装 · " + msg);
                         tvStatus.setTextColor(m.URGENT);
                     });
                 } finally {
@@ -569,8 +608,7 @@ public class Updater {
         m.trackDialog(d);
         d.show();
 
-        // Auto-check immediately on opening (public repo needs zero token!)
-        ui.postDelayed(startCheck, 100);
+        startCheck.run();
     }
 
     /** Dedicated Interactive 26dp Frosted Glass Sheet for Cookie & Credential Management */

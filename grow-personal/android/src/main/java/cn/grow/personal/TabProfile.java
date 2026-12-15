@@ -269,7 +269,7 @@ public class TabProfile {
         LinearLayout grpApp = glassGroup(m);
 
         String verStr = Updater.currentVersionName(m);
-        addSettingRow(m, grpApp, 0xFF2F80ED, "update", "检查更新", "当前 v" + verStr + " · 点此检测并应用内直接安装", true, v -> Updater.showUpdateSheet(m));
+        addSettingRow(m, grpApp, 0xFF2F80ED, "update", "检查更新", "当前 v" + verStr + (Updater.STABLE.equals(m.getPackageName()) ? " · 仅安装兼容的新版本" : " · 体验版数据迁移"), true, v -> Updater.showUpdateSheet(m));
 
         // Interactive Cookie & Credential Quick-Paste / Manage Row
         LinearLayout ckRow = addInlineHeader(m, grpApp, 0xFFE68A2E, "key", "Cookie 与凭证", Updater.cookieSummary(m));

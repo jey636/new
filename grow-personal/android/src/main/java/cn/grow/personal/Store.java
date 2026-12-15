@@ -864,15 +864,15 @@ public class Store {
             for (int i = 0; i < inExps.length(); i++) {
                 JSONObject it = inExps.optJSONObject(i);
                 if (it == null) continue;
-                String bd = it.optString("body").trim();
-                if (bd.isEmpty()) continue;
+                String bd = it.optString("body");
+                if (bd.trim().isEmpty()) continue;
                 String eid = it.optString("id").trim();
                 if (eid.isEmpty()) eid = UUID.randomUUID().toString();
                 String dt = it.optString("date").trim();
                 if (dt.isEmpty()) dt = todayDate();
                 String rg = it.optString("range").trim();
                 if (rg.isEmpty()) rg = "00:00-00:30";
-                String ekey = dt + "|" + rg + "|" + bd;
+                String ekey = dt + "|" + rg + "|" + bd.trim();
                 if (seenExpId.contains(eid) || seenExpKey.contains(ekey)) { plan.skipExps++; continue; }
                 seenExpId.add(eid); seenExpKey.add(ekey);
 
@@ -885,7 +885,7 @@ public class Store {
                     }
                 }
                 String title = it.optString("title").trim();
-                if (title.isEmpty()) title = bd.length() > 24 ? bd.substring(0, 24) + "…" : bd;
+                if (title.isEmpty()) title = Main.headingFor(bd);
                 JSONObject exp = new JSONObject()
                     .put("id", eid)
                     .put("createdAt", it.optLong("createdAt", System.currentTimeMillis() - i))

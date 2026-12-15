@@ -1196,6 +1196,7 @@ public class Main extends Activity {
     Runnable flushDraft;
 
     static String headingFor(String body) {
+        body = body.trim();
         int end = body.indexOf('\n');
         String line = (end < 0 ? body : body.substring(0, end)).trim();
         return line.codePointCount(0, line.length()) > 24 ? line.substring(0, line.offsetByCodePoints(0, 24)) + "…" : line;
@@ -1353,12 +1354,31 @@ public class Main extends Activity {
         editor.addView(etBody, new LinearLayout.LayoutParams(-1, 0, 1f));
         editor.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         sv.setVisibility(View.GONE);
+        Button outlineBtn = styledButton(toolbar, "段落", RECESSED, SUB, 0, 12, 12, 10, null);
+        outlineBtn.setMinimumHeight(dp(44));
+        LinearLayout.LayoutParams outlineLp = new LinearLayout.LayoutParams(-2, -2);
+        outlineLp.setMarginEnd(dp(6));
+        outlineBtn.setLayoutParams(outlineLp);
+        Button options = styledButton(toolbar, "日期 · 主题 · 照片", ACCENT_SOFT, ACCENT, 0, 12, 8, 10, null);
+        options.setMinimumHeight(dp(44));
+        JournalOutline outline = new JournalOutline(this, etBody, outlineBtn, options, () -> {
+            if (dirty[0] || drafts.contains(key)) changed.run();
+        });
+        editor.addView(outline, new LinearLayout.LayoutParams(-1, 0, 1f));
         editor.addView(toolbar, vParams(6, 0));
-        Button options = styledButton(toolbar, "日期 · 主题 · 照片", ACCENT_SOFT, ACCENT, 0, 12, 10, 10, null);
+        dialog.setOnKeyListener((d, code, e) -> {
+            if (code != KeyEvent.KEYCODE_BACK || (outline.getVisibility() != View.VISIBLE && sv.getVisibility() != View.VISIBLE)) return false;
+            if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) {
+                if (outline.getVisibility() == View.VISIBLE) outline.closeIndex();
+                else options.performClick();
+            }
+            return true;
+        });
         options.setOnClickListener(v -> {
             boolean show = sv.getVisibility() != View.VISIBLE;
             sv.setVisibility(show ? View.VISIBLE : View.GONE);
             etBody.setVisibility(show ? View.GONE : View.VISIBLE);
+            outlineBtn.setVisibility(show ? View.GONE : View.VISIBLE);
             options.setText(show ? "返回正文" : "日期 · 主题 · 照片");
             if (show) {
                 android.view.inputmethod.InputMethodManager imm = getSystemService(android.view.inputmethod.InputMethodManager.class);
@@ -1452,9 +1472,10 @@ public class Main extends Activity {
             ).setLayoutParams(vParams(0, 8));
         }
         saveBtn.setOnClickListener(v -> {
-            String bd = etBody.getText().toString().trim();
-            if (bd.isEmpty() && (dlgPhotos == null || dlgPhotos.isEmpty())) { note("请先写下一句内容或附一张照片"); return; }
-            if (bd.isEmpty()) bd = "留下一帧此刻画面";
+            String bd = etBody.getText().toString();
+            boolean noBody = bd.trim().isEmpty();
+            if (noBody && (dlgPhotos == null || dlgPhotos.isEmpty())) { note("请先写下一句内容或附一张照片"); return; }
+            if (noBody) bd = "留下一帧此刻画面";
             String tt = etTitle.getText().toString().trim();
             if (tt.isEmpty()) tt = headingFor(bd);
             try {

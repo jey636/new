@@ -79,6 +79,12 @@ function LoadImageUnlocked([string]$fileName){
 }
 function CleanupUnusedPhotos($exps){
  $used=@{}
+ try{
+  foreach($file in [IO.Directory]::GetFiles($dir,'journal-draft-*.json')){
+   $saved=ReadJournalDraft $file
+   foreach($photo in @($saved.photos)){if($photo){$used[[string]$photo]=$true}}
+  }
+ }catch{return}
  foreach($x in @($exps)){if($x.photos){foreach($p in @($x.photos)){$used[[string]$p]=$true}}}
  foreach($f in @(Get-ChildItem -LiteralPath $attDir -File -ErrorAction SilentlyContinue)){
   if(!$used.ContainsKey($f.Name)){Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue}
@@ -231,17 +237,17 @@ function InspectBackupFile([string]$srcPath){
  if($hasExps){
   foreach($it in @($doc.experiences)){
    if($null -eq $it){continue}
-   $bd=if($it.PSObject.Properties['body'] -and $it.body){([string]$it.body).Trim()}else{''}
-   if(!$bd){continue}
+   $bd=[string]$it.body
+   if(!$bd.Trim()){continue}
    $eid=if($it.PSObject.Properties['id'] -and $it.id){[string]$it.id}else{[guid]::NewGuid().ToString('N')}
    $dt=if($it.PSObject.Properties['date'] -and $it.date){[string]$it.date}else{Get-Date -Format 'yyyy-MM-dd'}
    $rg=if($it.PSObject.Properties['range'] -and $it.range){[string]$it.range}else{'00:00-00:30'}
-   $ekey="$dt|$rg|$bd"
+   $ekey="$dt|$rg|$($bd.Trim())"
    if($seenExpId.ContainsKey($eid) -or $seenExpKey.ContainsKey($ekey)){$skipExps++;continue}
    $seenExpId[$eid]=$true;$seenExpKey[$ekey]=$true
    $tp=if($it.PSObject.Properties['topic'] -and $it.topic){[string]$it.topic}else{'觉察'}
    $md=[string]$it.mood
-   $tt=if($it.PSObject.Properties['title'] -and $it.title){[string]$it.title}else{$bd.Substring(0,[Math]::Min(24,$bd.Length))}
+   $tt=if($it.PSObject.Properties['title'] -and $it.title){[string]$it.title}else{JournalHeading $bd}
    $ft=if($it.PSObject.Properties['fromTask'] -and $it.fromTask){[string]$it.fromTask}else{''}
    $ph=@();if($it.PSObject.Properties['photos'] -and $null -ne $it.photos){foreach($p in @($it.photos)){$pn=[IO.Path]::GetFileName([string]$p);if($pn){$ph+=$pn;$needPhotos[$pn]=$true}}}
    $newExps+=[pscustomobject]@{id=$eid;date=$dt;range=$rg;topic=$tp;mood=$md;title=$tt;body=$bd;fromTask=$ft;photos=$ph}
@@ -310,6 +316,37 @@ function HasTaskDeadline($r){
 }
 function IsTaskOverdue($r,[long]$nowTicks){
  return !$r.done -and (HasTaskDeadline $r) -and [long]$r.end -le $nowTicks
+}
+function JournalDraftPath([string]$id){
+ $name='new'
+ if($id){
+  $sha=[Security.Cryptography.SHA256]::Create()
+  try{$name=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($id))).Replace('-','')}
+  finally{$sha.Dispose()}
+ }
+ return Join-Path $dir ('journal-draft-'+$name+'.json')
+}
+function ReadJournalDraft([string]$path){
+ if(![IO.File]::Exists($path)){return}
+ $draft=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path,[Text.Encoding]::UTF8))
+ if($draft -isnot [pscustomobject] -or $draft.body -isnot [string] -or $draft.photos -isnot [array] -or $draft.version -ne 1){
+  throw '草稿格式异常，原文件已保留。'
+ }
+ return $draft
+}
+function WriteJournalDraft([string]$path,$draft){
+ WriteAtomicText $path (ConvertTo-Json -InputObject $draft -Depth 4 -Compress) $null
+}
+function JournalSections([string]$body){
+ $number=0
+ foreach($line in [regex]::Matches($body,'[^\r\n]+')){
+  $text=$line.Value.Trim()
+  if(!$text){continue}
+  $number++
+  $n=[Math]::Min(60,$text.Length)
+  if([char]::IsHighSurrogate($text[$n-1])){$n--}
+  [pscustomobject]@{number=$number;offset=$line.Index;text=$text;label=('{0:D2}     {1}' -f $number,$text.Substring(0,$n))}
+ }
 }
 function JournalHeading([string]$body){
  $line=($body.TrimStart() -split '[\r\n]',2)[0]
@@ -734,6 +771,7 @@ try{
  }
  # State
  $script:rows=@();$script:shown=@();$script:exps=@();$script:expShown=@();$script:pool=@();$script:poolShown=@()
+ $script:editDrafts=@{}
  $script:tab='today';$script:taskFilter=0;$script:poolFilter='全部';$script:jTopic='全部';$script:jQuery=''
  $script:capOpen=$false;$script:capMins=30;$script:capMood='';$script:capFromTask='';$script:capPhotos=@()
  $script:justDone=$null;$script:todayDoneCnt=0;$script:todayTotalCnt=0
@@ -1305,6 +1343,7 @@ try{
   $divider=New-Object Drawing.Pen($C_LINE,1);$g.DrawLine($divider,$b.X+86,$b.Y+17,$b.X+86,$b.Bottom-17);$divider.Dispose()
   $line.Alignment='Near'
   $meta=([string]$x.range)+'   ·   #'+$x.topic
+  if($script:editDrafts.ContainsKey([string]$x.id)){$meta='草稿   ·   '+$meta}
   if($x.photos){$meta+='   ·   '+@($x.photos).Count+' 张照片'}
   if($x.fromTask){$meta+='   ·   来自「'+$x.fromTask+'」'}
   $left=$b.X+104;$w=$b.Width-122
@@ -1490,11 +1529,19 @@ try{
  }
  function SyncJournalActions{
   $has=($expList.SelectedIndex -ge 0 -and $expList.SelectedIndex -lt $script:expShown.Count)
+  $jEditBtn.Text=if($has -and $script:editDrafts.ContainsKey([string]$script:expShown[$expList.SelectedIndex].id)){'继续编辑'}else{'编辑手记'}
   $jActHint.Visible=!$has;$jRead.Visible=$has;$jEditBtn.Visible=$has;$jDelBtn.Visible=$has
  }
  function RefreshJournal([switch]$FilterOnly){
   CloseReading
-  if(!$FilterOnly){$script:exps=@(LoadExperiences)}
+  if(!$FilterOnly){
+   $script:exps=@(LoadExperiences)
+   $script:editDrafts=@{}
+   foreach($entry in $script:exps){
+    if($entry.id -and [IO.File]::Exists((JournalDraftPath $entry.id))){$script:editDrafts[[string]$entry.id]=$true}
+   }
+   $jNewBtn.Text=if([IO.File]::Exists((JournalDraftPath ''))){'继续草稿'}else{'＋ 写手记'}
+  }
   foreach($jb in $jFltBtns){
    if([string]$jb.Tag -eq $script:jTopic){StyleBtn $jb $C_ACCENT $C_ON_ACCENT $null}
    else{StyleBtn $jb $C_CANVAS $C_SUB $C_LINE}
@@ -1571,6 +1618,9 @@ try{
   SetStatus ("已切换至「$($THEMES[$k].name)」纸本主题。")
  }
  function ShowExpDialog($old){
+  $draftPath=JournalDraftPath $old.id
+  try{$restored=ReadJournalDraft $draftPath}catch{Message ("本地草稿无法读取，已保留在 "+$draftPath);return}
+  $docState=@{pending=$false;stored=($null -ne $restored);cursor=[int]$restored.cursor;discard=$false;details=$false;sections=@();filtered=@()}
   $d=New-Object Windows.Forms.Form
   $d.Text=if($old){'阅读 / 编辑经历手记'}else{'写一条经历手记'}
   $d.ClientSize=New-Object Drawing.Size(720,590);$d.StartPosition='CenterParent'
@@ -1590,10 +1640,17 @@ try{
   foreach($md in @('未选择','平和','笃定','轻盈','欣喜','疲惫','低落','不安')){[void]$cbMd.Items.Add($md)}
   if($old.mood -and !$cbMd.Items.Contains($old.mood)){[void]$cbMd.Items.Add($old.mood)}
   $cbMd.SelectedItem=if($old.mood){$old.mood}else{'未选择'}
-  $null=AddCtrl $d Label '标题（可留空）' 20 72 200 18
+  $metaControls=@($d.Controls)
+  $titleHint=AddCtrl $d Label '标题（可留空）' 20 72 200 18
   $tbTitle=AddCtrl $d TextBox $(if($old){[string]$old.title}else{''}) 20 94 680 26;$tbTitle.BorderStyle='FixedSingle';$tbTitle.BackColor=$C_CARD;$tbTitle.ForeColor=$C_INK
   $tbTitle.Anchor='Top,Left,Right'
-  $null=AddCtrl $d Label '内容与感受' 20 132 140 18
+  $tbTitle.Font=New-Object Drawing.Font('Microsoft YaHei UI',13,[Drawing.FontStyle]::Bold)
+  $tbTitle.BorderStyle='None';$tbTitle.BackColor=$C_CANVAS;$tbTitle.AccessibleName='手记标题'
+  $writingInfo=AddCtrl $d Label '内容与感受' 20 130 338 22
+  $writingInfo.AutoEllipsis=$true;$writingInfo.ForeColor=$C_SUB
+  $showDetails=AddCtrl $d Button '日期 · 主题 · 照片' 380 124 138 28
+  $showIndex=AddCtrl $d Button '段落' 526 124 80 28
+  foreach($button in @($showDetails,$showIndex)){StyleBtn $button $C_ACCENT_SOFT $C_ACCENT $null;$button.Anchor='Top,Right'}
   $fontDown=AddCtrl $d Button 'A−' 614 124 40 26
   $fontUp=AddCtrl $d Button 'A+' 660 124 40 26
   foreach($button in @($fontDown,$fontUp)){StyleBtn $button $C_REC $C_SUB $null;$button.Anchor='Top,Right'}
@@ -1603,6 +1660,10 @@ try{
   $tbBody.ScrollBars='Vertical';$tbBody.BorderStyle='FixedSingle';$tbBody.BackColor=$C_CARD;$tbBody.ForeColor=$C_INK
   $tbBody.Anchor='Top,Bottom,Left,Right';$tbBody.AcceptsReturn=$true;$tbBody.WordWrap=$true
   $tbBody.Font=New-Object Drawing.Font('Microsoft YaHei UI',12)
+  $tbBody.AccessibleName='手记正文';$tbBody.BorderStyle='None'
+  $pad=New-Object Windows.Forms.Panel;$pad.BackColor=$C_CARD;$pad.SetBounds(20,156,680,278)
+  $pad.Anchor='Top,Bottom,Left,Right';$pad.Padding=New-Object Windows.Forms.Padding(18,14,8,14);$d.Controls.Add($pad)
+  $pad.Controls.Add($tbBody);$tbBody.Dock='Fill'
   $originalBody=[string]$old.body
   $initialText=$originalBody -replace '\r\n?|\n',[Environment]::NewLine
   $tbBody.Text=$initialText
@@ -1633,7 +1694,7 @@ try{
     $im=LoadImageUnlocked $fn;if($im){$pb.Image=$im}
     $pb.Add_Click({param($s,$e)ShowPhotoLightbox ([string]$s.Tag) $d})
     $rm=New-Object Windows.Forms.Button;$rm.Text='×';$rm.SetBounds(38,0,18,18);$rm.Tag=$fn;StyleBtn $rm $C_URGENT $C_ON_ACCENT $null;$rm.Font=New-Object Drawing.Font('Microsoft YaHei UI',7.5)
-    $rm.Add_Click({param($s,$e)$script:dlgPhotos.Remove([string]$s.Tag);RenderDlgPhotos})
+    $rm.Add_Click({param($s,$e)$script:dlgPhotos.Remove([string]$s.Tag);RenderDlgPhotos;MarkWriting})
     $tile.Controls.Add($rm);$tile.Controls.Add($pb);$rm.BringToFront();$phStrip.Controls.Add($tile)
    }
   }
@@ -1641,15 +1702,13 @@ try{
    $ofd=New-Object Windows.Forms.OpenFileDialog;$ofd.Filter='图片文件|*.png;*.jpg;*.jpeg;*.bmp;*.gif'
    if($ofd.ShowDialog($d) -eq [Windows.Forms.DialogResult]::OK){
     $saved=ImportPhotoFile $ofd.FileName
-    if($saved){[void]$script:dlgPhotos.Add($saved);RenderDlgPhotos}
+    if($saved){[void]$script:dlgPhotos.Add($saved);RenderDlgPhotos;MarkWriting}
    }
   })
   RenderDlgPhotos
-  $counter=AddCtrl $d Label '' 20 554 340 22;$counter.Anchor='Bottom,Left';$counter.ForeColor=$C_SUB
-  function UpdateWritingCount{
-   $counter.Text=('{0:N0} 字符    ·    Ctrl+S 保存' -f $tbBody.TextLength)
-  }
-  UpdateWritingCount;$tbBody.Add_TextChanged({UpdateWritingCount})
+  $counter=AddCtrl $d Label '' 20 553 264 23;$counter.Anchor='Bottom,Left';$counter.ForeColor=$C_SUB
+  $btnDrop=AddCtrl $d Button '放弃草稿' 398 546 96 34;StyleBtn $btnDrop $C_CANVAS $C_SUB $null
+  $btnDrop.Anchor='Bottom,Right';$btnDrop.Visible=$false
   $btnCan=AddCtrl $d Button '关闭' 506 546 90 34;StyleBtn $btnCan $C_CARD $C_SUB $C_LINE;$btnCan.DialogResult=[Windows.Forms.DialogResult]::Cancel
   $btnSave=AddCtrl $d Button '保存手记' 604 546 96 34;StyleBtn $btnSave $C_ACCENT $C_ON_ACCENT $null
   $btnCan.Anchor='Bottom,Right';$btnSave.Anchor='Bottom,Right';$d.CancelButton=$btnCan
@@ -1657,16 +1716,137 @@ try{
    return (@($tbDate.Text,$tbRange.Text,$cbTp.Text,$cbMd.Text,$tbTitle.Text)+@($script:dlgPhotos)) -join [char]0
   }
   $initialFields=JournalFields
+  if($restored){
+   $tbTitle.Text=$restored.title;$tbDate.Text=$restored.date;$tbRange.Text=$restored.range
+   $cbTp.SelectedItem=$restored.topic;$cbMd.SelectedItem=$restored.mood
+   $tbBody.Text=$restored.body
+   $script:dlgPhotos.Clear()
+   foreach($p in $restored.photos){[void]$script:dlgPhotos.Add([string]$p)}
+  }
+  RenderDlgPhotos
+  $indexPanel=New-Object Windows.Forms.Panel;$indexPanel.BackColor=$C_CARD;$indexPanel.SetBounds(20,156,680,278)
+  $indexPanel.Anchor='Top,Bottom,Left,Right';$indexPanel.Visible=$false;$d.Controls.Add($indexPanel)
+  $searchLabel=AddCtrl $indexPanel Label '搜索段落' 18 19 82 22;$searchLabel.ForeColor=$C_SUB
+  $findLine=AddCtrl $indexPanel TextBox '' 104 16 430 28;$findLine.Anchor='Top,Left,Right'
+  $findLine.AccessibleName='搜索段落内容';$findLine.BackColor=$C_REC;$findLine.ForeColor=$C_INK;$findLine.BorderStyle='FixedSingle'
+  $goEnd=AddCtrl $indexPanel Button '去文末' 550 13 112 30;StyleBtn $goEnd $C_ACCENT_SOFT $C_ACCENT $null;$goEnd.Anchor='Top,Right'
+  $sectionList=AddCtrl $indexPanel ListBox '' 18 58 644 210
+  $sectionList.IntegralHeight=$false;$sectionList.BorderStyle='None';$sectionList.Anchor='Top,Bottom,Left,Right'
+  $sectionList.Font=New-Object Drawing.Font('Microsoft YaHei UI',11)
+  $sectionList.BackColor=$C_CARD;$sectionList.ForeColor=$C_INK
+  $noLines=AddCtrl $indexPanel Label '' 20 65 460 28;$noLines.ForeColor=$C_SUB
+  function FilterSections{
+   $term=$findLine.Text.Trim()
+   $docState.filtered=@($docState.sections|Where-Object {$_.text.IndexOf($term,[StringComparison]::OrdinalIgnoreCase) -ge 0})
+   $at=0
+   $sectionList.BeginUpdate();$sectionList.Items.Clear()
+   foreach($s in $docState.filtered){
+    if(!$term -and $s.offset -le $tbBody.SelectionStart){$at=$sectionList.Items.Count}
+    [void]$sectionList.Items.Add($s.label)
+   }
+   if($sectionList.Items.Count){$sectionList.SelectedIndex=$at}
+   $sectionList.EndUpdate()
+   $noLines.Visible=!$sectionList.Items.Count
+   $noLines.Text=if($term){'没有匹配的段落'}else{'写下第一段，这里就会出现目录'}
+   $noLines.BringToFront()
+  }
+  function CloseIndex([int]$at=-1){
+   $indexPanel.Visible=$false;$pad.Visible=$true;$showIndex.Text='段落'
+   $docState.sections=@();$docState.filtered=@();$sectionList.Items.Clear()
+   [void]$tbBody.Focus()
+   if($at -ge 0){$tbBody.Select($at,0);$tbBody.ScrollToCaret()}
+  }
+  function JumpSection{
+   $i=$sectionList.SelectedIndex
+   if($i -ge 0){CloseIndex $docState.filtered[$i].offset}
+  }
+  $findLine.Add_TextChanged({FilterSections})
+  $sectionList.Add_MouseClick({param($s,$e)if($s.IndexFromPoint($e.Location) -ge 0){JumpSection}})
+  $goEnd.Add_Click({CloseIndex $tbBody.TextLength})
+  $showIndex.Add_Click({
+   if($indexPanel.Visible){CloseIndex;return}
+   $docState.sections=@(JournalSections $tbBody.Text)
+   $indexPanel.Visible=$true;$pad.Visible=$false;$showIndex.Text='返回正文'
+   $findLine.Clear();FilterSections;[void]$findLine.Focus()
+  })
+  function SetStoryLayout([bool]$expanded){
+   $d.SuspendLayout()
+   $docState.details=$expanded
+   foreach($c in (@($metaControls)+@($photoHint,$btnAddPh,$phStrip))){$c.Visible=$expanded}
+   $showDetails.Text=if($expanded){'收起设置'}else{'日期 · 主题 · 照片'}
+   $titleHint.Top=if($expanded){72}else{12}
+   $titleHint.ForeColor=$C_MUTED
+   $tbTitle.Top=$titleHint.Top+21
+   $barY=$titleHint.Top+52
+   $writingInfo.Top=$barY+5
+   $writingInfo.Width=$showDetails.Left-30
+   $writingInfo.Anchor='Top,Left,Right'
+   $writingInfo.Text=if($expanded){'正文'}else{$tbDate.Text+'    ·    '+$cbTp.Text+$(if($cbMd.SelectedIndex -gt 0){'    ·    '+$cbMd.Text})+$(if($script:dlgPhotos.Count){'    ·    '+$script:dlgPhotos.Count+' 张照片'})}
+   foreach($btn in @($showDetails,$showIndex,$fontDown,$fontUp)){$btn.Top=$barY}
+   $topY=$barY+36
+   $bottomY=if($expanded){$d.ClientSize.Height-156}else{$d.ClientSize.Height-56}
+   foreach($panel in @($pad,$indexPanel)){$panel.SetBounds(20,$topY,$d.ClientSize.Width-40,$bottomY-$topY)}
+   $d.ResumeLayout($true)
+  }
+  SetStoryLayout $false
+  $showDetails.Add_Click({SetStoryLayout (!$docState.details)})
+  function WritingStatus([string]$state){
+   $counter.Text=('{0:N0} 字符    ·    {1}' -f $tbBody.TextLength,$state)
+   $active=$docState.pending -or $docState.stored
+   $btnDrop.Visible=$active
+   $btnCan.Text=if($active){'保留草稿'}else{'关闭'}
+  }
+  $draftTimer=New-Object Windows.Forms.Timer;$draftTimer.Interval=500
+  function MarkWriting{
+   $docState.pending=$true
+   WritingStatus '编辑中'
+   $draftTimer.Stop();$draftTimer.Start()
+  }
+  function SaveWriting{
+   $draftTimer.Stop()
+   if(!$docState.pending){return}
+   try{
+    if($tbBody.Text -ceq $initialText -and (JournalFields) -ceq $initialFields){
+     if($docState.stored){[IO.File]::Delete($draftPath)}
+     $docState.stored=$false;$docState.pending=$false;WritingStatus 'Ctrl+S 保存'
+     return
+    }
+    $draft=[pscustomobject]@{version=1;title=$tbTitle.Text;body=$tbBody.Text;date=$tbDate.Text;range=$tbRange.Text;topic=$cbTp.Text;mood=$cbMd.Text;photos=@($script:dlgPhotos);cursor=$tbBody.SelectionStart}
+    WriteJournalDraft $draftPath $draft
+    $docState.cursor=$draft.cursor
+    $docState.stored=$true;$docState.pending=$false;WritingStatus '已暂存到本机'
+   }catch{WritingStatus '暂存失败，请保存手记'}
+  }
+  $draftTimer.Add_Tick({SaveWriting})
+  foreach($box in @($tbBody,$tbTitle,$tbDate,$tbRange,$cbTp,$cbMd)){$box.Add_TextChanged({MarkWriting})}
+  WritingStatus $(if($restored){'已恢复草稿'}else{'Ctrl+S 保存'})
+  $btnDrop.Add_Click({
+   if([Windows.Forms.MessageBox]::Show($d,'放弃草稿？已保存的手记不会改变。','放弃草稿','YesNo','Question','Button2') -ne 'Yes'){return}
+   try{[IO.File]::Delete($draftPath)}catch{Message '未能清除草稿，仍在编辑器中。';return}
+   $docState.discard=$true;$d.Close()
+  })
   $d.Add_FormClosing({
    param($sender,$eventArgs)
-   if($sender.DialogResult -eq [Windows.Forms.DialogResult]::OK){return}
-   if($tbBody.Text -cne $initialText -or (JournalFields) -cne $initialFields){
-    $confirm=[Windows.Forms.MessageBox]::Show($sender,'手记有未保存的修改。要放弃这些修改吗？','关闭手记','YesNo','Question','Button2')
-    if($confirm -ne [Windows.Forms.DialogResult]::Yes){$eventArgs.Cancel=$true;$sender.DialogResult=[Windows.Forms.DialogResult]::None}
+   $draftTimer.Stop()
+   if($sender.DialogResult -eq [Windows.Forms.DialogResult]::OK -or $docState.discard){return}
+   if($docState.stored -and !$docState.pending -and $tbBody.SelectionStart -ne $docState.cursor){$docState.pending=$true}
+   SaveWriting
+   if($docState.pending){
+    $eventArgs.Cancel=$true;$sender.DialogResult=[Windows.Forms.DialogResult]::None
+    Message '草稿未能写入，已保留编辑窗口。请先复制正文或尝试保存手记。'
    }
   })
-  $d.Add_Shown({$tbBody.Select(0,0);[void]$tbBody.Focus()})
-  $d.Add_KeyDown({param($sender,$e)if($e.Control -and $e.KeyCode -eq 'S'){$e.SuppressKeyPress=$true;$btnSave.PerformClick()}})
+  $d.Add_Shown({
+   $offset=if($restored){[Math]::Min($tbBody.TextLength,[Math]::Max(0,[int]$restored.cursor))}else{0}
+   $tbBody.Select($offset,0);[void]$tbBody.Focus();$tbBody.ScrollToCaret()
+  })
+  $d.Add_KeyDown({
+   param($sender,$e)
+   if($e.Control -and $e.KeyCode -eq 'S'){$e.SuppressKeyPress=$true;$btnSave.PerformClick()}
+   elseif($e.Control -and $e.KeyCode -eq 'F'){$e.SuppressKeyPress=$true;if(!$indexPanel.Visible){$showIndex.PerformClick()}else{[void]$findLine.Focus()}}
+   elseif($indexPanel.Visible -and $e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;JumpSection}
+   elseif($indexPanel.Visible -and $e.KeyCode -eq 'Escape'){$e.SuppressKeyPress=$true;CloseIndex}
+  })
   $btnSave.Add_Click({
    $bd=if($tbBody.Text -ceq $initialText){$originalBody}else{$tbBody.Text}
    if(!$bd.Trim()){$bd=''}
@@ -1681,12 +1861,20 @@ try{
    $others=@(LoadExperiences|Where-Object {$_.id -ne $id})
    $all=@($item)+$others
    try{WriteExperiences $all}catch{Message ('保存失败，内容仍在编辑器内。'+$_.Exception.Message);return}
+   $draftTimer.Stop()
+   try{[IO.File]::Delete($draftPath)}catch{Message '手记已保存，但未能清除本地草稿。'}
    CleanupUnusedPhotos (@($all)+@([pscustomobject]@{photos=$script:capPhotos}))
    $d.DialogResult=[Windows.Forms.DialogResult]::OK;$d.Close()
   })
   try{
-   if($d.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){RefreshJournal;SetStatus '已保存经历手记。'}
+   $result=$d.ShowDialog($form)
+   if($docState.discard){CleanupUnusedPhotos (@(LoadExperiences)+@([pscustomobject]@{photos=$script:capPhotos}))}
+   RefreshJournal
+   if($result -eq [Windows.Forms.DialogResult]::OK){SetStatus '已保存经历手记。'}
+   elseif($docState.discard){SetStatus '已放弃本次草稿。'}
+   elseif($docState.stored){SetStatus '已暂存在本机，保存为手记后才会加入备份。'}
   }finally{
+   $draftTimer.Stop();$draftTimer.Dispose()
    $script:dlgPhotos.Clear();RenderDlgPhotos;$d.Dispose()
   }
  }
@@ -2386,10 +2574,13 @@ try{
  $jDelBtn.Add_Click({
   if($expList.SelectedIndex -lt 0 -or $expList.SelectedIndex -ge $script:expShown.Count){return}
   $x=$script:expShown[$expList.SelectedIndex]
-  $ans=[Windows.Forms.MessageBox]::Show("确定删除这条经历手记？",'删除手记',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
+  $confirmText=if($script:editDrafts.ContainsKey([string]$x.id)){'确定删除这条手记及其未保存的草稿？'}else{'确定删除这条经历手记？'}
+  $ans=[Windows.Forms.MessageBox]::Show($confirmText,'删除手记',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question)
   if($ans -ne [Windows.Forms.DialogResult]::Yes){return}
   $left=@(LoadExperiences|Where-Object {$_.id -ne $x.id})
-  WriteExperiences $left;CleanupUnusedPhotos (@($left)+@([pscustomobject]@{photos=$script:capPhotos}))
+  WriteExperiences $left
+  if($x.id){try{[IO.File]::Delete((JournalDraftPath $x.id))}catch{Message '手记已删除，但本地草稿清理失败。'}}
+  CleanupUnusedPhotos (@($left)+@([pscustomobject]@{photos=$script:capPhotos}))
   RefreshJournal;SetStatus '已删除经历手记并清理未引用的照片附件。'
  })
  $actDel.Add_Click({

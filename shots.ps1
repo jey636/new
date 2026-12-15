@@ -168,6 +168,19 @@ $demo=@'
  if($readPrev.Enabled -or $readNext.Enabled -or $readBody.Text -ne $original){throw 'reader escaped mood filter'}
  $readBack.PerformClick()
  Write-Host 'READING_OK'
+ $jSearchBox.Clear()
+ $script:storyTest=0
+ $script:bodyText='  傍晚没有戴耳机，走了平时那条路。'+[Environment]::NewLine+[Environment]::NewLine+'桥下有人在练萨克斯，曲子断断续续，风却把每个音都送了过来。'+[Environment]::NewLine+'我在栏杆边多站了一会儿。'+[Environment]::NewLine+[Environment]::NewLine+'这大概就是我喜欢散步的原因。'+[Environment]::NewLine
+ ShowExpDialog $null
+ if($script:storyTest -ne 1 -or $jNewBtn.Text -ne '继续草稿'){throw 'missing new draft'}
+ ShowExpDialog $null
+ if($script:storyTest -ne 2 -or $jNewBtn.Text -ne '＋ 写手记' -or @(LoadExperiences)[0].body -cne $script:bodyText){throw 'missing story'}
+ $script:storyId=@(LoadExperiences)[0].id
+ ShowExpDialog @(LoadExperiences)[0]
+ if($script:storyTest -ne 3 -or !(Test-Path (JournalDraftPath $script:storyId))){throw 'edit draft lost'}
+ ShowExpDialog @(LoadExperiences)[0]
+ if($script:storyTest -ne 4 -or (Test-Path (JournalDraftPath $script:storyId)) -or @(LoadExperiences)[0].body -cne $script:bodyText){throw 'discard affected saved entry'}
+ Write-Host 'WINDOWS_WRITING_OK'
  SwitchTab 'today'
  ShowTaskDialog $null
  $savedTask=@(Records|Where-Object {$_.title -eq '出门散步'})[0]
@@ -186,6 +199,53 @@ $demo=@'
  Write-Host 'WINDOWS_PREVIEW_OK'
 '@
 $ps=$ps.Replace('[void]$form.ShowDialog()', $demo).Replace('try{$swept=Sweep $script:rows;', 'try{$swept=0;')
+$storyHarness=@'
+  function CaptureStory($name){
+   $d.Refresh()
+   $bmp=New-Object Drawing.Bitmap($d.Width,$d.Height)
+   $d.DrawToBitmap($bmp,[Drawing.Rectangle]::new(0,0,$d.Width,$d.Height))
+   $bmp.Save((Join-Path $env:GITHUB_WORKSPACE ($name+'.png')),[Drawing.Imaging.ImageFormat]::Png)
+   $bmp.Dispose()
+  }
+  $d.Add_Shown({
+   try{
+    if(!$script:storyTest){
+     $tbTitle.Text='风吹过来的时候';$tbBody.Text=$script:bodyText
+     $showDetails.PerformClick()
+     if(!$cbMd.Visible -or $pad.Bottom -gt $photoHint.Top){throw 'metadata layout'}
+     $cbMd.SelectedItem='轻盈'
+     $showDetails.PerformClick()
+     $showIndex.PerformClick()
+     if($sectionList.Items.Count -ne 4){throw 'index count'}
+     $findLine.Text='桥下'
+     if($sectionList.Items.Count -ne 1){throw 'search match'}
+     JumpSection
+     if($tbBody.SelectionStart -ne $tbBody.Text.IndexOf('桥下')){throw 'wrong offset'}
+     Start-Sleep -Milliseconds 660
+     [Windows.Forms.Application]::DoEvents()
+     if(!$docState.stored){throw 'autosave timer'}
+     $script:storyTest=1;$btnCan.PerformClick()
+    }elseif($script:storyTest -eq 1){
+     if($tbBody.Text -cne $script:bodyText -or $tbBody.SelectionStart -ne $tbBody.Text.IndexOf('桥下') -or $cbMd.Text -ne '轻盈'){throw 'restore failed'}
+     CaptureStory 'editing'
+     $showIndex.PerformClick()
+     CaptureStory 'index'
+     $goEnd.PerformClick()
+     if($tbBody.SelectionStart -ne $tbBody.TextLength){throw 'end failed'}
+     $script:storyTest=2;$btnSave.PerformClick()
+    }elseif($script:storyTest -eq 2){
+     $tbBody.AppendText('未保存')
+     $script:storyTest=3;$btnCan.PerformClick()
+    }else{
+     if(!$tbBody.Text.EndsWith('未保存')){throw 'lost edit'}
+     $script:storyTest=4;$btnDrop.PerformClick()
+    }
+   }catch{Write-Host $_.Exception.ToString();$script:storyTest=-1;$docState.discard=$true;$d.Close()}
+  })
+'@
+$insert='$result=$d.ShowDialog($form)'
+$ps=$ps.Replace($insert,$storyHarness+[Environment]::NewLine+'   '+$insert)
+$ps=$ps.Replace("if([Windows.Forms.MessageBox]::Show(`$d,'放弃草稿？已保存的手记不会改变。','放弃草稿','YesNo','Question','Button2') -ne 'Yes'){return}",'')
 $editTest=@'
   $d.Add_Shown({
    if(!$old){

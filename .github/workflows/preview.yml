@@ -8,13 +8,20 @@ permissions:
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 11
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: Grow-Android-preview
-          run-id: 49274906200
+          path: preview
+          run-id: 49476435974
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Grow-Android-debug
+          path: stable
+          run-id: 49476435974
           github-token: ${{ github.token }}
       - run: sudo setfacl -m u:"$(id -un)":rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
@@ -23,7 +30,7 @@ jobs:
           target: default
           arch: x86_64
           disable-animations: true
-          script: python3 shots.py *.apk
+          script: python3 shots.py preview/*.apk stable/*.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:

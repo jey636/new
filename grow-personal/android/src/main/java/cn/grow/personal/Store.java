@@ -670,9 +670,8 @@ public class Store {
         final ArrayList<JSONObject> newSets = new ArrayList<>();
         final ArrayList<JSONObject> newCountdowns = new ArrayList<>();
         final ArrayList<JSONObject> newWorkAlarms = new ArrayList<>();
-        final LinkedHashMap<String, JSONObject> newDrafts = new LinkedHashMap<>();
         final HashMap<String, byte[]> photoBytes = new HashMap<>();
-        int skipTasks, skipExps, skipPool, skipWorkAlarms, skipDrafts;
+        int skipTasks, skipExps, skipPool, skipWorkAlarms;
         String summary;
     }
 
@@ -752,29 +751,6 @@ public class Store {
         JSONArray workArr = new JSONArray();
         for (JSONObject wa : WorkSchedule.loadAll(c)) workArr.put(wa);
 
-        JSONObject draftsObj = new JSONObject();
-        for (Map.Entry<String, ?> entry : drafts(c).getAll().entrySet()) {
-            if (entry.getKey() == null || entry.getValue() == null) continue;
-            try {
-                JSONObject dr = new JSONObject(entry.getValue().toString());
-                draftsObj.put(entry.getKey(), dr);
-                JSONArray ph = dr.optJSONArray("photos");
-                if (ph != null) {
-                    for (int i = 0; i < ph.length(); i++) {
-                        String fn = new File(ph.optString(i)).getName();
-                        if (fn.isEmpty() || photoData.has(fn)) continue;
-                        File f = new File(dir, fn);
-                        if (f.isFile() && f.length() <= 2097152L) {
-                            byte[] bytes = readFileBytes(f, 2097152);
-                            if (bytes != null) {
-                                photoData.put(fn, android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP));
-                            }
-                        }
-                    }
-                }
-            } catch (JSONException ignored) {}
-        }
-
         JSONObject bundle = new JSONObject()
             .put("schema", "grow-personal-backup-v1")
             .put("exportedAt", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(new Date()))
@@ -786,7 +762,6 @@ public class Store {
             .put("sets", setsArr)
             .put("countdowns", cdArr)
             .put("workAlarms", workArr)
-            .put("drafts", draftsObj)
             .put("photoData", photoData);
         return bundle.toString(2);
     }
@@ -804,8 +779,7 @@ public class Store {
         JSONArray inSets = doc.optJSONArray("sets");
         JSONArray inCds = doc.optJSONArray("countdowns");
         JSONArray inWork = doc.optJSONArray("workAlarms");
-        JSONObject inDrafts = doc.optJSONObject("drafts");
-        if (inTasks == null && inExps == null && inPool == null && inSessions == null && inCds == null && inWork == null && inDrafts == null) {
+        if (inTasks == null && inExps == null && inPool == null && inSessions == null && inCds == null && inWork == null) {
             throw new Exception("未在文件中识别到有效数据，现有记录保持不变。");
         }
 
@@ -1013,25 +987,6 @@ public class Store {
                     .put("includeDeadlines", wa.optBoolean("includeDeadlines", true)));
             }
         }
-        if (inDrafts != null) {
-            SharedPreferences existingDrafts = drafts(c);
-            Iterator<String> dKeys = inDrafts.keys();
-            while (dKeys.hasNext()) {
-                String dk = dKeys.next();
-                if (dk == null || dk.trim().isEmpty()) continue;
-                JSONObject dr = inDrafts.optJSONObject(dk);
-                if (dr == null) continue;
-                if (existingDrafts.contains(dk)) { plan.skipDrafts++; continue; }
-                JSONArray phIn = dr.optJSONArray("photos");
-                if (phIn != null) {
-                    for (int j = 0; j < phIn.length(); j++) {
-                        String pn = new File(phIn.optString(j)).getName();
-                        if (!pn.isEmpty()) needPhotos.add(pn);
-                    }
-                }
-                plan.newDrafts.put(dk, dr);
-            }
-        }
 
         JSONObject pd = doc.optJSONObject("photoData");
         if (pd != null) {
@@ -1059,9 +1014,6 @@ public class Store {
             .append("• 待办集 / 倒计时：新增 ").append(plan.newSets.size()).append(" / ").append(plan.newCountdowns.size()).append(" 条\n");
         if (!plan.newWorkAlarms.isEmpty() || plan.skipWorkAlarms > 0) {
             sb.append("• 定时工作计划：新增 ").append(plan.newWorkAlarms.size()).append(" 条（跳过 ").append(plan.skipWorkAlarms).append(" 条）\n");
-        }
-        if (!plan.newDrafts.isEmpty() || plan.skipDrafts > 0) {
-            sb.append("• 手记草稿：新增 ").append(plan.newDrafts.size()).append(" 篇（跳过 ").append(plan.skipDrafts).append(" 篇）\n");
         }
         sb.append("• 照片附件：恢复 ").append(plan.photoBytes.size()).append(" 张");
         plan.summary = sb.toString();
@@ -1108,13 +1060,6 @@ public class Store {
         for (JSONObject wa : plan.newWorkAlarms) {
             requireSaved(WorkSchedule.save(c, wa), "定时工作计划");
             if (wa.optBoolean("enabled", true)) scheduled++;
-        }
-        if (!plan.newDrafts.isEmpty()) {
-            SharedPreferences.Editor ded = drafts(c).edit();
-            for (Map.Entry<String, JSONObject> de : plan.newDrafts.entrySet()) {
-                ded.putString(de.getKey(), de.getValue().toString());
-            }
-            requireSaved(ded.commit(), "手记草稿");
         }
         if (!plan.newPool.isEmpty()) {
             ArrayList<JSONObject> merged = new ArrayList<>(plan.newPool);

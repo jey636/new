@@ -1,0 +1,15 @@
+name: Windows DSH adapter test
+on:
+  push:
+    paths: ['tools/ask-deepseek.ps1', 'tools/test-ask-deepseek.ps1', '.github/workflows/dsh-adapter.yml']
+permissions:
+  contents: read
+jobs:
+  mock:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: powershell -NoProfile -File tools/test-ask-deepseek.ps1
+      - run: pwsh -NoProfile -File tools/test-ask-deepseek.ps1

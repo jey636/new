@@ -16,9 +16,9 @@ $work = Join-Path ([IO.Path]::GetTempPath()) ('grow-review-' + [guid]::NewGuid()
 [void][IO.Directory]::CreateDirectory($work)
 Push-Location -LiteralPath $work
 try {
-    $LASTEXITCODE = 0
+    $global:LASTEXITCODE = 0
     & $cli.Source headless $question
-    if ($LASTEXITCODE -ne 0) { throw "DSH 调用失败，退出码 $LASTEXITCODE。请检查本机 DSH 凭证与额度。" }
+    if ($global:LASTEXITCODE -ne 0) { throw "DSH 调用失败，退出码 $global:LASTEXITCODE。请检查本机 DSH 凭证与额度。" }
 } finally {
     Pop-Location
     # Only remove the empty scratch directory we created.

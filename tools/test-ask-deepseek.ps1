@@ -19,7 +19,7 @@ Write-Output 'throw "this is output only"'
     if ($result.Count -ne 2 -or $result[0] -cne $expected -or $result[1] -notlike 'throw *'){throw 'Wrong call or response'}
     Set-Content -LiteralPath $mock -Value 'exit 7' -Encoding UTF8
     $reported = $false
-    try { & $script } catch { $reported = $_.Exception.Message.Contains('7') }
+    try { & $script } catch { $reported = $_.Exception.Message.Contains('7'); if (!$reported) { throw } }
     if(!$reported -or (Get-Location).Path -ne $cwd){throw 'Expected failure or location not restored'}
     Write-Host 'DSH_ADAPTER_OK mock=only'
 } finally {

@@ -41,6 +41,8 @@ public class FocusActivity extends Activity {
     boolean finished = false;
     boolean keepOn = true;
     boolean soundOn = false;
+    boolean breathGuideOn = false;
+    long breathStartElapsedMs = 0L;
     String soundKey;
     FocusAudio focusAudio;
     Runnable refreshSoundSheet;
@@ -52,7 +54,7 @@ public class FocusActivity extends Activity {
     FrameLayout root;
     CraftViews.ImmersiveRingView ring;
     LinearLayout adjustRow, restRow;
-    TextView tvQuote, tvTitle, tvStatus, btnMode, btnPlay, btnKeep, btnSound;
+    TextView tvQuote, tvTitle, tvStatus, tvBreathCue, btnBreath, btnMode, btnPlay, btnKeep, btnSound;
     CraftViews.ActionGlyphView icKeep, icSound, icPlay;
     Handler handler;
     AlertDialog activeDialog;
@@ -61,9 +63,38 @@ public class FocusActivity extends Activity {
         @Override public void run() {
             if (!running || isFinishing() || isDestroyed()) return;
             syncClockFromElapsed();
+            updateBreathCue();
             if (running && handler != null) handler.postDelayed(this, 500);
         }
     };
+
+    void updateBreathCue() {
+        if (tvBreathCue == null) return;
+        if (!breathGuideOn || finished || !running) {
+            tvBreathCue.setVisibility(View.GONE);
+            return;
+        }
+        long elapsed = Math.max(0L, SystemClock.elapsedRealtime() - breathStartElapsedMs);
+        long phaseMs = elapsed % 14000L;
+        String cue;
+        float alpha;
+        if (phaseMs < 4000L) {
+            int sec = 4 - (int) (phaseMs / 1000L);
+            cue = "吸气 " + sec + "s · 缓慢沉入";
+            alpha = 0.74f + 0.26f * (phaseMs / 4000f);
+        } else if (phaseMs < 8000L) {
+            int sec = 4 - (int) ((phaseMs - 4000L) / 1000L);
+            cue = "屏息 " + sec + "s · 稳住当下";
+            alpha = 1.0f;
+        } else {
+            int sec = 6 - (int) ((phaseMs - 8000L) / 1000L);
+            cue = "缓呼 " + sec + "s · 放下杂念";
+            alpha = 1.0f - 0.26f * ((phaseMs - 8000L) / 6000f);
+        }
+        tvBreathCue.setVisibility(View.VISIBLE);
+        tvBreathCue.setText(cue);
+        tvBreathCue.setAlpha(alpha);
+    }
 
     void syncClockFromElapsed() {
         if (!running || finished) return;
@@ -282,7 +313,22 @@ public class FocusActivity extends Activity {
         });
         col.addView(tvStatus);
 
-        // Live ±5m Quick Time-Adjust Pills (visible during active countdown)
+        tvBreathCue = new TextView(this);
+        tvBreathCue.setTextSize(12.5f);
+        tvBreathCue.setTextColor(0xF2FFFFFF);
+        tvBreathCue.setFontFeatureSettings("tnum");
+        tvBreathCue.setGravity(Gravity.CENTER);
+        tvBreathCue.setPadding(dp(14), dp(5), dp(14), dp(5));
+        GradientDrawable cueBg = new GradientDrawable();
+        cueBg.setColor(0x28FFFFFF);
+        cueBg.setCornerRadius(dp(14));
+        tvBreathCue.setBackground(cueBg);
+        tvBreathCue.setVisibility(View.GONE);
+        LinearLayout.LayoutParams cueLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cueLp.setMargins(0, dp(8), 0, 0);
+        col.addView(tvBreathCue, cueLp);
+
+        // Live ±5m Quick Time-Adjust Pills + 4-4-6 Breath Guide Toggle
         adjustRow = new LinearLayout(this);
         adjustRow.setOrientation(LinearLayout.HORIZONTAL);
         adjustRow.setGravity(Gravity.CENTER);
@@ -290,17 +336,31 @@ public class FocusActivity extends Activity {
         adjLp.setMargins(0, dp(14), 0, 0);
         col.addView(adjustRow, adjLp);
 
-        TextView btnMinus5 = glassChip("− 5 分钟");
+        TextView btnMinus5 = glassChip("− 5 分");
         btnMinus5.setOnClickListener(v -> adjustCountdownMinutes(-5));
         CraftViews.attachPressScale(btnMinus5);
         LinearLayout.LayoutParams m5Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        m5Lp.setMargins(0, 0, dp(10), 0);
+        m5Lp.setMargins(0, 0, dp(8), 0);
         adjustRow.addView(btnMinus5, m5Lp);
 
-        TextView btnPlus5 = glassChip("＋ 5 分钟");
+        TextView btnPlus5 = glassChip("＋ 5 分");
         btnPlus5.setOnClickListener(v -> adjustCountdownMinutes(5));
         CraftViews.attachPressScale(btnPlus5);
-        adjustRow.addView(btnPlus5);
+        LinearLayout.LayoutParams p5Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p5Lp.setMargins(0, 0, dp(8), 0);
+        adjustRow.addView(btnPlus5, p5Lp);
+
+        btnBreath = glassChip("呼吸 · 关");
+        btnBreath.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            breathGuideOn = !breathGuideOn;
+            breathStartElapsedMs = SystemClock.elapsedRealtime();
+            btnBreath.setText(breathGuideOn ? "呼吸 · 4-4-6" : "呼吸 · 关");
+            updateBreathCue();
+            Toast.makeText(this, breathGuideOn ? "已开启 4-4-6 静心呼吸引导" : "已关闭呼吸引导", Toast.LENGTH_SHORT).show();
+        });
+        CraftViews.attachPressScale(btnBreath);
+        adjustRow.addView(btnBreath);
 
         // Post-Focus Rest / Reflection Quick Pills (visible when finished or resting)
         restRow = new LinearLayout(this);
@@ -585,6 +645,7 @@ public class FocusActivity extends Activity {
         btnSound.setTextColor(sndColor);
         ((View) btnSound.getParent()).setContentDescription(soundOn ? "专注音乐 · " + AmbientAudio.labelOf(this, soundKey) : "选择专注音乐");
         if (icSound != null) icSound.update("sound", sndColor);
+        updateBreathCue();
     }
 
     void showDurationQuickPicker() {

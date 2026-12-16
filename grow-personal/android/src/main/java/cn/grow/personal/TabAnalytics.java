@@ -89,8 +89,24 @@ public class TabAnalytics {
         metric.setFontFeatureSettings("tnum");
         m.text(hero, "专注 " + g.rangeSessions.size() + " 次   ·   投入 " + g.rangeDays + " 天   ·   连续 " + g.streakDays + " 天", 13, m.INK, true);
         if (g.rangeMins > 0) hero.setOnClickListener(v -> showDetail(m, g, null));
-        else m.styledButton(hero, "开始一次专注", m.ACCENT_SOFT, m.ACCENT, 0, 12, 12, 10,
-            v -> m.launchQuickFocus()).setLayoutParams(m.vParams(12, 0));
+        LinearLayout heroActs = new LinearLayout(m);
+        heroActs.setOrientation(LinearLayout.HORIZONTAL);
+        hero.addView(heroActs, m.vParams(12, 0));
+        if (g.rangeMins == 0) {
+            Button startBtn = m.styledButton(heroActs, "开始一次专注", m.ACCENT, m.ON_ACCENT, 0, 12, 12, 9,
+                v -> m.launchQuickFocus());
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, -2, 1f);
+            slp.rightMargin = m.dp(8);
+            startBtn.setLayoutParams(slp);
+            CraftViews.attachPressScale(startBtn);
+        }
+        Button reflBtn = m.styledButton(heroActs, "✎ 生成今日复盘手记", m.ACCENT_SOFT, m.ACCENT, 0, 12, 12, 9,
+            v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                openDailyReflection(m, Store.todayDate());
+            });
+        reflBtn.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        CraftViews.attachPressScale(reflBtn);
         LinearLayout c3 = frostedCard(m, report);
         m.text(c3, "时间花在哪里", 14, m.INK, true);
         LinearLayout donutRow = new LinearLayout(m);
@@ -517,11 +533,80 @@ public class TabAnalytics {
             button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             button.setLayoutParams(m.vParams(0, 7));
         }
-        m.styledButton(sheet, Store.drafts(m).contains("new") ? "继续草稿" : "写一篇手记", m.ACCENT, m.ON_ACCENT, 0, 14, 10, 13,
+        Button genRefl = m.styledButton(sheet, "✦ 一键生成当日复盘手记", m.ACCENT_SOFT, m.ACCENT, 0, 14, 10, 12,
+            v -> { dialog.dismiss(); openDailyReflection(m, date); });
+        genRefl.setLayoutParams(m.vParams(8, 0));
+        CraftViews.attachPressScale(genRefl);
+        m.styledButton(sheet, Store.drafts(m).contains("new") ? "继续草稿" : "写一篇空白手记", m.ACCENT, m.ON_ACCENT, 0, 14, 10, 13,
             v -> { dialog.dismiss(); m.showExpDialog(null); }).setLayoutParams(m.vParams(8, 0));
         m.styledButton(sheet, "关闭", Color.TRANSPARENT, m.SUB, 0, 12, 10, 12, v -> dialog.dismiss()).setLayoutParams(m.vParams(6, 0));
         m.trackDialog(dialog);
         dialog.show();
+    }
+
+    static void openDailyReflection(Main m, String date) {
+        String target = (date == null || date.isEmpty()) ? Store.todayDate() : date;
+        ArrayList<JSONObject> doneTasks = new ArrayList<>();
+        for (JSONObject t : m.loadAllTasks()) {
+            if (t.optBoolean("done") && t.optLong("completedAt") > 0 && target.equals(Store.dateOf(t.optLong("completedAt")))) {
+                doneTasks.add(t);
+            }
+        }
+        int focusMins = 0, focusCnt = 0;
+        ArrayList<String> sessionLines = new ArrayList<>();
+        for (JSONObject s : Store.loadSessions(m)) {
+            if (target.equals(s.optString("date"))) {
+                int mins = Math.max(1, s.optInt("minutes", 0));
+                focusMins += mins;
+                focusCnt++;
+                String stTitle = s.optString("taskTitle", "安静专注").trim();
+                if (!stTitle.isEmpty() && sessionLines.size() < 6) {
+                    sessionLines.add("• " + stTitle + "（" + mins + " 分钟）");
+                }
+            }
+        }
+        Store.GlobalStats gs = Store.computeGlobalStats(m, 0);
+        StringBuilder sb = new StringBuilder();
+        sb.append("一、今日专注脉络\n");
+        sb.append("专注 ").append(Store.formatDurationCn(focusMins))
+            .append("（").append(focusCnt).append(" 次） · 已完成 ").append(doneTasks.size()).append(" 项待办");
+        if (gs.streakDays > 0) sb.append(" · 连续坚持 ").append(gs.streakDays).append(" 天");
+        sb.append("\n");
+        for (String line : sessionLines) sb.append(line).append("\n");
+        sb.append("\n二、今日完成清单\n");
+        if (doneTasks.isEmpty()) {
+            sb.append("• 今天慢一点也没关系，先记下最想推进的一件小事。\n");
+        } else {
+            for (JSONObject t : doneTasks) {
+                sb.append("• ").append(t.optString("title")).append("\n");
+            }
+        }
+        ArrayList<JSONObject> upcoming = WorkSchedule.upcomingDeadlines(m, 36L * 3600000L);
+        if (!upcoming.isEmpty()) {
+            sb.append("\n三、即将截止提醒\n");
+            for (int i = 0; i < Math.min(3, upcoming.size()); i++) {
+                JSONObject u = upcoming.get(i);
+                sb.append("• ").append(u.optString("title")).append("（截止 ").append(Main.shortTime(u.optLong("end"))).append("）\n");
+            }
+        }
+        sb.append("\n四、此刻觉察与明日留白\n");
+        sb.append("今天最让我安稳的一刻是：");
+
+        try {
+            String shortDay = target.length() >= 10 ? target.substring(5) : target;
+            JSONObject seed = new JSONObject()
+                .put("id", "")
+                .put("taskId", "daily_" + target)
+                .put("date", target)
+                .put("range", Store.formatRange(Math.max(15, focusMins)))
+                .put("topic", "觉察")
+                .put("mood", "平和")
+                .put("title", "今日复盘 · " + shortDay)
+                .put("body", sb.toString());
+            m.showExpDialog(seed);
+        } catch (JSONException ignored) {
+            m.showExpDialog(null);
+        }
     }
 
     private static void hideKeyboard(Main m, View field) {

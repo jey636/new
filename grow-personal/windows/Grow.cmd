@@ -765,7 +765,7 @@ try{
  }
  # ---- Main Calm Desktop Shell (Fluent 2 Inspired Left Rail + Borderless Paper Canvas) ----
  $form=New-Object Windows.Forms.Form
- $form.Text='向内生长 · 个人专注与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
+ $form.Text='向内生长 v1.4 · 个人专注与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
  $form.FormBorderStyle='Sizable';$form.MaximizeBox=$true;$form.MinimumSize=$form.Size;$form.BackColor=$C_REC;$form.ForeColor=$C_INK;$form.KeyPreview=$true
  $form.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  function SetDoubleBuffered($c){
@@ -794,7 +794,7 @@ try{
  $side=New-Object Windows.Forms.Panel;$side.SetBounds(0,0,192,668);$side.BackColor=$C_REC;$form.Controls.Add($side)
  $brandMark=New-Object Windows.Forms.Panel;$brandMark.SetBounds(18,22,4,30);$brandMark.BackColor=$C_ACCENT;$side.Controls.Add($brandMark)
  $brandLbl=AddCtrl $side Label '向内生长' 30 20 140 22;$brandLbl.ForeColor=$C_INK;$brandLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',12,[Drawing.FontStyle]::Bold)
- $brandSub=AddCtrl $side Label '静谧专注与提醒' 30 42 140 16;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ $brandSub=AddCtrl $side Label 'v1.4 静谧专注与提醒' 30 42 140 16;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
 
  $navRail=New-Object Windows.Forms.Panel;$navRail.SetBounds(10,82,3,20);$navRail.BackColor=$C_ACCENT;$side.Controls.Add($navRail)
  $navToday=AddCtrl $side Button '  待办' 16 74 160 36;$navToday.TextAlign='MiddleLeft';$navToday.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
@@ -1110,6 +1110,7 @@ try{
  $pnlJournal=New-Object Windows.Forms.Panel;$pnlJournal.SetBounds(0,0,728,632);$pnlJournal.BackColor=$C_CANVAS;$pnlJournal.Visible=$false;$canvas.Controls.Add($pnlJournal)
  $jH1=AddCtrl $pnlJournal Label '经历手记' 32 20 140 32;$jH1.ForeColor=$C_INK;$jH1.Font=New-Object Drawing.Font('Microsoft YaHei UI',16,[Drawing.FontStyle]::Bold)
  $jSub=AddCtrl $pnlJournal Label '按日期与主题沉淀每一段专注与微小觉察。' 32 54 380 20;$jSub.ForeColor=$C_MUTED;$jSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+ $jReflBtn=AddCtrl $pnlJournal Button '今日复盘' 474 24 96 30;StyleBtn $jReflBtn $C_ACCENT_SOFT $C_ACCENT $null;$jReflBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $jNewBtn=AddCtrl $pnlJournal Button '＋ 写手记' 578 24 118 30;StyleBtn $jNewBtn $C_ACCENT $C_ON_ACCENT $null;$jNewBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $jFltBtns=@();$jx=32
  foreach($jc in @('全部','觉察','阅读','行动','身体','节律')){
@@ -1646,7 +1647,7 @@ try{
   $doneBanner.BackColor=$C_ACCENT_SOFT;$doneBannerLbl.ForeColor=$C_ACCENT;StyleBtn $doneBannerWrite $C_ACCENT $C_ON_ACCENT $null;StyleBtn $doneBannerUndo $C_CARD $C_SUB $C_LINE;StyleBtn $doneBannerDismiss $C_ACCENT_SOFT $C_SUB $null
   $pH1.ForeColor=$C_INK;$pSub.ForeColor=$C_MUTED;StyleBtn $pAddTpl $C_ACCENT_SOFT $C_ACCENT $null;$poolList.BackColor=$C_CANVAS;$pActBar.BackColor=$C_CARD
   StyleBtn $pClaimDay $C_ACCENT $C_ON_ACCENT $null;StyleBtn $pClaimEve $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $pDelTpl $C_CARD $C_SUB $C_LINE
-  $jH1.ForeColor=$C_INK;$jSub.ForeColor=$C_MUTED;StyleBtn $jNewBtn $C_ACCENT $C_ON_ACCENT $null;$jSearchLbl.ForeColor=$C_MUTED;$jSearchBox.BackColor=$C_CARD;$jSearchBox.ForeColor=$C_INK
+  $jH1.ForeColor=$C_INK;$jSub.ForeColor=$C_MUTED;StyleBtn $jReflBtn $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $jNewBtn $C_ACCENT $C_ON_ACCENT $null;$jSearchLbl.ForeColor=$C_MUTED;$jSearchBox.BackColor=$C_CARD;$jSearchBox.ForeColor=$C_INK
   $expList.BackColor=$C_CANVAS;$jEmpty.BackColor=$C_CANVAS;$jEmpty.ForeColor=$C_MUTED;$jActBar.BackColor=$C_CARD;$jActHint.ForeColor=$C_MUTED
   StyleBtn $jRead $C_ACCENT $C_ON_ACCENT $null
   $reader.BackColor=$C_CARD;$readBody.BackColor=$C_CARD;$readBody.ForeColor=$C_INK
@@ -1663,7 +1664,7 @@ try{
   try{$restored=ReadJournalDraft $draftPath}catch{Message ("本地草稿无法读取，已保留在 "+$draftPath);return}
   $docState=@{pending=$false;stored=($null -ne $restored);cursor=[int]$restored.cursor;discard=$false;details=$false;sections=@();filtered=@()}
   $d=New-Object Windows.Forms.Form
-  $d.Text=if($old){'阅读 / 编辑经历手记'}else{'写一条经历手记'}
+  $d.Text=if($old -and $old.id){'阅读 / 编辑经历手记'}else{'写一条经历手记'}
   $d.ClientSize=New-Object Drawing.Size(720,590);$d.StartPosition='CenterParent'
   $d.MinimumSize=New-Object Drawing.Size(650,490);$d.MinimizeBox=$false;$d.KeyPreview=$true
   SetDoubleBuffered $d
@@ -1896,7 +1897,7 @@ try{
    $tt=$tbTitle.Text.Trim();if(!$tt){$tt=JournalHeading $bd}
    $dtStr=$tbDate.Text.Trim();if(!$dtStr){$dtStr=Get-Date -Format 'yyyy-MM-dd'}
    $rgStr=$tbRange.Text.Trim();if(!$rgStr){$rgStr=FmtRange 30}
-   $id=if($old){[string]$old.id}else{[guid]::NewGuid().ToString('N')}
+   $id=if($old -and $old.id){[string]$old.id}else{[guid]::NewGuid().ToString('N')}
    $ft=if($old -and $old.fromTask){[string]$old.fromTask}else{''}
    $item=[pscustomobject]@{id=$id;date=$dtStr;range=$rgStr;topic=[string]$cbTp.SelectedItem;mood=$(if($cbMd.SelectedIndex -gt 0){[string]$cbMd.SelectedItem}else{''});title=$tt;body=$bd;fromTask=$ft;photos=@($script:dlgPhotos)}
    $others=@(LoadExperiences|Where-Object {$_.id -ne $id})
@@ -2525,6 +2526,7 @@ try{
   elseif($quickTitle.Focused -and $e.KeyCode -eq 'Escape'){$e.SuppressKeyPress=$true;[void]$side.SelectNextControl($quickTitle,$false,$true,$true,$true)}
   elseif($e.Control -and $e.KeyCode -eq 'N'){$e.SuppressKeyPress=$true;ShowTaskDialog $null}
   elseif($e.Control -and $e.KeyCode -eq 'K'){$e.SuppressKeyPress=$true;SwitchTab 'journal';$jSearchBox.Focus();$jSearchBox.SelectAll()}
+  elseif($e.Control -and $e.KeyCode -eq 'R'){$e.SuppressKeyPress=$true;OpenDailyReflection}
   elseif($e.Control -and $e.KeyCode -eq 'D1'){$e.SuppressKeyPress=$true;SwitchTab 'today'}
   elseif($e.Control -and $e.KeyCode -eq 'D2'){$e.SuppressKeyPress=$true;SwitchTab 'pool'}
   elseif($e.Control -and $e.KeyCode -eq 'D3'){$e.SuppressKeyPress=$true;SwitchTab 'journal'}
@@ -2614,6 +2616,31 @@ try{
   }catch{RefreshToday;Message $_.Exception.Message}
  }
  $doneBannerUndo.Add_Click({ReopenTask $script:justDone})
+ function OpenDailyReflection{
+  if([IO.File]::Exists((JournalDraftPath ''))){
+   SwitchTab 'journal';SetStatus '已有未保存的手记草稿，已为你打开继续编辑。';ShowExpDialog $null;return
+  }
+  $today=Get-Date -Format 'yyyy-MM-dd'
+  $shortDay=Get-Date -Format 'MM-dd'
+  $doneList=@($script:rows|Where-Object {$_.done -and (([string]$_.plannedDate -eq $today) -or ($_.completedAt -and ([datetimeoffset]::FromUnixTimeMilliseconds([long]$_.completedAt).ToLocalTime().ToString('yyyy-MM-dd') -eq $today)))})
+  $nowTicks=[datetime]::UtcNow.Ticks
+  $nearDue=@($script:rows|Where-Object {!$_.done -and $_.hasDeadline -and $_.end -and ([long]$_.end -le ([datetime]::UtcNow.AddHours(24).Ticks))})
+  $lines=New-Object Collections.Generic.List[string]
+  $lines.Add('一、今日完成清单')
+  if($doneList.Count -eq 0){$lines.Add('• 今天慢一点也没关系，先记下最想推进的一件小事。')}
+  else{foreach($t in $doneList){$lines.Add('• '+[string]$t.title)}}
+  if($nearDue.Count -gt 0){
+   $lines.Add('');$lines.Add('二、24 小时内临近截止')
+   foreach($u in ($nearDue|Select-Object -First 4)){
+    $dueAt=[datetime]::new([long]$u.end,[DateTimeKind]::Utc).ToLocalTime().ToString('MM-dd HH:mm')
+    $lines.Add('• '+[string]$u.title+'（截止 '+$dueAt+'）')
+   }
+  }
+  $lines.Add('');$lines.Add('三、此刻觉察与明日留白');$lines.Add('今天最让我安稳的一刻是：')
+  $seed=[pscustomobject]@{id='';date=$today;range=(FmtRange 30);topic='觉察';mood='平和';title=('今日复盘 · '+$shortDay);body=($lines -join "`n");photos=@()}
+  SwitchTab 'journal';ShowExpDialog $seed
+ }
+ $jReflBtn.Add_Click({OpenDailyReflection})
  $jNewBtn.Add_Click({ShowExpDialog $null})
  $expList.Add_SelectedIndexChanged({SyncJournalActions})
  $expList.Add_KeyDown({param($sender,$e)if($e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;$jRead.PerformClick()}})
@@ -2689,7 +2716,7 @@ try{
  }
  foreach($ctrl in @($statusLine,$actBar,$pActBar,$jActBar,$doneBanner)){$ctrl.Anchor='Bottom,Left,Right'}
  foreach($ctrl in @($planTime,$tPie,$tStats,$capRangeBadge,$capClose,$capSave,$focusMusic,$focus15,$focus25,$focus45,$focusToggle,$findClear,
-   $actEdit,$actDel,$actDone,$actToExp,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pAddTpl,$pClaimDay,$pClaimEve,$jNewBtn,$jDelBtn,$jEditBtn,$jRead)){
+   $actEdit,$actDel,$actDone,$actToExp,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pAddTpl,$pClaimDay,$pClaimEve,$jReflBtn,$jNewBtn,$jDelBtn,$jEditBtn,$jRead)){
   $ctrl.Anchor='Top,Right'
  }
  foreach($ctrl in @($capRest,$capRestLbl,$capCard,$capInput,$capSep,$focusStrip,$focusTitle,$tFltPanel,$findTask,$tSep,$tEmpty,
@@ -2697,7 +2724,7 @@ try{
  $script:exps=@(LoadExperiences)
  $script:pool=@(LoadPool)
  ApplyTheme $script:themeKey
- SetStatus '退出窗口后由 Windows 任务计划程序准点提醒 · 快捷键 Ctrl+N 新建 · Ctrl+K 搜手记'
+ SetStatus '向内生长 v1.4 · 退出窗口后由 Windows 任务计划程序准点提醒 · Ctrl+N 新建 · Ctrl+R 今日复盘 · Ctrl+K 搜手记'
  $deadlineTimer=New-Object Windows.Forms.Timer
  $deadlineTimer.Interval=60000
  $deadlineTimer.Add_Tick({

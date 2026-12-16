@@ -221,6 +221,7 @@ public class TabTodo {
                 dueStrip.setBackground(m.round(isLate ? m.URGENT_BG : m.AMBER_BG, 0, 15));
                 dueStrip.setPadding(m.dp(14), m.dp(10), m.dp(10), m.dp(10));
                 dueStrip.setOnClickListener(v -> WorkSchedule.showCenterSheet(m));
+                CraftViews.attachPressScale(dueStrip);
                 m.page.addView(dueStrip, m.vParams(0, 10));
 
                 LinearLayout dInfo = new LinearLayout(m);
@@ -424,10 +425,14 @@ public class TabTodo {
         parent.addView(row, m.vParams(0, 0));
         FrameLayout check = new FrameLayout(m);
         check.setContentDescription("标记完成 " + title);
-        check.setOnClickListener(v -> m.toggleTaskDone(task));
+        check.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            m.toggleTaskDone(task);
+        });
+        CraftViews.attachPressScale(check);
         View circle = new View(m);
-        circle.setBackground(m.round(Color.TRANSPARENT, m.SUB, 11));
-        check.addView(circle, new FrameLayout.LayoutParams(m.dp(21), m.dp(21), Gravity.CENTER));
+        circle.setBackground(m.round(Color.TRANSPARENT, m.SUB, 5));
+        check.addView(circle, new FrameLayout.LayoutParams(m.dp(18), m.dp(18), Gravity.CENTER));
         row.addView(check, new LinearLayout.LayoutParams(m.dp(46), m.dp(48)));
 
         LinearLayout info = new LinearLayout(m);
@@ -464,7 +469,11 @@ public class TabTodo {
 
         FrameLayout play = new FrameLayout(m);
         play.setContentDescription("开始专注 " + title);
-        play.setOnClickListener(v -> m.launchFocus(task, scene));
+        play.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            m.launchFocus(task, scene);
+        });
+        CraftViews.attachPressScale(play);
         CraftViews.ActionGlyphView glyph = new CraftViews.ActionGlyphView(m, "play", m.ACCENT);
         glyph.setBackground(m.round(m.ACCENT_SOFT, 0, 16));
         play.addView(glyph, new FrameLayout.LayoutParams(m.dp(32), m.dp(32), Gravity.CENTER));
@@ -887,7 +896,17 @@ public class TabTodo {
         final int[] curScene = {sceneIdx};
         final JSONObject[] curTask = {t};
 
-        TextView btnScene = miniScenicChip(m, "换画卷 · " + Themes.sceneAt(curScene[0]).name, null);
+        TextView btnAlarm = miniScenicChip(m, "定时", v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if (holder[0] != null) holder[0].dismiss();
+            WorkSchedule.showCenterSheet(m);
+        });
+        CraftViews.attachPressScale(btnAlarm);
+        LinearLayout.LayoutParams alLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        alLp.setMargins(0, 0, m.dp(5), 0);
+        hRow.addView(btnAlarm, alLp);
+
+        TextView btnScene = miniScenicChip(m, "画卷 · " + Themes.sceneAt(curScene[0]).name, null);
         btnScene.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             curScene[0] = (curScene[0] + 1) % Themes.SCENES.length;
@@ -896,7 +915,7 @@ public class TabTodo {
                 Alarms.db(m).edit().putString(t.getString("id"), curTask[0].toString()).commit();
                 headWrap.animate().alpha(0.72f).setDuration(90).withEndAction(() -> {
                     headWrap.setBackground(contrastScene(m, Themes.sceneAt(curScene[0]), 0));
-                    btnScene.setText("换画卷 · " + Themes.sceneAt(curScene[0]).name);
+                    btnScene.setText("画卷 · " + Themes.sceneAt(curScene[0]).name);
                     headWrap.animate().alpha(1f).setDuration(160).setInterpolator(CraftViews.CALM_EASE).start();
                 }).start();
                 m.home();
@@ -906,11 +925,13 @@ public class TabTodo {
         hRow.addView(btnScene);
 
         TextView btnDone = miniScenicChip(m, "完成", v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             if (holder[0] != null) holder[0].dismiss();
             m.toggleTaskDone(t);
         });
+        CraftViews.attachPressScale(btnDone);
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dLp.setMargins(m.dp(6), 0, 0, 0);
+        dLp.setMargins(m.dp(5), 0, 0, 0);
         hRow.addView(btnDone, dLp);
 
         m.text(head, focusMins + " 分钟 · #" + t.optString("topic", "专注") + (isHabit ? " · 习惯模式" : ""), 12, 0xF0FFFFFF, false)

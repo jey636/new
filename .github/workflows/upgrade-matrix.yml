@@ -2,12 +2,13 @@ name: Android update compatibility
 on:
   workflow_dispatch:
   push:
-    branches: [main, fix/update-matrix]
+    branches: [main, fix/update-matrix, fix/verify-140]
     paths:
       - '.github/workflows/upgrade-matrix.yml'
       - '.github/scripts/upgrade-matrix.py'
       - 'grow-personal/android/src/main/java/cn/grow/personal/Updater.java'
       - 'grow-personal/android/build.gradle'
+      - 'grow-personal/android/src/main/java/cn/grow/personal/CraftViews.java'
 permissions:
   contents: read
 jobs:

@@ -38,11 +38,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Cache debug keystore for upgrade installs
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: android-debug-keystore-v2
       - run: gradle --no-daemon assembleDebug assemblePreview
         working-directory: grow-personal/android
       - uses: actions/upload-artifact@v4
@@ -189,7 +184,8 @@ jobs:
             jq --argjson size "$size" '.apkSize=$size' dist-android/version.json > signed.json
             mv signed.json dist-android/version.json
           else
-            echo "Using cached release keystore; next step verifies exact certificate match with previous release."
+            echo "::error::Missing release signing credentials. Keep the previous Android version and never publish a debug-signed replacement."
+            exit 1
           fi
       - name: Check signing identity for upgrades
         if: steps.version.outputs.published != 'true'

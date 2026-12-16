@@ -664,6 +664,8 @@ public class TabTodo {
         LinearLayout card = new LinearLayout(m);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(contrastScene(m, scene, 22));
+        card.setClipToOutline(true);
+        CraftViews.applyTintedShadow(card, m.th, 8);
         int pad = m.dp(18);
         card.setPadding(pad, m.dp(14), pad, m.dp(16));
         card.setOnClickListener(v -> showTaskDetailModal(m, t, sceneIdx));
@@ -882,17 +884,25 @@ public class TabTodo {
         hTitle.setShadowLayer(4f, 0f, 1.5f, 0x55000000);
 
         final AlertDialog[] holder = new AlertDialog[1];
+        final int[] curScene = {sceneIdx};
+        final JSONObject[] curTask = {t};
 
-        TextView btnScene = miniScenicChip(m, "换画卷", v -> {
-            int nextScene = (sceneIdx + 1) % Themes.SCENES.length;
+        TextView btnScene = miniScenicChip(m, "换画卷 · " + Themes.sceneAt(curScene[0]).name, null);
+        btnScene.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            curScene[0] = (curScene[0] + 1) % Themes.SCENES.length;
             try {
-                JSONObject copy = new JSONObject(t.toString()).put("scene", nextScene);
-                Alarms.db(m).edit().putString(t.getString("id"), copy.toString()).commit();
-                if (holder[0] != null) holder[0].dismiss();
+                curTask[0] = new JSONObject(curTask[0].toString()).put("scene", curScene[0]);
+                Alarms.db(m).edit().putString(t.getString("id"), curTask[0].toString()).commit();
+                headWrap.animate().alpha(0.72f).setDuration(90).withEndAction(() -> {
+                    headWrap.setBackground(contrastScene(m, Themes.sceneAt(curScene[0]), 0));
+                    btnScene.setText("换画卷 · " + Themes.sceneAt(curScene[0]).name);
+                    headWrap.animate().alpha(1f).setDuration(160).setInterpolator(CraftViews.CALM_EASE).start();
+                }).start();
                 m.home();
-                showTaskDetailModal(m, copy, nextScene);
             } catch (Exception ignored) {}
         });
+        CraftViews.attachPressScale(btnScene);
         hRow.addView(btnScene);
 
         TextView btnDone = miniScenicChip(m, "完成", v -> {

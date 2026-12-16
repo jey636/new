@@ -531,22 +531,31 @@ public class WorkSchedule {
 
                 m.text(left, cur.optString("title", "定时工作"), 14, on[0] ? m.INK : m.MUTED, true)
                     .setPadding(0, m.dp(3), 0, 0);
+                final TextView titleView = (TextView) left.getChildAt(left.getChildCount() - 1);
                 String meta = on[0]
                     ? ("下次：" + nextTriggerLabel(cur, now) + " · 专注 " + cur.optInt("focusMins", 25) + " 分")
                     : "已暂停 · 点此编辑或删除";
-                m.text(left, meta, 11.5f, m.MUTED, false).setPadding(0, m.dp(2), 0, 0);
+                final TextView metaView = m.text(left, meta, 11.5f, m.MUTED, false);
+                metaView.setPadding(0, m.dp(2), 0, 0);
 
                 CraftViews.GlassSwitchView sw = new CraftViews.GlassSwitchView(m, on[0], m.ACCENT, m.HAIRLINE);
                 sw.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     on[0] = !on[0];
                     sw.setChecked(on[0]);
                     try {
                         cur.put("enabled", on[0]);
                         save(m, cur);
-                        m.note(on[0] ? ("已开启 · 下次 " + nextTriggerLabel(cur, System.currentTimeMillis())) : "已暂停该定时工作提醒");
-                        if (holder[0] != null) holder[0].dismiss();
+                        long curNow = System.currentTimeMillis();
+                        clk.setTextColor(on[0] ? m.INK : m.MUTED);
+                        rep.setTextColor(on[0] ? m.ACCENT : m.MUTED);
+                        rep.setBackground(m.round(on[0] ? m.ACCENT_SOFT : m.ELEVATED, 0, 8));
+                        titleView.setTextColor(on[0] ? m.INK : m.MUTED);
+                        metaView.setText(on[0]
+                            ? ("下次：" + nextTriggerLabel(cur, curNow) + " · 专注 " + cur.optInt("focusMins", 25) + " 分")
+                            : "已暂停 · 点此编辑或删除");
+                        m.note(on[0] ? ("已开启 · 下次 " + nextTriggerLabel(cur, curNow)) : "已暂停该定时工作提醒");
                         m.home();
-                        showCenterSheet(m);
                     } catch (Exception ignored) {}
                 });
                 LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(m.dp(46), m.dp(26));

@@ -84,10 +84,28 @@ public class Main extends Activity {
     ScrollView activeScroll = null;
     int lastScrollTab = 0;
     FrameLayout shell;
-    LinearLayout dockWrap;
+    FrameLayout dockWrap;
+    LinearLayout dockRow;
+    View dockPill;
+    final LinearLayout[] dockItems = new LinearLayout[5];
+    final CraftViews.DockIconView[] dockIcons = new CraftViews.DockIconView[5];
+    final TextView[] dockLabelsView = new TextView[5];
     View scrim;
+    TextView glassToast;
+    int topSysInset = 0;
+    Object backCallback;
+    boolean backRegistered = false;
     String shellStyle = "", quickNote = "";
     Dialog activeDialog = null;
+
+    private final Runnable hideToastTask = () -> {
+        if (glassToast != null) {
+            glassToast.animate().alpha(0f).translationY(-dp(14)).setDuration(180)
+                .setInterpolator(CraftViews.CALM_EASE)
+                .withEndAction(() -> { if (glassToast != null) glassToast.setVisibility(View.GONE); })
+                .start();
+        }
+    };
 
     static String time(long ms) { return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date(ms)); }
     static String shortTime(long ms) { return new SimpleDateFormat("MM-dd HH:mm", Locale.US).format(new Date(ms)); }
@@ -96,7 +114,50 @@ public class Main extends Activity {
     int dp(float n) { return CraftViews.dp(this, n); }
     void note(String s) {
         if (s == null || s.trim().isEmpty()) s = "操作未完成";
-        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+        if (shell == null || showingCrashReport || isFinishing() || isDestroyed()) {
+            Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (glassToast == null) {
+            glassToast = new TextView(this);
+            glassToast.setGravity(Gravity.CENTER);
+            glassToast.setIncludeFontPadding(false);
+            glassToast.setTypeface(Typeface.DEFAULT_BOLD);
+            glassToast.setMaxLines(2);
+            glassToast.setEllipsize(TextUtils.TruncateAt.END);
+            glassToast.setClickable(false);
+            glassToast.setFocusable(false);
+            glassToast.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            FrameLayout.LayoutParams tLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            tLp.setMargins(dp(24), topSysInset + dp(14), dp(24), 0);
+            shell.addView(glassToast, tLp);
+        }
+        FrameLayout.LayoutParams tLp = (FrameLayout.LayoutParams) glassToast.getLayoutParams();
+        tLp.topMargin = topSysInset + dp(14);
+        glassToast.setLayoutParams(tLp);
+        glassToast.setText("✦  " + s);
+        glassToast.setTextSize(13f * fontScale);
+        glassToast.setTextColor(INK);
+        glassToast.setBackground(CraftViews.dockGlassBg(this, th, liquidGlass, 22));
+        glassToast.setPadding(dp(18), dp(10), dp(18), dp(10));
+        CraftViews.applyTintedShadow(glassToast, th, 10);
+        glassToast.bringToFront();
+
+        dateHandler.removeCallbacks(hideToastTask);
+        glassToast.animate().cancel();
+        glassToast.setVisibility(View.VISIBLE);
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            glassToast.setAlpha(0f);
+            glassToast.setTranslationY(-dp(14));
+            glassToast.animate().alpha(1f).translationY(0f).setDuration(190)
+                .setInterpolator(CraftViews.CALM_EASE).start();
+        } else {
+            glassToast.setAlpha(1f);
+            glassToast.setTranslationY(0f);
+        }
+        dateHandler.postDelayed(hideToastTask, 2300);
     }
 
     void trackDialog(Dialog d) {
@@ -434,6 +495,14 @@ public class Main extends Activity {
     }
 
     @Override protected void onDestroy() {
+        dateHandler.removeCallbacks(hideToastTask);
+        if (Build.VERSION.SDK_INT >= 34 && backRegistered && backCallback != null) {
+            try {
+                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                    (android.window.OnBackInvokedCallback) backCallback);
+            } catch (Throwable ignored) {}
+            backRegistered = false;
+        }
         stopSoundPreview();
         if (activeDialog != null && activeDialog.isShowing()) {
             try { activeDialog.dismiss(); } catch (Throwable ignored) {}
@@ -470,7 +539,8 @@ public class Main extends Activity {
 
     void homeInner() {
         if (tab != 4) stopSoundPreview();
-        boolean tabChanged = (lastScrollTab != tab);
+        int prevTab = lastScrollTab;
+        boolean tabChanged = (prevTab != tab);
         lastScrollTab = tab;
         if (shell == null) {
             shell = new FrameLayout(this);
@@ -483,8 +553,8 @@ public class Main extends Activity {
             activeScroll.addView(page, new FrameLayout.LayoutParams(-1, -2));
             shell.addView(activeScroll, new FrameLayout.LayoutParams(-1, -1));
             scrim = new View(this);
-            shell.addView(scrim, new FrameLayout.LayoutParams(-1, dp(82), Gravity.BOTTOM));
-            dockWrap = new LinearLayout(this);
+            shell.addView(scrim, new FrameLayout.LayoutParams(-1, dp(84), Gravity.BOTTOM));
+            dockWrap = new FrameLayout(this);
             shell.addView(dockWrap);
             shellStyle = "";
             setContentView(shell);
@@ -492,9 +562,12 @@ public class Main extends Activity {
         String style = th.key + ":" + ACCENT + ":" + bgStyle + ":" + liquidGlass + ":" + fontScale
             + ":" + Store.getGlassOpacityPct(this) + ":" + Store.dockSummaryLabel(this);
         for (int i = 0; i < 5; i++) style += ":" + Store.getDockIconVariant(this, i);
-        if (tabChanged || !style.equals(shellStyle)) {
+        int dockLayout = Store.getDockLayoutMode(this);
+        if (!style.equals(shellStyle) || (tabChanged && dockLayout == 1)) {
             shellStyle = style;
             updateChrome(shell, activeScroll);
+        } else if (tabChanged) {
+            syncDockSelection(true);
         }
         if (tabChanged) activeScroll.scrollTo(0, 0);
         page.removeAllViews();
@@ -503,6 +576,72 @@ public class Main extends Activity {
         else if (tab == 2) TabAnalytics.renderStatsTab(this);
         else if (tab == 3) TabAnalytics.renderJournalTab(this);
         else TabProfile.renderProfileTab(this);
+
+        if (tabChanged && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            float dir = tab > prevTab ? 1f : -1f;
+            page.animate().cancel();
+            page.setAlpha(0.32f);
+            page.setTranslationX(dp(12) * dir);
+            page.animate().alpha(1f).translationX(0f).setDuration(195)
+                .setInterpolator(CraftViews.CALM_EASE).start();
+        } else {
+            page.setAlpha(1f);
+            page.setTranslationX(0f);
+            page.setScaleX(1f);
+            page.setScaleY(1f);
+        }
+        syncBackCallback();
+    }
+
+    private Drawable createDockActivePill() {
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(dp(26));
+        pill.setColor(liquidGlass ? (th.dark ? 0x33FFFFFF : ACCENT_SOFT) : ACCENT_SOFT);
+        if (liquidGlass) pill.setStroke(dp(1), th.dark ? 0x42FFFFFF : 0xB0FFFFFF);
+        return pill;
+    }
+
+    private void syncDockSelection(boolean animate) {
+        if (dockRow == null) return;
+        for (int i = 0; i < 5; i++) {
+            boolean on = (tab == i);
+            if (dockItems[i] != null) dockItems[i].setSelected(on);
+            if (dockIcons[i] != null) {
+                dockIcons[i].updateState(on, on ? ACCENT : MUTED);
+                if (on && animate && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    dockIcons[i].setScaleX(0.85f);
+                    dockIcons[i].setScaleY(0.85f);
+                    dockIcons[i].animate().scaleX(1f).scaleY(1f).setDuration(220)
+                        .setInterpolator(CraftViews.CALM_SPRING).start();
+                }
+            }
+            if (dockLabelsView[i] != null) {
+                dockLabelsView[i].setTextColor(on ? ACCENT : MUTED);
+                dockLabelsView[i].setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            }
+        }
+        if (dockPill != null && dockItems[tab] != null) {
+            final LinearLayout target = dockItems[tab];
+            Runnable placePill = () -> {
+                if (dockPill == null || target.getWidth() <= 0) return;
+                FrameLayout.LayoutParams pLp = (FrameLayout.LayoutParams) dockPill.getLayoutParams();
+                if (pLp.width != target.getWidth() || pLp.height != target.getHeight()) {
+                    pLp.width = target.getWidth();
+                    pLp.height = target.getHeight();
+                    dockPill.setLayoutParams(pLp);
+                }
+                dockPill.setVisibility(View.VISIBLE);
+                if (animate && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    dockPill.animate().translationX(target.getLeft()).setDuration(250)
+                        .setInterpolator(CraftViews.CALM_EASE).start();
+                } else {
+                    dockPill.animate().cancel();
+                    dockPill.setTranslationX(target.getLeft());
+                }
+            };
+            if (target.getWidth() > 0) placePill.run();
+            else dockRow.post(placePill);
+        }
     }
 
     private void updateChrome(FrameLayout root, ScrollView scroll) {
@@ -510,15 +649,8 @@ public class Main extends Activity {
         scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             new int[]{CANVAS & 0x00FFFFFF, CraftViews.withAlpha(CANVAS, 225), CANVAS}));
         dockWrap.removeAllViews();
-        dockWrap.setOrientation(LinearLayout.HORIZONTAL);
-        dockWrap.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable dockBg = CraftViews.glassCardBg(this, th, liquidGlass, 31);
-        if (liquidGlass) {
-            dockBg.setColor(th.dark ? 0xE61D2733 : 0xF0FFFFFF);
-            dockBg.setStroke(dp(1), th.dark ? 0x44FFFFFF : 0xFAFFFFFF);
-        }
-        dockWrap.setBackground(dockBg);
-        dockWrap.setElevation(dp(12));
+        dockWrap.setBackground(CraftViews.dockGlassBg(this, th, liquidGlass, 31));
+        CraftViews.applyTintedShadow(dockWrap, th, 12);
         dockWrap.setPadding(dp(6), dp(5), dp(6), dp(5));
 
         int dockStyle = Store.getDockRenderStyle(this);
@@ -530,12 +662,28 @@ public class Main extends Activity {
         dockWrap.setMinimumHeight(dp(dockLayout == 2 ? 56 : 62));
         dockWrap.setLayoutParams(dockLp);
 
+        dockPill = null;
+        if (dockLayout != 1) {
+            dockPill = new View(this);
+            dockPill.setBackground(createDockActivePill());
+            dockPill.setVisibility(View.INVISIBLE);
+            dockWrap.addView(dockPill, new FrameLayout.LayoutParams(0, 0, Gravity.START | Gravity.CENTER_VERTICAL));
+        }
+
+        dockRow = new LinearLayout(this);
+        dockRow.setOrientation(LinearLayout.HORIZONTAL);
+        dockRow.setGravity(Gravity.CENTER_VERTICAL);
+        dockWrap.addView(dockRow, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
+
         String[] dockLabels = {"待办", "待办集", "统计", "手记", "我的"};
         for (int i = 0; i < 5; i++) {
             final int idx = i;
             boolean on = (tab == idx);
             boolean horizActive = (dockLayout == 1 && on);
             LinearLayout item = new LinearLayout(this);
+            dockItems[i] = item;
+            dockLabelsView[i] = null;
             if (dockLayout == 2 || (dockLayout == 1 && !on)) item.setContentDescription(dockLabels[idx]);
             item.setSelected(on);
             item.setOrientation(horizActive ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
@@ -545,12 +693,8 @@ public class Main extends Activity {
             else if (dockLayout == 1) item.setPadding(dp(4), dp(10), dp(4), dp(10));
             else item.setPadding(dp(2), dp(6), dp(2), dp(6));
 
-            if (on) {
-                GradientDrawable pill = new GradientDrawable();
-                pill.setCornerRadius(dp(26));
-                pill.setColor(liquidGlass ? (th.dark ? 0x2EFFFFFF : ACCENT_SOFT) : ACCENT_SOFT);
-                if (liquidGlass) pill.setStroke(dp(1), th.dark ? 0x33FFFFFF : 0x99FFFFFF);
-                item.setBackground(pill);
+            if (dockLayout == 1 && on) {
+                item.setBackground(createDockActivePill());
             }
             item.setOnClickListener(v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -562,17 +706,19 @@ public class Main extends Activity {
             });
             CraftViews.attachPressScale(item);
             float weight = (dockLayout == 1) ? (on ? 1.52f : 0.87f) : 1f;
-            dockWrap.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight));
+            dockRow.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight));
 
             int iconDp = dockLayout == 2 ? 23 : (horizActive ? 20 : 21);
             CraftViews.DockIconView ic = new CraftViews.DockIconView(
                 this, idx, Store.getDockIconVariant(this, idx), dockStyle, on, on ? ACCENT : MUTED);
+            dockIcons[i] = ic;
             LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(iconDp), dp(iconDp));
             if (horizActive) icLp.setMargins(0, 0, dp(6), 0);
             item.addView(ic, icLp);
 
             if (dockLayout == 0 || horizActive) {
                 TextView lbl = new TextView(this);
+                dockLabelsView[i] = lbl;
                 lbl.setText(dockLabels[idx]);
                 lbl.setTextSize(horizActive ? 12f : 10.5f);
                 lbl.setTextColor(on ? ACCENT : MUTED);
@@ -586,6 +732,21 @@ public class Main extends Activity {
                 item.addView(lbl, lblLp);
             }
         }
+        if (dockPill != null) {
+            dockRow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (dockPill != null && dockItems[tab] != null && dockItems[tab].getWidth() > 0) {
+                    FrameLayout.LayoutParams pLp = (FrameLayout.LayoutParams) dockPill.getLayoutParams();
+                    if (pLp.width != dockItems[tab].getWidth() || pLp.height != dockItems[tab].getHeight()) {
+                        pLp.width = dockItems[tab].getWidth();
+                        pLp.height = dockItems[tab].getHeight();
+                        dockPill.setLayoutParams(pLp);
+                        dockPill.setTranslationX(dockItems[tab].getLeft());
+                        dockPill.setVisibility(View.VISIBLE);
+                    }
+                }
+            });
+            syncDockSelection(false);
+        }
 
         root.setOnApplyWindowInsetsListener((v, in) -> {
             if (in == null) return null;
@@ -598,6 +759,7 @@ public class Main extends Activity {
                     l = in.getSystemWindowInsetLeft(); t = in.getSystemWindowInsetTop();
                     r = in.getSystemWindowInsetRight(); b = in.getSystemWindowInsetBottom();
                 }
+                topSysInset = t;
                 if (scroll.getPaddingLeft() != l || scroll.getPaddingTop() != t
                         || scroll.getPaddingRight() != r || scroll.getPaddingBottom() != b) {
                     scroll.setPadding(l, t, r, b);
@@ -1775,6 +1937,59 @@ public class Main extends Activity {
             home();
             if (nextIdx == 0) activeScroll.scrollTo(0, 0);
         } catch (Exception e) { note(e.getMessage()); }
+    }
+
+    boolean canGoBackInternally() {
+        if (showingCrashReport) return false;
+        if (tab == 3 && (journalCalendar || journalSearch)) return true;
+        if (filterSetId != null && !filterSetId.isEmpty()) return true;
+        if (tab == 0 && todoFilter != 0) return true;
+        return tab != 0;
+    }
+
+    void syncBackCallback() {
+        if (Build.VERSION.SDK_INT < 34) return;
+        try {
+            boolean want = predictiveBack && canGoBackInternally();
+            if (want && !backRegistered) {
+                if (backCallback == null) {
+                    backCallback = new android.window.OnBackAnimationCallback() {
+                        @Override public void onBackProgressed(android.window.BackEvent e) {
+                            if (page == null) return;
+                            float p = Math.max(0f, Math.min(1f, e.getProgress()));
+                            float scale = 1f - 0.045f * p;
+                            page.setScaleX(scale);
+                            page.setScaleY(scale);
+                            float sign = e.getSwipeEdge() == android.window.BackEvent.EDGE_LEFT ? 1f : -1f;
+                            page.setTranslationX(sign * dp(18) * p);
+                            page.setAlpha(1f - 0.16f * p);
+                        }
+                        @Override public void onBackCancelled() {
+                            if (page == null) return;
+                            page.animate().scaleX(1f).scaleY(1f).translationX(0f).alpha(1f)
+                                .setDuration(180).setInterpolator(CraftViews.CALM_EASE).start();
+                        }
+                        @Override public void onBackInvoked() {
+                            if (page != null) {
+                                page.setScaleX(1f);
+                                page.setScaleY(1f);
+                                page.setTranslationX(0f);
+                                page.setAlpha(1f);
+                            }
+                            onBackPressed();
+                        }
+                    };
+                }
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    (android.window.OnBackInvokedCallback) backCallback);
+                backRegistered = true;
+            } else if (!want && backRegistered && backCallback != null) {
+                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                    (android.window.OnBackInvokedCallback) backCallback);
+                backRegistered = false;
+            }
+        } catch (Throwable ignored) {}
     }
 
     @Override public void onBackPressed() {

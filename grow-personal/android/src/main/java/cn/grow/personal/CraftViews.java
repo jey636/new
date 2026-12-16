@@ -8,10 +8,12 @@ import android.graphics.*;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.view.*;
 import android.view.animation.AccelerateDecelerateInterpolator;
-import android.view.animation.DecelerateInterpolator;
-import android.view.animation.OvershootInterpolator;
+import android.view.animation.Interpolator;
+import android.view.animation.PathInterpolator;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -19,15 +21,19 @@ import java.util.*;
 
 /**
  * Pure Android Canvas UI Craft Library:
- * - Luminous Aurora flow background & Liquid Glass frosted cards (Screenshot 1)
+ * - Luminous Aurora flow background & multi-layer Liquid Glass frosted cards (Screenshot 1)
  * - Scenic atmospheric mountain/sky Todo cards (Video 00:00)
  * - Colored squircle settings icons & iOS/HarmonyOS toggle switches (Screenshot 1)
- * - Giant luminous focus timer ring (Video 00:29)
- * - Weekly heatmap, habit ring, hourly bar chart, Bezier trend curve, monthly calendar (Screenshot 2 & Video 00:45-00:59)
+ * - Giant luminous focus timer ring with dual breathing halo & smooth sweep (Video 00:29)
+ * - Animated weekly heatmap, habit ring, hourly bar chart, Bezier trend curve, donut chart
  */
 public class CraftViews {
 
     interface OnPick { void onPick(String summary); }
+
+    /** Calibrated editorial spring-physics curves (zero wobble / gentle overshoot detent) */
+    static final Interpolator CALM_EASE = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
+    static final Interpolator CALM_SPRING = new PathInterpolator(0.22f, 1.12f, 0.36f, 1f);
 
     /** Tactile spring press scale animation (returns false so click/long-click fire normally) */
     static void attachPressScale(View v) {
@@ -35,12 +41,96 @@ public class CraftViews {
         v.setOnTouchListener((view, ev) -> {
             int act = ev.getActionMasked();
             if (act == MotionEvent.ACTION_DOWN) {
-                view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).setInterpolator(new DecelerateInterpolator()).start();
+                view.animate().scaleX(0.965f).scaleY(0.965f).setDuration(85).setInterpolator(CALM_EASE).start();
             } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                view.animate().scaleX(1f).scaleY(1f).setDuration(170).setInterpolator(new OvershootInterpolator(1.6f)).start();
+                view.animate().scaleX(1f).scaleY(1f).setDuration(190).setInterpolator(CALM_SPRING).start();
             }
             return false;
         });
+    }
+
+    /** Hue-matched soft ambient shadow (API 28+ colored outline shadows, never muddy black) */
+    static void applyTintedShadow(View v, Themes th, float elevDp) {
+        if (v == null || th == null) return;
+        Context ctx = v.getContext();
+        v.setElevation(dp(ctx, elevDp));
+        if (Build.VERSION.SDK_INT >= 28) {
+            int tint = th.dark ? 0xAA000000 : withAlpha(th.accent, 44);
+            v.setOutlineAmbientShadowColor(tint);
+            v.setOutlineSpotShadowColor(tint);
+        }
+    }
+
+    /** True multi-layer Liquid Glass Drawable: frosted fill + top inner specular sheen + luminous rim + 1dp border */
+    static class LiquidGlassDrawable extends Drawable {
+        final int fillColor, strokeColor, radiusPx, strokePx;
+        final boolean dark, strongSheen;
+        final Paint fillP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint sheenP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint strokeP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint rimP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final RectF rect = new RectF();
+        final RectF strokeRect = new RectF();
+        final Path clipPath = new Path();
+        float lastW = -1, lastH = -1;
+        Shader sheenSh, rimSh;
+
+        LiquidGlassDrawable(int fillColor, int strokeColor, int radiusPx, int strokePx, boolean dark, boolean strongSheen) {
+            this.fillColor = fillColor;
+            this.strokeColor = strokeColor;
+            this.radiusPx = radiusPx;
+            this.strokePx = Math.max(1, strokePx);
+            this.dark = dark;
+            this.strongSheen = strongSheen;
+            fillP.setStyle(Paint.Style.FILL);
+            fillP.setColor(fillColor);
+            sheenP.setStyle(Paint.Style.FILL);
+            strokeP.setStyle(Paint.Style.STROKE);
+            strokeP.setStrokeWidth(this.strokePx);
+            strokeP.setColor(strokeColor);
+            rimP.setStyle(Paint.Style.STROKE);
+            rimP.setStrokeWidth(Math.max(1.5f, this.strokePx * 1.15f));
+        }
+
+        @Override public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            float w = b.width(), h = b.height();
+            if (w <= 0 || h <= 0) return;
+            if (w != lastW || h != lastH || sheenSh == null) {
+                lastW = w; lastH = h;
+                rect.set(b);
+                float half = strokePx * 0.5f;
+                strokeRect.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
+                clipPath.reset();
+                clipPath.addRoundRect(rect, radiusPx, radiusPx, Path.Direction.CW);
+                int topAlpha = dark ? (strongSheen ? 26 : 16) : (strongSheen ? 88 : 56);
+                sheenSh = new LinearGradient(0, b.top, 0, b.top + h * 0.48f,
+                    withAlpha(Color.WHITE, topAlpha), 0x00FFFFFF, Shader.TileMode.CLAMP);
+                int rimTop = dark ? (strongSheen ? 86 : 52) : (strongSheen ? 215 : 148);
+                rimSh = new LinearGradient(0, b.top, 0, b.top + Math.min(h * 0.52f, radiusPx * 2.4f),
+                    withAlpha(Color.WHITE, rimTop), 0x00FFFFFF, Shader.TileMode.CLAMP);
+            }
+            int save = canvas.save();
+            canvas.clipPath(clipPath);
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, fillP);
+            sheenP.setShader(sheenSh);
+            canvas.drawRect(rect.left, rect.top, rect.right, rect.top + h * 0.48f, sheenP);
+            sheenP.setShader(null);
+            canvas.restoreToCount(save);
+
+            canvas.drawRoundRect(strokeRect, radiusPx, radiusPx, strokeP);
+            rimP.setShader(rimSh);
+            canvas.drawRoundRect(strokeRect, radiusPx, radiusPx, rimP);
+            rimP.setShader(null);
+        }
+
+        @Override public void getOutline(Outline outline) {
+            Rect b = getBounds();
+            if (!b.isEmpty()) outline.setRoundRect(b, radiusPx);
+        }
+        @Override public void setAlpha(int a) { fillP.setAlpha(a); }
+        @Override public void setColorFilter(ColorFilter cf) { fillP.setColorFilter(cf); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     static int dp(Context c, float v) {
@@ -583,8 +673,8 @@ public class CraftViews {
         final int kind;        // 0=todo, 1=sets, 2=stats, 3=journal, 4=me
         final int variant;     // 0..3 user-chosen icon shape
         final int renderStyle; // 0=line, 1=filled when active, 2=duotone glass
-        final boolean active;
-        final int color;
+        boolean active;
+        int color;
         final Paint s = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint duo = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -599,16 +689,21 @@ public class CraftViews {
             this.kind = kind;
             this.variant = Math.max(0, Math.min(3, variant));
             this.renderStyle = Math.max(0, Math.min(2, renderStyle));
-            this.active = active;
-            this.color = color;
             s.setStyle(Paint.Style.STROKE);
-            s.setColor(color);
             s.setStrokeCap(Paint.Cap.ROUND);
             s.setStrokeJoin(Paint.Join.ROUND);
             f.setStyle(Paint.Style.FILL);
-            f.setColor(color);
             duo.setStyle(Paint.Style.FILL);
+            updateState(active, color);
+        }
+
+        void updateState(boolean active, int color) {
+            this.active = active;
+            this.color = color;
+            s.setColor(color);
+            f.setColor(color);
             duo.setColor(withAlpha(color, active ? 62 : 28));
+            invalidate();
         }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -797,7 +892,7 @@ public class CraftViews {
         }
     }
 
-    /** Giant Luminous Focus Circle with gentle breathing aura for Full-Screen FocusActivity */
+    /** Giant Luminous Focus Circle with dual breathing aura & smooth arc interpolation */
     static class ImmersiveRingView extends View {
         final Paint auraP = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint haloP = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -807,9 +902,11 @@ public class CraftViews {
         final Paint subP = new Paint(Paint.ANTI_ALIAS_FLAG);
         final RectF oval = new RectF();
         float pct = 0f;
+        float displayPct = 0f;
         float breath = 0f;
         boolean breathing = false;
         ValueAnimator breathAnim;
+        ValueAnimator sweepAnim;
         String mainText = "开始";
         String subText = "";
 
@@ -819,7 +916,7 @@ public class CraftViews {
             haloP.setStyle(Paint.Style.FILL);
             haloP.setColor(0x18FFFFFF);
             trackP.setStyle(Paint.Style.STROKE);
-            trackP.setColor(0x52FFFFFF);
+            trackP.setColor(0x4CFFFFFF);
             arcP.setStyle(Paint.Style.STROKE);
             arcP.setStrokeCap(Paint.Cap.ROUND);
             arcP.setColor(Color.WHITE);
@@ -835,9 +932,9 @@ public class CraftViews {
             if (this.breathing == on) return;
             this.breathing = on;
             if (breathAnim != null) { breathAnim.cancel(); breathAnim = null; }
-            if (on) {
+            if (on && ValueAnimator.areAnimatorsEnabled()) {
                 breathAnim = ValueAnimator.ofFloat(0f, 1f);
-                breathAnim.setDuration(2200);
+                breathAnim.setDuration(2800);
                 breathAnim.setRepeatCount(ValueAnimator.INFINITE);
                 breathAnim.setRepeatMode(ValueAnimator.REVERSE);
                 breathAnim.setInterpolator(new AccelerateDecelerateInterpolator());
@@ -851,13 +948,28 @@ public class CraftViews {
 
         @Override protected void onDetachedFromWindow() {
             if (breathAnim != null) { breathAnim.cancel(); breathAnim = null; }
+            if (sweepAnim != null) { sweepAnim.cancel(); sweepAnim = null; }
             super.onDetachedFromWindow();
         }
 
         void setState(float progress, String main, String sub) {
-            this.pct = Math.max(0f, Math.min(1f, progress));
+            float target = Math.max(0f, Math.min(1f, progress));
             this.mainText = main == null ? "" : main;
             this.subText = sub == null ? "" : sub;
+            if (Math.abs(target - pct) > 0.0005f) {
+                float startVal = displayPct;
+                pct = target;
+                if (sweepAnim != null) { sweepAnim.cancel(); sweepAnim = null; }
+                if (ValueAnimator.areAnimatorsEnabled() && Math.abs(target - startVal) < 0.35f) {
+                    sweepAnim = ValueAnimator.ofFloat(startVal, target);
+                    sweepAnim.setDuration(320);
+                    sweepAnim.setInterpolator(CALM_EASE);
+                    sweepAnim.addUpdateListener(a -> { displayPct = (Float) a.getAnimatedValue(); invalidate(); });
+                    sweepAnim.start();
+                } else {
+                    displayPct = target;
+                }
+            }
             invalidate();
         }
 
@@ -866,28 +978,34 @@ public class CraftViews {
             float s = Math.min(w, h);
             if (s <= 0) return;
             float stroke = Math.max(5f, s * 0.022f);
-            float r = (s - stroke * 6.5f) / 2f;
+            float r = (s - stroke * 6.8f) / 2f;
             float cx = w / 2f, cy = h / 2f;
 
             if (breathing) {
-                float outerR = r + stroke * (1.2f + breath * 1.8f);
-                auraP.setStrokeWidth(stroke * (0.9f + breath * 0.5f));
-                auraP.setColor(withAlpha(Color.WHITE, Math.round(28 + breath * 46)));
+                // Dual layered Tide-style calm breathing halo
+                float outerR = r + stroke * (1.1f + breath * 2.1f);
+                auraP.setStrokeWidth(stroke * (0.85f + breath * 0.45f));
+                auraP.setColor(withAlpha(Color.WHITE, Math.round(24 + breath * 44)));
                 canvas.drawCircle(cx, cy, outerR, auraP);
+
+                float midR = r + stroke * (0.4f + breath * 0.9f);
+                auraP.setStrokeWidth(stroke * 0.55f);
+                auraP.setColor(withAlpha(Color.WHITE, Math.round(16 + (1f - breath) * 30)));
+                canvas.drawCircle(cx, cy, midR, auraP);
             }
 
             canvas.drawCircle(cx, cy, r, haloP);
             trackP.setStrokeWidth(stroke);
-            arcP.setStrokeWidth(stroke * 1.45f);
+            arcP.setStrokeWidth(stroke * 1.48f);
             oval.set(cx - r, cy - r, cx + r, cy + r);
             canvas.drawOval(oval, trackP);
-            if (pct > 0.002f) {
-                canvas.drawArc(oval, -90f, pct * 360f, false, arcP);
-                double rad = Math.toRadians(-90.0 + pct * 360.0);
+            if (displayPct > 0.002f) {
+                canvas.drawArc(oval, -90f, displayPct * 360f, false, arcP);
+                double rad = Math.toRadians(-90.0 + displayPct * 360.0);
                 float tipX = cx + (float) (Math.cos(rad) * r);
                 float tipY = cy + (float) (Math.sin(rad) * r);
-                haloP.setColor(0x55FFFFFF);
-                canvas.drawCircle(tipX, tipY, stroke * 1.65f, haloP);
+                haloP.setColor(0x5AFFFFFF);
+                canvas.drawCircle(tipX, tipY, stroke * (1.55f + breath * 0.35f), haloP);
                 haloP.setColor(Color.WHITE);
                 canvas.drawCircle(tipX, tipY, stroke * 0.85f, haloP);
                 haloP.setColor(0x18FFFFFF);
@@ -969,7 +1087,18 @@ public class CraftViews {
         }
     }
 
-    /** Habit Completion Progress Ring (Screenshot 2 "习惯完成度") */
+    /** Shared calm entrance reveal driver for charts (0 -> 1, respects system animator scale) */
+    static ValueAnimator startReveal(View v, long durationMs, ValueAnimator.AnimatorUpdateListener l) {
+        if (!ValueAnimator.areAnimatorsEnabled()) return null;
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+        a.setDuration(durationMs);
+        a.setInterpolator(CALM_EASE);
+        a.addUpdateListener(l);
+        a.start();
+        return a;
+    }
+
+    /** Habit Completion Progress Ring (Screenshot 2 "习惯完成度") with sweeping entrance */
     static class HabitRingView extends View {
         final float pct;
         final String centerTxt;
@@ -978,6 +1107,8 @@ public class CraftViews {
         final Paint arcP = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint txtP = new Paint(Paint.ANTI_ALIAS_FLAG);
         final RectF oval = new RectF();
+        float reveal = 1f;
+        ValueAnimator revealAnim;
 
         HabitRingView(Context c, float pct, String centerTxt, int accent, int track, int ink) {
             super(c);
@@ -995,6 +1126,19 @@ public class CraftViews {
             txtP.setFontFeatureSettings("tnum");
         }
 
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (revealAnim == null && pct > 0f) {
+                reveal = ValueAnimator.areAnimatorsEnabled() ? 0f : 1f;
+                revealAnim = startReveal(this, 720, a -> { reveal = (Float) a.getAnimatedValue(); invalidate(); });
+            }
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (revealAnim != null) { revealAnim.cancel(); reveal = 1f; }
+            super.onDetachedFromWindow();
+        }
+
         @Override protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
             float s = Math.min(w, h);
@@ -1005,7 +1149,7 @@ public class CraftViews {
             arcP.setStrokeWidth(stroke);
             oval.set(w / 2f - r, h / 2f - r, w / 2f + r, h / 2f + r);
             canvas.drawOval(oval, trkP);
-            if (pct > 0f) canvas.drawArc(oval, -90f, Math.max(12f, pct * 360f), false, arcP);
+            if (pct > 0f) canvas.drawArc(oval, -90f, Math.max(12f, pct * 360f) * reveal, false, arcP);
             txtP.setTextSize(s * 0.25f);
             Paint.FontMetrics fm = txtP.getFontMetrics();
             canvas.drawText(centerTxt, w / 2f, h / 2f - (fm.ascent + fm.descent) / 2f, txtP);
@@ -1026,8 +1170,23 @@ public class CraftViews {
         Shader barSh;
         int selectedIdx = -1;
         OnPick onPick;
+        float reveal = 1f;
+        ValueAnimator revealAnim;
 
         void setOnPick(OnPick cb) { this.onPick = cb; }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (revealAnim == null) {
+                reveal = ValueAnimator.areAnimatorsEnabled() ? 0f : 1f;
+                revealAnim = startReveal(this, 680, a -> { reveal = (Float) a.getAnimatedValue(); invalidate(); });
+            }
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (revealAnim != null) { revealAnim.cancel(); reveal = 1f; }
+            super.onDetachedFromWindow();
+        }
 
         @Override public boolean onTouchEvent(MotionEvent ev) {
             if (ev.getActionMasked() == MotionEvent.ACTION_UP && getWidth() > 0) {
@@ -1088,7 +1247,8 @@ public class CraftViews {
             for (int i = 0; i < 8; i++) {
                 float cx = padL + slotW * (i + 0.5f);
                 float ratio = (float) buckets[i] / Math.max(1, maxVal);
-                float bh = Math.max(buckets[i] > 0 ? 12f : 4f, chartH * ratio);
+                float stagger = Math.max(0f, Math.min(1f, reveal * 1.35f - i * 0.045f));
+                float bh = Math.max(buckets[i] > 0 ? 12f : 4f, chartH * ratio * stagger);
                 r.set(cx - barW / 2f, padT + chartH - bh, cx + barW / 2f, padT + chartH);
                 if (buckets[i] > 0) {
                     barP.setShader(barSh);
@@ -1134,8 +1294,23 @@ public class CraftViews {
         Shader fillSh;
         int selectedIdx = -1;
         OnPick onPick;
+        float reveal = 1f;
+        ValueAnimator revealAnim;
 
         void setOnPick(OnPick cb) { this.onPick = cb; }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (revealAnim == null) {
+                reveal = ValueAnimator.areAnimatorsEnabled() ? 0f : 1f;
+                revealAnim = startReveal(this, 900, a -> { reveal = (Float) a.getAnimatedValue(); invalidate(); });
+            }
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (revealAnim != null) { revealAnim.cancel(); reveal = 1f; }
+            super.onDetachedFromWindow();
+        }
 
         @Override public boolean onTouchEvent(MotionEvent ev) {
             if (ev.getActionMasked() == MotionEvent.ACTION_UP && xs != null && xs.length >= 2) {
@@ -1215,8 +1390,11 @@ public class CraftViews {
             }
 
             fillP.setShader(fillSh);
+            int clipSave = canvas.save();
+            canvas.clipRect(0, 0, padL + (w - padL) * reveal, h);
             canvas.drawPath(area, fillP);
             canvas.drawPath(curve, lineP);
+            canvas.restoreToCount(clipSave);
 
             txtP.setTextAlign(Paint.Align.CENTER);
             if (selectedIdx >= 0 && selectedIdx < vals.length) {
@@ -1253,6 +1431,8 @@ public class CraftViews {
         final Paint arcP = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint txtP = new Paint(Paint.ANTI_ALIAS_FLAG);
         final RectF oval = new RectF();
+        float reveal = 1f;
+        ValueAnimator revealAnim;
 
         DonutChartView(Context c, Map<String, Integer> dist, int trackColor, int ink, int muted) {
             super(c);
@@ -1261,34 +1441,52 @@ public class CraftViews {
             Collections.sort(this.items, (a, b) -> Integer.compare(b.getValue(), a.getValue()));
             this.trackColor = trackColor; this.ink = ink; this.muted = muted;
             arcP.setStyle(Paint.Style.STROKE);
+            arcP.setStrokeCap(Paint.Cap.BUTT);
             txtP.setTextAlign(Paint.Align.CENTER);
             txtP.setFontFeatureSettings("tnum");
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (revealAnim == null && !items.isEmpty()) {
+                reveal = ValueAnimator.areAnimatorsEnabled() ? 0f : 1f;
+                revealAnim = startReveal(this, 820, a -> { reveal = (Float) a.getAnimatedValue(); invalidate(); });
+            }
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (revealAnim != null) { revealAnim.cancel(); reveal = 1f; }
+            super.onDetachedFromWindow();
         }
 
         @Override protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
             float s = Math.min(w, h);
             if (s <= 0) return;
-            float stroke = Math.max(12f, s * 0.16f);
+            float stroke = Math.max(12f, s * 0.15f);
             float r = (s - stroke * 2f) / 2f;
             oval.set(w / 2f - r, h / 2f - r, w / 2f + r, h / 2f + r);
             arcP.setStrokeWidth(stroke);
 
             int total = 0;
             for (Map.Entry<String, Integer> e : items) total += e.getValue();
+            arcP.setColor(trackColor);
+            canvas.drawOval(oval, arcP);
             if (total <= 0) {
-                arcP.setColor(trackColor);
-                canvas.drawOval(oval, arcP);
                 txtP.setColor(muted);
                 txtP.setTextSize(s * 0.13f);
                 canvas.drawText("暂无专注", w / 2f, h / 2f + s * 0.04f, txtP);
                 return;
             }
             float start = -90f;
+            float limit = 360f * reveal;
             for (int i = 0; i < items.size(); i++) {
                 float sw = 360f * items.get(i).getValue() / total;
-                arcP.setColor(Themes.SET_COLORS[(i + 1) % Themes.SET_COLORS.length]);
-                canvas.drawArc(oval, start, Math.max(2f, sw - 1.5f), false, arcP);
+                float drawn = Math.min(sw, Math.max(0f, limit - (start + 90f)));
+                if (drawn > 0f) {
+                    arcP.setColor(Themes.SET_COLORS[(i + 1) % Themes.SET_COLORS.length]);
+                    canvas.drawArc(oval, start, Math.max(1.5f, drawn - 2f), false, arcP);
+                }
                 start += sw;
             }
             txtP.setColor(ink);
@@ -1316,36 +1514,99 @@ public class CraftViews {
 
     interface OnIndexPick { void onPick(int idx); }
 
-    /** Borderless 26dp Frosted Glass Floating Sheet (eliminates boxy stock AlertDialog chrome) */
-    static AlertDialog createGlassSheet(Activity act, Themes th, boolean liquidGlass, View content, boolean bottomGravity, boolean showGrabber) {
-        LinearLayout shell = new LinearLayout(act);
-        shell.setOrientation(LinearLayout.VERTICAL);
+    static Drawable sheetSurfaceBg(Context c, Themes th, boolean liquidGlass, int radiusDp) {
+        int rPx = dp(c, radiusDp);
+        if (liquidGlass) {
+            int fill = th.dark ? 0xF21E2834 : 0xF6FFFFFF;
+            return new LiquidGlassDrawable(fill, th.glassStroke, rPx, dp(c, 1), th.dark, true);
+        }
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(act, 26));
-        bg.setColor(liquidGlass ? (th.dark ? 0xF21E2834 : 0xF5FFFFFF) : th.elevated);
-        bg.setStroke(dp(act, 1), liquidGlass ? th.glassStroke : th.hairline);
-        shell.setBackground(bg);
-        shell.setClipToOutline(true);
+        bg.setCornerRadius(rPx);
+        bg.setColor(th.elevated);
+        bg.setStroke(dp(c, 1), th.hairline);
+        return bg;
+    }
 
+    /** Re-themes an open glass sheet shell in-place (prevents square background bleed on live theme switch) */
+    static void refreshGlassSheetSurface(AlertDialog d, Activity act, Themes th, boolean liquidGlass) {
+        if (d == null || act == null || th == null) return;
+        Window w = d.getWindow();
+        if (w == null) return;
+        w.setDimAmount(th.dark ? 0.56f : 0.34f);
+        View decor = w.getDecorView();
+        if (decor != null) {
+            View shell = decor.findViewWithTag("grow_glass_shell");
+            if (shell != null) shell.setBackground(sheetSurfaceBg(act, th, liquidGlass, 26));
+        }
+    }
+
+    /** Borderless 26dp Liquid Glass Floating Sheet with API 31+ backdrop blur, spring entrance & drag-to-dismiss grabber */
+    static AlertDialog createGlassSheet(Activity act, Themes th, boolean liquidGlass, View content, boolean bottomGravity, boolean showGrabber) {
+        final LinearLayout shell = new LinearLayout(act);
+        shell.setTag("grow_glass_shell");
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackground(sheetSurfaceBg(act, th, liquidGlass, 26));
+        shell.setClipToOutline(true);
+        applyTintedShadow(shell, th, 16);
+
+        final AlertDialog[] dlgRef = new AlertDialog[1];
         if (showGrabber) {
+            FrameLayout grabberZone = new FrameLayout(act);
             View grabber = new View(act);
             GradientDrawable gb = new GradientDrawable();
-            gb.setColor(withAlpha(th.muted, 95));
+            gb.setColor(withAlpha(th.muted, 110));
             gb.setCornerRadius(dp(act, 3));
             grabber.setBackground(gb);
-            LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(dp(act, 38), dp(act, 4));
-            gLp.gravity = Gravity.CENTER_HORIZONTAL;
-            gLp.setMargins(0, dp(act, 10), 0, dp(act, 4));
-            shell.addView(grabber, gLp);
+            FrameLayout.LayoutParams gLp = new FrameLayout.LayoutParams(dp(act, 40), dp(act, 4), Gravity.CENTER);
+            grabberZone.addView(grabber, gLp);
+            shell.addView(grabberZone, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 24)));
+
+            final float[] downRawY = {0f};
+            final float dismissThreshold = dp(act, 72);
+            grabberZone.setOnTouchListener((v, ev) -> {
+                int action = ev.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    downRawY[0] = ev.getRawY();
+                    shell.animate().cancel();
+                    return true;
+                } else if (action == MotionEvent.ACTION_MOVE) {
+                    float dy = Math.max(0f, ev.getRawY() - downRawY[0]);
+                    shell.setTranslationY(dy);
+                    shell.setAlpha(Math.max(0.55f, 1f - dy / (dismissThreshold * 3.2f)));
+                    return true;
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    float dy = Math.max(0f, ev.getRawY() - downRawY[0]);
+                    if (action == MotionEvent.ACTION_UP && dy > dismissThreshold && dlgRef[0] != null) {
+                        v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                        dlgRef[0].dismiss();
+                    } else {
+                        shell.animate().translationY(0f).alpha(1f).setDuration(190).setInterpolator(CALM_EASE).start();
+                    }
+                    return true;
+                }
+                return false;
+            });
         }
         shell.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         AlertDialog d = new AlertDialog.Builder(act).setView(shell).create();
+        dlgRef[0] = d;
         Window w = d.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.setDimAmount(th.dark ? 0.56f : 0.34f);
             w.setGravity(bottomGravity ? Gravity.BOTTOM : Gravity.CENTER);
+            if (liquidGlass && Build.VERSION.SDK_INT >= 31) {
+                try {
+                    WindowManager wm = act.getSystemService(WindowManager.class);
+                    if (wm != null && wm.isCrossWindowBlurEnabled()) {
+                        w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                        WindowManager.LayoutParams wlp = w.getAttributes();
+                        wlp.setBlurBehindRadius(dp(act, 22));
+                        w.setAttributes(wlp);
+                    }
+                } catch (Throwable ignored) {}
+            }
         }
         d.setOnShowListener(dlg -> {
             Window sw = d.getWindow();
@@ -1357,6 +1618,11 @@ public class CraftViews {
                 if (bottomGravity) lp.y = dp(act, 14);
                 sw.setAttributes(lp);
             }
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                shell.setTranslationY(dp(act, bottomGravity ? 34 : 16));
+                shell.setAlpha(0f);
+                shell.animate().translationY(0f).alpha(1f).setDuration(230).setInterpolator(CALM_EASE).start();
+            }
         });
         return d;
     }
@@ -1366,7 +1632,7 @@ public class CraftViews {
         ScrollView sv = new ScrollView(act);
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(act, 18), dp(act, 10), dp(act, 18), dp(act, 16));
+        box.setPadding(dp(act, 18), dp(act, 8), dp(act, 18), dp(act, 16));
         sv.addView(box);
 
         if (title != null && !title.isEmpty()) {
@@ -1395,6 +1661,7 @@ public class CraftViews {
             GradientDrawable rbg = new GradientDrawable();
             rbg.setCornerRadius(dp(act, 14));
             rbg.setColor(isDanger ? th.urgentBg : (sel ? th.accentSoft : th.recessed));
+            if (sel) rbg.setStroke(dp(act, 1), withAlpha(th.accent, 90));
             row.setBackground(rbg);
             row.setPadding(dp(act, 16), dp(act, 13), dp(act, 16), dp(act, 13));
             row.setOnClickListener(v -> {
@@ -1413,19 +1680,32 @@ public class CraftViews {
         return d;
     }
 
-    static GradientDrawable glassCardBg(Context c, Themes th, boolean liquidGlass, int radiusDp) {
+    static Drawable dockGlassBg(Context c, Themes th, boolean liquidGlass, int radiusDp) {
+        int rPx = dp(c, radiusDp);
+        if (liquidGlass) {
+            int fill = th.dark ? 0xEA1D2733 : 0xF2FFFFFF;
+            int stroke = th.dark ? 0x48FFFFFF : 0xFAFFFFFF;
+            return new LiquidGlassDrawable(fill, stroke, rPx, dp(c, 1), th.dark, true);
+        }
         GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(c, radiusDp));
+        g.setCornerRadius(rPx);
+        g.setColor(th.elevated);
+        g.setStroke(dp(c, 1), th.hairline);
+        return g;
+    }
+
+    static Drawable glassCardBg(Context c, Themes th, boolean liquidGlass, int radiusDp) {
+        int rPx = dp(c, radiusDp);
         if (liquidGlass) {
             int pct = Store.getGlassOpacityPct(c);
             int alpha = Math.round((pct / 100f) * 255f);
             if (th.dark) alpha = Math.max(175, Math.min(242, alpha - 18));
-            g.setColor(withAlpha(th.glassCard, alpha));
-            g.setStroke(dp(c, 1), th.glassStroke);
-        } else {
-            g.setColor(th.elevated);
-            g.setStroke(dp(c, 1), th.hairline);
+            return new LiquidGlassDrawable(withAlpha(th.glassCard, alpha), th.glassStroke, rPx, dp(c, 1), th.dark, false);
         }
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(rPx);
+        g.setColor(th.elevated);
+        g.setStroke(dp(c, 1), th.hairline);
         return g;
     }
 }

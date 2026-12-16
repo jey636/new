@@ -200,9 +200,21 @@ public class FocusActivity extends Activity {
 
         TextView sceneBtn = glassChip("画卷 · " + Themes.sceneAt(sceneIdx).name);
         sceneBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             sceneIdx = (sceneIdx + 1) % Themes.SCENES.length;
-            root.setBackground(new CraftViews.FullSceneDrawable(Themes.sceneAt(sceneIdx)));
             sceneBtn.setText("画卷 · " + Themes.sceneAt(sceneIdx).name);
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                View veil = new View(this);
+                veil.setBackground(root.getBackground());
+                veil.setClickable(false);
+                veil.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                root.setBackground(new CraftViews.FullSceneDrawable(Themes.sceneAt(sceneIdx)));
+                root.addView(veil, 0, new FrameLayout.LayoutParams(-1, -1));
+                veil.animate().alpha(0f).setDuration(320).setInterpolator(CraftViews.CALM_EASE)
+                    .withEndAction(() -> root.removeView(veil)).start();
+            } else {
+                root.setBackground(new CraftViews.FullSceneDrawable(Themes.sceneAt(sceneIdx)));
+            }
         });
         CraftViews.attachPressScale(sceneBtn);
         sceneBtn.setSingleLine(true);
@@ -318,11 +330,8 @@ public class FocusActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER);
-        GradientDrawable barBg = new GradientDrawable();
-        barBg.setColor(0x28FFFFFF);
-        barBg.setCornerRadius(dp(28));
-        barBg.setStroke(dp(1), 0x45FFFFFF);
-        bar.setBackground(barBg);
+        bar.setBackground(new CraftViews.LiquidGlassDrawable(0x2AFFFFFF, 0x52FFFFFF, dp(28), dp(1), true, true));
+        bar.setElevation(dp(8));
         bar.setPadding(dp(2), dp(6), dp(2), dp(6));
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bLp.setMargins(dp(4), 0, dp(4), dp(8));

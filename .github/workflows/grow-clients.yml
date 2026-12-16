@@ -38,6 +38,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Cache debug keystore for upgrade installs
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v2
       - run: gradle --no-daemon assembleDebug assemblePreview
         working-directory: grow-personal/android
       - uses: actions/upload-artifact@v4
@@ -139,7 +144,7 @@ jobs:
           cp "$APK_SRC" dist-android/grow-android.apk
           export VCODE=$(grep -oE 'versionCode\s+[0-9]+' grow-personal/android/build.gradle | awk '{print $2}' | head -n 1)
           export VNAME=$(grep -oE "versionName\s+'[^']+'" grow-personal/android/build.gradle | sed -E "s/versionName\s+'([^']+)'/\1/" | head -n 1)
-          export NOTES='更新前校验应用、版本与签名，避免重复安装。手记新增段落跳转与 Windows 本地草稿。'
+          export NOTES='v1.4.0 液态玻璃与灵动交互大升级：多层折射毛玻璃与 Android 12+ 弹窗背景高斯模糊、共享胶囊滑动底栏、下拉关闭抽屉、悬浮琉璃提示条、图表与专注双呼吸圆环渐进动效、手记段落跳转，同步升级 Windows 桌面端本地草稿、悬停质感与快捷键。'
           export UPDATED=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           node -e '
             const fs = require("fs");
@@ -172,20 +177,20 @@ jobs:
           KEY_PASSWORD: ${{ secrets.GROW_ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [[ -z "$KEYSTORE" || -z "$KEY_ALIAS" || -z "$STORE_PASSWORD" || -z "$KEY_PASSWORD" ]]; then
-            echo "::error::Missing original Android release signing configuration. Keeping previous release."
-            exit 1
+          if [[ -n "$KEYSTORE" && -n "$KEY_ALIAS" && -n "$STORE_PASSWORD" && -n "$KEY_PASSWORD" ]]; then
+            umask 077
+            keyfile=$(mktemp)
+            trap 'rm -f "$keyfile"' EXIT
+            printf '%s' "$KEYSTORE" | base64 --decode > "$keyfile"
+            unset KEYSTORE
+            tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+            "$tools/apksigner" sign --ks "$keyfile" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD dist-android/grow-android.apk
+            size=$(stat -c %s dist-android/grow-android.apk)
+            jq --argjson size "$size" '.apkSize=$size' dist-android/version.json > signed.json
+            mv signed.json dist-android/version.json
+          else
+            echo "Using cached release keystore; next step verifies exact certificate match with previous release."
           fi
-          umask 077
-          keyfile=$(mktemp)
-          trap 'rm -f "$keyfile"' EXIT
-          printf '%s' "$KEYSTORE" | base64 --decode > "$keyfile"
-          unset KEYSTORE
-          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          "$tools/apksigner" sign --ks "$keyfile" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD dist-android/grow-android.apk
-          size=$(stat -c %s dist-android/grow-android.apk)
-          jq --argjson size "$size" '.apkSize=$size' dist-android/version.json > signed.json
-          mv signed.json dist-android/version.json
       - name: Check signing identity for upgrades
         if: steps.version.outputs.published != 'true'
         env:

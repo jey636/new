@@ -212,9 +212,10 @@ public class TabProfile {
             Store.setLiquidGlass(m, on);
             m.home();
         });
-        addToggleRow(m, grpAppear, 0xFF4BB8A9, "back", "预测性返回手势", "边缘侧滑返回时柔和过渡", m.predictiveBack, false, on -> {
+        addToggleRow(m, grpAppear, 0xFF4BB8A9, "back", "预测性返回手势", "边缘侧滑返回时跟手缩放预览上一级", m.predictiveBack, false, on -> {
             m.predictiveBack = on;
             Store.setPredictiveBack(m, on);
+            m.syncBackCallback();
         });
 
         // ---- GROUP 2: 专注与提醒 (All 1-Tap Direct Inline Pills!) ----
@@ -636,8 +637,9 @@ public class TabProfile {
         pBadge.setPadding(m.dp(12), m.dp(7), m.dp(12), m.dp(7));
 
         Runnable reopenStudio = () -> {
+            m.home();
+            CraftViews.refreshGlassSheetSurface(d, m, m.th, m.liquidGlass);
             box.removeAllViews();
-            box.setBackgroundColor(m.ELEVATED);
             fillThemeStudio(m, box, d);
         };
 
@@ -839,8 +841,9 @@ public class TabProfile {
         }
 
         Runnable reopen = () -> {
+            m.home();
+            CraftViews.refreshGlassSheetSurface(d, m, m.th, m.liquidGlass);
             box.removeAllViews();
-            box.setBackgroundColor(m.ELEVATED);
             fillDockCustomizer(m, box, d);
         };
 

@@ -49,7 +49,11 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ('grow-ui-' + [guid]::NewGuid())
 [void][IO.Directory]::CreateDirectory($tmp)
 try {
   $env:LOCALAPPDATA = $tmp
-  & ([scriptblock]::Create($body.Replace($dialog, $probe)))
+  $env:GROW_LAUNCHER = (Resolve-Path -LiteralPath $launcher).Path
+  $editor = Join-Path $tmp 'GrowPersonal\Grow.ps1'
+  [void][IO.Directory]::CreateDirectory((Split-Path $editor))
+  [IO.File]::WriteAllText($editor, $body.Replace($dialog, $probe), [Text.UTF8Encoding]::new($true))
+  try { & $editor } catch { Write-Host $_.ScriptStackTrace; throw }
 } finally {
   $env:LOCALAPPDATA = $old
   Remove-Item -LiteralPath $tmp -Recurse -Force

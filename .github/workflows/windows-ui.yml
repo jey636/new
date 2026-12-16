@@ -17,5 +17,5 @@ jobs:
           persist-credentials: false
       - shell: powershell
         run: |
-          powershell.exe -NoProfile -STA -File tools/test-windows-ui.ps1 2>&1 | Tee-Object -Variable results
+          powershell.exe -NoProfile -STA -File tools/test-windows-ui.ps1 | Tee-Object -Variable results
           if ($LASTEXITCODE -ne 0 -or !($results -match '^WINFORMS_PASS ')) { throw 'Editor test did not finish' }

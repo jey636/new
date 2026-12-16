@@ -1,0 +1,21 @@
+name: Windows interface smoke test
+on:
+  push:
+    paths:
+      - 'grow-personal/windows/Grow.cmd'
+      - 'tools/test-windows-ui.ps1'
+      - '.github/workflows/windows-ui.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: powershell
+        run: |
+          powershell.exe -NoProfile -STA -File tools/test-windows-ui.ps1 2>&1 | Tee-Object -Variable results
+          if ($LASTEXITCODE -ne 0 -or !($results -match '^WINFORMS_PASS ')) { throw 'Editor test did not finish' }

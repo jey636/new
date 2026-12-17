@@ -8,6 +8,22 @@ if ($start -lt 0) { throw 'Launcher marker is missing' }
 $body = $raw.Substring($start + $marker.Length)
 $dialog = '[void]$form.ShowDialog()'
 if ($body.Split([string[]]@($dialog), [StringSplitOptions]::None).Length -ne 2) { throw 'Expected one editor entry point' }
+$plannerProbe = @'
+  $d.Show($form)
+  $tbFocus.Text='今天的计划'
+  $tbRefl.Text=$longBody
+  $btnTabDaily.PerformClick()
+  if($tbFocus.Text -ne '今天的计划'){throw 'Re-selecting current tab lost edits'}
+  $btnTabGoals.PerformClick()
+  if(!$pGoals.Visible){throw 'Long-term goals not visible'}
+  $btnTabDaily.PerformClick()
+  if($tbFocus.Text -ne '今天的计划' -or $tbRefl.Text -cne $longBody){throw 'Switching tabs lost edits'}
+  $tbFocus.Text='离开时继续保存'
+  $d.Close()
+'@
+$pattern = "  SyncPcTab`n  [void]`$d.ShowDialog(`$form)"
+if(!$body.Contains($pattern)){throw 'Planner entry point missing'}
+$body = $body.Replace($pattern, "  SyncPcTab`n" + $plannerProbe)
 $probe = @'
  function Sweep { return 0 }
  function Message($s) { throw [string]$s }
@@ -38,7 +54,10 @@ $probe = @'
    $form.Refresh()
    $savedNotes = @(LoadExperiences)
    if (!$pnlJournal.Visible -or $savedNotes.Count -ne 1 -or $savedNotes[0].body -cne $longBody) { throw 'Journal round trip failed' }
-   Write-Host "WINFORMS_PASS task=1 themes=$($thBtns.Count) journal_chars=$($longBody.Length)"
+   $planCenterBtn.PerformClick()
+   $today = GetDailyPlan (TodayKey)
+   if($today.focus -ne '离开时继续保存' -or $today.reflection -cne $longBody){throw 'Planner close did not persist changes'}
+   Write-Host "WINFORMS_PASS task=1 themes=$($thBtns.Count) journal_chars=$($longBody.Length) planner=ok"
  } finally {
    $form.Dispose()
    $deadlineTimer.Dispose()

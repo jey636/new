@@ -1673,7 +1673,6 @@ public class Main extends Activity {
         etBody.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         etBody.setTextSize(17 * fontScale);
         etBody.setVerticalScrollBarEnabled(true);
-        etBody.setClipToPadding(false);
         etBody.setLineSpacing(dp(5), 1.24f);
         etBody.setBackground(null);
         if (restored != null) etBody.setSelection(Math.min(etBody.length(), Math.max(0, restored.optInt("cursor", etBody.length()))));

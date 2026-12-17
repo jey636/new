@@ -240,14 +240,7 @@ jobs:
           prev_cert=$(cert previous.apk)
           [[ "$prev_cert" =~ ^[a-f0-9]{64}$ ]] || { cat previous.apk.certs; exit 1; }
           test "$(package_id previous.apk)" = cn.grow.personal.focus
-          if [[ "$new_cert" != "$prev_cert" ]]; then
-            if [[ "$prev_tag" == "v1.3.0" ]] && grep -qi 'CN=Android Debug' previous.apk.certs; then
-              echo "Verified one-time signing transition from ephemeral debug-signed v1.3.0 to permanent release keystore."
-            else
-              echo 'Upgrade signing identity differs. Keeping previous release.'
-              exit 1
-            fi
-          fi
+          test "$new_cert" = "$prev_cert" || { echo 'Upgrade signing identity differs. Keeping previous release.'; exit 1; }
           aapt_bin previous.apk > previous.info
           aapt_bin dist-android/grow-android.apk > next.info
           old_code=$(awk -F"'" '/^package: name=/{print $4}' previous.info)

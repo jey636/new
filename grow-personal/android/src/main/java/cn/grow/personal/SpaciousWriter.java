@@ -315,7 +315,6 @@ public class SpaciousWriter {
         etBody.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         etBody.setLineSpacing(dp(act, 6), 1.32f);
         etBody.setVerticalScrollBarEnabled(true);
-        etBody.setClipToPadding(false);
         etBody.setMinHeight(dp(act, 300));
         etBody.setPadding(0, dp(act, 2), 0, dp(act, 48));
         if (Build.VERSION.SDK_INT >= 29) {

@@ -2,7 +2,7 @@ name: Android update compatibility
 on:
   workflow_dispatch:
   push:
-    branches: [main, fix/update-matrix, fix/verify-140]
+    branches: [main, fix/update-matrix, fix/verify-140, fix/verify-150]
     paths:
       - '.github/workflows/upgrade-matrix.yml'
       - '.github/scripts/upgrade-matrix.py'

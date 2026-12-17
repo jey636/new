@@ -1589,6 +1589,15 @@ public class CraftViews {
             });
         }
         shell.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (Build.VERSION.SDK_INT >= 30) {
+            shell.setOnApplyWindowInsetsListener((v, ins) -> {
+                Insets ime = ins.getInsets(WindowInsets.Type.ime());
+                Insets bars = ins.getInsets(WindowInsets.Type.systemBars());
+                int bot = Math.max(0, ime.bottom - bars.bottom);
+                v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), bot);
+                return ins;
+            });
+        }
 
         AlertDialog d = new AlertDialog.Builder(act).setView(shell).create();
         dlgRef[0] = d;
@@ -1597,6 +1606,7 @@ public class CraftViews {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.setDimAmount(th.dark ? 0.56f : 0.34f);
             w.setGravity(bottomGravity ? Gravity.BOTTOM : Gravity.CENTER);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             if (liquidGlass && Build.VERSION.SDK_INT >= 31) {
                 try {
                     WindowManager wm = act.getSystemService(WindowManager.class);

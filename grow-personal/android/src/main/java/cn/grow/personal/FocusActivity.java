@@ -57,7 +57,7 @@ public class FocusActivity extends Activity {
     TextView tvQuote, tvTitle, tvStatus, tvBreathCue, btnBreath, btnMode, btnPlay, btnKeep, btnSound;
     CraftViews.ActionGlyphView icKeep, icSound, icPlay;
     Handler handler;
-    AlertDialog activeDialog;
+    Dialog activeDialog;
 
     final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -168,7 +168,7 @@ public class FocusActivity extends Activity {
         startTimer();
     }
 
-    void trackDialog(AlertDialog d) {
+    void trackDialog(Dialog d) {
         if (activeDialog != null && activeDialog.isShowing()) {
             try { activeDialog.dismiss(); } catch (Throwable ignored) {}
         }
@@ -1075,78 +1075,19 @@ public class FocusActivity extends Activity {
     void showReflectionDialog() {
         if (isFinishing() || isDestroyed()) return;
         Themes th = Themes.byKey(Store.getThemeKey(this));
-        boolean lg = Store.isLiquidGlass(this);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(10), dp(20), dp(18));
-
-        TextView title = new TextView(this);
-        title.setText("填写本次专注心得");
-        title.setTextSize(17.5f);
-        title.setTextColor(th.ink);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        box.addView(title);
-
-        TextView lbl = new TextView(this);
-        lbl.setText("记下一句刚才专注时的感受或收获，将同步归档到「手记」与日历记录：");
-        lbl.setTextSize(12.5f);
-        lbl.setTextColor(th.sub);
-        lbl.setPadding(0, dp(6), 0, 0);
-        box.addView(lbl);
-
-        EditText et = new EditText(this);
-        et.setMinLines(3);
-        et.setMaxLines(7);
-        et.setGravity(Gravity.TOP | Gravity.START);
-        et.setHint("例如：前十分钟略微浮躁，进入状态后非常顺畅…");
-        et.setTextColor(th.ink);
-        et.setHintTextColor(th.muted);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(th.recessed);
-        bg.setCornerRadius(dp(12));
-        et.setBackground(bg);
-        et.setPadding(dp(12), dp(10), dp(12), dp(10));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, dp(10), 0, dp(14));
-        box.addView(et, lp);
-
-        LinearLayout acts = new LinearLayout(this);
-        acts.setOrientation(LinearLayout.HORIZONTAL);
-        box.addView(acts);
-
-        final AlertDialog d = CraftViews.createGlassSheet(this, th, lg, box, true, true);
-
-        TextView skip = new TextView(this);
-        skip.setText("先不写");
-        skip.setTextSize(13.5f);
-        skip.setTextColor(th.sub);
-        skip.setTypeface(Typeface.DEFAULT_BOLD);
-        skip.setGravity(Gravity.CENTER);
-        GradientDrawable sbg = new GradientDrawable();
-        sbg.setColor(th.recessed);
-        sbg.setCornerRadius(dp(14));
-        skip.setBackground(sbg);
-        skip.setPadding(dp(14), dp(11), dp(14), dp(11));
-        skip.setOnClickListener(v -> { d.dismiss(); finish(); });
-        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        sLp.setMargins(0, 0, dp(10), 0);
-        acts.addView(skip, sLp);
-
-        TextView save = new TextView(this);
-        save.setText("保存心得");
-        save.setTextSize(13.5f);
-        save.setTextColor(th.onAccent);
-        save.setTypeface(Typeface.DEFAULT_BOLD);
-        save.setGravity(Gravity.CENTER);
-        GradientDrawable okbg = new GradientDrawable();
-        okbg.setColor(th.accent);
-        okbg.setCornerRadius(dp(14));
-        save.setBackground(okbg);
-        save.setPadding(dp(14), dp(11), dp(14), dp(11));
-        save.setOnClickListener(v -> {
-            String txt = et.getText().toString().trim();
+        float fontScale = Store.getFontScale(this);
+        SpaciousWriter.Config cfg = new SpaciousWriter.Config();
+        cfg.headerLabel = "填写本次专注心得";
+        cfg.saveLabel = "保存心得";
+        cfg.cancelLabel = "先不写";
+        cfg.subtitle = "记下刚才专注时的感受与收获，将自动同步归档到「手记」与日历记录";
+        cfg.bodyHint = "例如：前十分钟略微浮躁，进入状态后非常顺畅…";
+        cfg.quickPrompts = new String[]{"专注状态", "主要收获", "灵感碎片", "下一步"};
+        cfg.draftKey = "focus_refl_" + (taskId == null || taskId.isEmpty() ? "quick" : taskId);
+        Dialog d = SpaciousWriter.open(this, th, fontScale, cfg, (tOut, txt) -> {
             if (txt.isEmpty()) {
-                et.setError("请先写下心得");
+                Toast.makeText(this, "未填写心得，已结束本次专注", Toast.LENGTH_SHORT).show();
+                finish();
                 return;
             }
             try {
@@ -1172,17 +1113,11 @@ public class FocusActivity extends Activity {
                 if (!Store.saveExperience(this, exp)) throw new java.io.IOException();
                 Toast.makeText(this, "心得已保存到经历手记", Toast.LENGTH_SHORT).show();
             } catch (org.json.JSONException | java.io.IOException error) {
-                et.setError("保存失败，请检查存储空间后重试");
-                return;
+                Toast.makeText(this, "保存失败，请检查存储空间后重试", Toast.LENGTH_SHORT).show();
             }
-            d.dismiss();
             finish();
-        });
-        CraftViews.attachPressScale(save);
-        acts.addView(save, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
-
+        }, this::finish);
         trackDialog(d);
-        d.show();
     }
 
     void handleExitRequest() {

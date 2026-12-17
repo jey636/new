@@ -209,6 +209,9 @@ public class TabTodo {
 
         // Approaching-Deadline Alert Strip (only shown when tasks are overdue or due within 24h)
         if (m.filterSetId == null || m.filterSetId.isEmpty()) {
+            if (m.todoFilter == 0 || dayView) {
+                m.page.addView(PlanCenter.buildHomePreviewCard(m), m.vParams(0, 10));
+            }
             ArrayList<JSONObject> urgentDue = WorkSchedule.upcomingDeadlines(m, 24L * 3600000L);
             if (!urgentDue.isEmpty()) {
                 JSONObject topDue = urgentDue.get(0);
@@ -385,6 +388,73 @@ public class TabTodo {
                         rows.addView(group, m.vParams(0, 8));
                     }
                     addRow(m, group, task, i, minutesById.getOrDefault(task.optString("id"), 0), drag);
+                }
+            }
+        }
+
+        // Prominent Claimable Tasks Strip on Home (tap directly opens Task Detail + Conflict Check)
+        if ((m.filterSetId == null || m.filterSetId.isEmpty()) && (m.todoFilter == 0 || dayView)) {
+            ArrayList<JSONObject> pool = Store.loadPool(m);
+            if (!pool.isEmpty()) {
+                LinearLayout pHead = new LinearLayout(m);
+                pHead.setOrientation(LinearLayout.HORIZONTAL);
+                pHead.setGravity(Gravity.CENTER_VERTICAL);
+                m.page.addView(pHead, m.vParams(14, 7));
+                TextView pTitle = m.text(pHead, "待领任务  ·  " + pool.size(), 13f, m.SUB, true);
+                pTitle.setFontFeatureSettings("tnum");
+                pTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView pMore = m.text(pHead, "全部待领 ›", 12f, m.ACCENT, true);
+                pMore.setPadding(m.dp(8), m.dp(4), m.dp(2), m.dp(4));
+                pMore.setOnClickListener(v -> { m.tab = 1; m.setsSubTab = 1; m.home(); });
+
+                LinearLayout poolCard = new LinearLayout(m);
+                poolCard.setOrientation(LinearLayout.VERTICAL);
+                poolCard.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
+                m.page.addView(poolCard, m.vParams(0, 6));
+
+                int limit = Math.min(3, pool.size());
+                for (int i = 0; i < limit; i++) {
+                    final JSONObject item = pool.get(i);
+                    if (i > 0) {
+                        View div = new View(m);
+                        div.setBackgroundColor(m.HAIRLINE);
+                        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, 1);
+                        dlp.setMargins(m.dp(15), 0, m.dp(15), 0);
+                        poolCard.addView(div, dlp);
+                    }
+                    LinearLayout prow = new LinearLayout(m);
+                    prow.setOrientation(LinearLayout.HORIZONTAL);
+                    prow.setGravity(Gravity.CENTER_VERTICAL);
+                    prow.setPadding(m.dp(15), m.dp(12), m.dp(14), m.dp(12));
+                    prow.setOnClickListener(v -> showPoolTaskDetailModal(m, item));
+                    CraftViews.attachPressScale(prow);
+                    poolCard.addView(prow);
+
+                    LinearLayout pInfo = new LinearLayout(m);
+                    pInfo.setOrientation(LinearLayout.VERTICAL);
+                    prow.addView(pInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    TextView pt = m.text(pInfo, item.optString("title"), 14.5f, m.INK, true);
+                    pt.setMaxLines(1);
+                    pt.setEllipsize(TextUtils.TruncateAt.END);
+                    String hint = item.optString("hint", "").trim();
+                    String subMeta = "#" + item.optString("topic", "行动") + " · 约 " + ScheduleConflict.safeDurationMins(item, "mins", 25) + " 分钟"
+                        + (hint.isEmpty() ? "" : " · " + hint);
+                    TextView ps = m.text(pInfo, subMeta, 11.5f, m.MUTED, false);
+                    ps.setFontFeatureSettings("tnum");
+                    ps.setMaxLines(1);
+                    ps.setEllipsize(TextUtils.TruncateAt.END);
+                    ps.setPadding(0, m.dp(3), m.dp(8), 0);
+
+                    boolean claimedToday = findTodayClaimedTask(m, records, item.optString("id", ""), item.optString("title", "")) != null;
+                    if (claimedToday) {
+                        TextView doneTag = m.text(prow, "今日已领", 11f, m.ACCENT, true);
+                        doneTag.setBackground(m.round(m.ACCENT_SOFT, 0, 10));
+                        doneTag.setPadding(m.dp(8), m.dp(4), m.dp(8), m.dp(4));
+                        LinearLayout.LayoutParams dtp = new LinearLayout.LayoutParams(-2, -2);
+                        dtp.rightMargin = m.dp(6);
+                        doneTag.setLayoutParams(dtp);
+                    }
+                    m.text(prow, "›", 16f, m.MUTED, false);
                 }
             }
         }
@@ -624,11 +694,26 @@ public class TabTodo {
 
     static android.graphics.drawable.Drawable contrastScene(Main m, Themes.Scene scene, int radius) {
         GradientDrawable veil = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            new int[]{0xE512273D, 0xBD132E44, 0x5C122C40});
+            new int[]{0xE512273D, 0xC2132E44, 0x8C122C40});
         veil.setCornerRadius(m.dp(radius));
         return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
             new CraftViews.ScenicCardDrawable(scene, m.dp(radius)), veil
         });
+    }
+
+    static JSONObject findTodayClaimedTask(Main m, List<JSONObject> records, String poolId, String title) {
+        String today = Store.todayDate();
+        String normTitle = title == null ? "" : title.trim();
+        for (JSONObject t : records) {
+            if (t == null || t.optBoolean("done", false)) continue;
+            String pDate = t.optString("plannedDate", "");
+            long created = t.optLong("createdAt", 0L);
+            boolean isToday = today.equals(pDate) || (created > 0L && today.equals(Store.dateOf(created)));
+            if (!isToday) continue;
+            if (poolId != null && !poolId.isEmpty() && poolId.equals(t.optString("poolId", ""))) return t;
+            if (!normTitle.isEmpty() && normTitle.equals(t.optString("title", "").trim())) return t;
+        }
+        return null;
     }
 
     private static boolean setStep(Main m, JSONObject task, int index, boolean done) {
@@ -1002,14 +1087,105 @@ public class TabTodo {
         bStat.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         CraftViews.attachPressScale(bStat);
 
-        String memo = t.optString("note").trim();
-        if (!memo.isEmpty()) {
-            TextView note = m.text(body, memo, 14, m.INK, false);
-            note.setBackground(m.round(m.RECESSED, 0, 16));
-            note.setPadding(m.dp(14), m.dp(12), m.dp(14), m.dp(12));
-            note.setLayoutParams(m.vParams(0, 10));
-            note.setTextIsSelectable(true);
+        // Live Schedule Conflict Detection for this task's scheduled window
+        ScheduleConflict.Report taskConflict = ScheduleConflict.checkExistingTask(m, t);
+        if (taskConflict != null) {
+            LinearLayout conflictWrap = new LinearLayout(m);
+            conflictWrap.setOrientation(LinearLayout.VERTICAL);
+            PlanCenter.renderConflictBanner(m, conflictWrap, taskConflict, freeStartMs -> {
+                try {
+                    long nowMs = System.currentTimeMillis();
+                    int dur = ScheduleConflict.safeDurationMins(t, "focusMins", 25);
+                    long nextEnd = freeStartMs + dur * 60000L;
+                    String nextYmd = Store.dateOf(freeStartMs);
+                    String oldYmd = t.optString("plannedDate", "").trim();
+                    JSONObject updated = new JSONObject(t.toString())
+                        .put("end", nextEnd)
+                        .put("plannedDate", nextYmd);
+                    JSONArray oldLeads = updated.optJSONArray("leads");
+                    if (oldLeads != null && oldLeads.length() > 0) {
+                        JSONArray keptLeads = new JSONArray();
+                        for (int i = 0; i < oldLeads.length(); i++) {
+                            int lm = oldLeads.optInt(i);
+                            if (nextEnd - lm * 60000L > nowMs) keptLeads.put(lm);
+                        }
+                        updated.put("leads", keptLeads);
+                    }
+                    Alarms.plan(m, t, true);
+                    if (updated.optJSONArray("leads") != null && updated.optJSONArray("leads").length() > 0) {
+                        Alarms.plan(m, updated, false);
+                    }
+                    Alarms.db(m).edit().putString(updated.getString("id"), updated.toString()).commit();
+                    // Sync any linked unfinished daily plan block to the new free slot
+                    String tid = updated.optString("id");
+                    String scanYmd = oldYmd.isEmpty() ? Store.todayDate() : oldYmd;
+                    JSONObject oldPlan = Store.loadDailyPlan(m, scanYmd);
+                    JSONArray oldBlks = oldPlan.optJSONArray("blocks");
+                    boolean movedBlock = false;
+                    if (oldBlks != null) {
+                        JSONArray kept = new JSONArray();
+                        for (int i = 0; i < oldBlks.length(); i++) {
+                            JSONObject blk = oldBlks.optJSONObject(i);
+                            if (blk != null && tid.equals(blk.optString("taskId")) && !blk.optBoolean("done", false)) {
+                                movedBlock = true;
+                            } else if (blk != null) {
+                                kept.put(blk);
+                            }
+                        }
+                        if (movedBlock) {
+                            oldPlan.put("blocks", kept);
+                            Store.saveDailyPlan(m, oldPlan);
+                            Calendar fc = Calendar.getInstance();
+                            fc.setTimeInMillis(freeStartMs);
+                            int sMin = fc.get(Calendar.HOUR_OF_DAY) * 60 + fc.get(Calendar.MINUTE);
+                            Store.addDailyPlanBlock(m, nextYmd, sMin, Math.min(1440, sMin + dur),
+                                updated.optString("title"), updated.optString("note", ""), "", tid);
+                        }
+                    }
+                    GrowWidget.refreshAll(m);
+                    if (holder[0] != null) holder[0].dismiss();
+                    m.note(movedBlock ? "已改至无冲突空闲时段，提醒与每日计划已同步更新" : "已改至无冲突空闲时段，提醒已同步重排");
+                    m.home();
+                } catch (Exception ignored) {}
+            });
+            body.addView(conflictWrap, m.vParams(0, 10));
         }
+
+        // Spacious Note Block (tap opens Full-Screen SpaciousWriter!)
+        final String memo = t.optString("note").trim();
+        LinearLayout noteBox = new LinearLayout(m);
+        noteBox.setOrientation(LinearLayout.VERTICAL);
+        noteBox.setBackground(m.round(m.RECESSED, 0, 16));
+        noteBox.setPadding(m.dp(14), m.dp(11), m.dp(14), m.dp(11));
+        CraftViews.attachPressScale(noteBox);
+        LinearLayout noteHead = new LinearLayout(m);
+        noteHead.setGravity(Gravity.CENTER_VERTICAL);
+        TextView nhLbl = m.text(noteHead, "任务备注", 12f, m.ACCENT, true);
+        nhLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        m.text(noteHead, "⤢ 全屏编辑 ›", 11.5f, m.MUTED, false);
+        noteBox.addView(noteHead);
+        TextView noteTv = m.text(noteBox, memo.isEmpty() ? "轻点在全屏纸页写下背景细节、思路或资料…" : memo,
+            13.5f, memo.isEmpty() ? m.MUTED : m.INK, false);
+        noteTv.setLineSpacing(m.dp(3), 1.24f);
+        noteTv.setPadding(0, m.dp(5), 0, 0);
+        noteBox.setOnClickListener(v -> {
+            SpaciousWriter.Config cfg = new SpaciousWriter.Config();
+            cfg.headerLabel = "任务备注 · " + t.optString("title");
+            cfg.saveLabel = "保存备注";
+            cfg.initialBody = t.optString("note", "");
+            cfg.bodyHint = "在宽敞纸页上自由记录任务背景、准备事项、参考要点…";
+            cfg.draftKey = "task_note_" + t.optString("id");
+            SpaciousWriter.open(m, m.th, m.fontScale, cfg, (tOut, bOut) -> {
+                try {
+                    JSONObject copy = new JSONObject(t.toString()).put("note", bOut);
+                    Alarms.db(m).edit().putString(copy.getString("id"), copy.toString()).commit();
+                    if (holder[0] != null) holder[0].dismiss();
+                    m.note("已更新任务备注");
+                    m.home();
+                } catch (Exception ignored) {}
+            }, null);
+        });
+        body.addView(noteBox, m.vParams(0, 10));
 
         if (new TaskSteps(t).total > 0) addChecklist(m, body, t, m::home);
 
@@ -1037,12 +1213,47 @@ public class TabTodo {
         hmLp.setMargins(0, m.dp(8), 0, 0);
         heatCard.addView(hm, hmLp);
 
-        // Quick manual focus check-in button (offline reading / manual habit logging)
-        Button bManualLog = m.styledButton(body, "＋ 补录一次离线专注 / 习惯打卡", m.ACCENT_SOFT, m.ACCENT, 0, 14, 12, 10, v -> {
+        // Quick manual focus check-in + schedule into Daily Plan buttons
+        LinearLayout quickRow = new LinearLayout(m);
+        quickRow.setOrientation(LinearLayout.HORIZONTAL);
+        body.addView(quickRow, m.vParams(0, 10));
+
+        Button bManualLog = m.styledButton(quickRow, "＋ 补录离线专注", m.ACCENT_SOFT, m.ACCENT, 0, 14, 10, 10, v -> {
             if (holder[0] != null) holder[0].dismiss();
             showQuickLogFocusDialog(m, t);
         });
-        bManualLog.setLayoutParams(m.vParams(0, 10));
+        LinearLayout.LayoutParams mlLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mlLp.rightMargin = m.dp(8);
+        bManualLog.setLayoutParams(mlLp);
+
+        Button bToPlan = m.styledButton(quickRow, "◎ 排入每日计划", m.RECESSED, m.INK, 0, 14, 10, 10, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            String ymd = t.optString("plannedDate", "").trim();
+            if (ymd.isEmpty()) ymd = Store.todayDate();
+            String tid = t.optString("id");
+            JSONObject existingPlan = Store.loadDailyPlan(m, ymd);
+            JSONArray existingBlks = existingPlan.optJSONArray("blocks");
+            if (existingBlks != null) {
+                for (int i = 0; i < existingBlks.length(); i++) {
+                    JSONObject blk = existingBlks.optJSONObject(i);
+                    if (blk != null && tid.equals(blk.optString("taskId")) && !blk.optBoolean("done", false)) {
+                        m.note("该任务已在 " + ymd + " 计划中，正在打开规划工作台");
+                        PlanCenter.open(m, 0);
+                        return;
+                    }
+                }
+            }
+            int dur = ScheduleConflict.safeDurationMins(t, "focusMins", 25);
+            long freeStart = ScheduleConflict.findNextFreeSlot(m, Math.max(System.currentTimeMillis(), ScheduleConflict.dayTimeMs(ymd, 9 * 60)), dur, tid, null);
+            Calendar fc = Calendar.getInstance();
+            fc.setTimeInMillis(freeStart);
+            String targetYmd = Store.dateOf(freeStart);
+            int sMin = fc.get(Calendar.HOUR_OF_DAY) * 60 + fc.get(Calendar.MINUTE);
+            Store.addDailyPlanBlock(m, targetYmd, sMin, Math.min(1440, sMin + dur), t.optString("title"), t.optString("note", ""), "", tid);
+            m.note("已排入空闲时段 " + ScheduleConflict.formatDayLabel(targetYmd) + " " + ScheduleConflict.formatMinOfDay(sMin) + "–" + ScheduleConflict.formatMinOfDay(Math.min(1440, sMin + dur)));
+            m.home();
+        });
+        bToPlan.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         // Cumulative Stats + Reminder + Habit Cycle Card (Screenshot 2 bottom card)
         LinearLayout infoCard = new LinearLayout(m);
@@ -1132,6 +1343,337 @@ public class TabTodo {
         goFocusBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         CraftViews.attachPressScale(goFocusBtn);
 
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, false, false);
+        holder[0] = d;
+        m.trackDialog(d);
+        d.show();
+    }
+
+    /**
+     * Direct Claimable Task Detail Sheet (点击待领任务直达详情页 + 自动日程冲突检测 + 引导领取/不领取).
+     * Automatically scans active tasks, daily plan time blocks, and work schedule alarms for the selected time window.
+     */
+    static void showPoolTaskDetailModal(Main m, final JSONObject poolItem) {
+        if (m.isFinishing() || m.isDestroyed() || poolItem == null) return;
+        final AlertDialog[] holder = new AlertDialog[1];
+
+        final int[] selMins = {Math.max(5, Math.min(180, poolItem.optInt("mins", 25)))};
+        long now = System.currentTimeMillis();
+        final long[] selStartMs = {now};
+        final boolean[] addDailyBlock = {true};
+        final boolean[] enableRem = {true};
+        final String[] customNote = {poolItem.optString("hint", "")};
+        final String[] slotTag = {"day"};
+        final String pid = poolItem.optString("id", "");
+
+        ScrollView sv = new ScrollView(m);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout root = new LinearLayout(m);
+        root.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(root);
+
+        // 1. Scenic Editorial Header (seamless mist fade matching showTaskDetailModal)
+        int sceneIdx = Math.floorMod((poolItem.optString("title") + pid).hashCode(), Themes.SCENES.length);
+        Themes.Scene scene = Themes.sceneAt(sceneIdx);
+        FrameLayout headWrap = new FrameLayout(m);
+        headWrap.setBackground(contrastScene(m, scene, 0));
+        root.addView(headWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        int sheetFill = m.liquidGlass ? (m.th.dark ? 0xF21E2834 : 0xF5FFFFFF) : m.ELEVATED;
+        View mistFade = new View(m);
+        mistFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{sheetFill & 0x00FFFFFF, CraftViews.withAlpha(sheetFill, 145), sheetFill}));
+        headWrap.addView(mistFade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m.dp(34), Gravity.BOTTOM));
+
+        LinearLayout head = new LinearLayout(m);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setPadding(m.dp(18), m.dp(20), m.dp(18), m.dp(28));
+        headWrap.addView(head, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout topRow = new LinearLayout(m);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(topRow);
+        TextView tagPill = miniScenicChip(m, "待领任务 · #" + poolItem.optString("topic", "行动"), null);
+        topRow.addView(tagPill);
+        topRow.addView(new View(m), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        if (!pid.isEmpty()) {
+            TextView rmChip = miniScenicChip(m, "移出待领池", v -> {
+                AlertDialog cm = CraftViews.createGlassMenu(m, m.th, m.liquidGlass,
+                    "从待领池移出「" + poolItem.optString("title") + "」？",
+                    new String[]{"确认移出", "暂不移出"}, -1, w -> {
+                        if (w != 0) return;
+                        ArrayList<JSONObject> list = Store.loadPool(m);
+                        list.removeIf(it -> pid.equals(it.optString("id")));
+                        Store.savePool(m, list);
+                        if (holder[0] != null) holder[0].dismiss();
+                        m.note("已从待领池移出");
+                        m.home();
+                    });
+                m.registerDialog(cm);
+                cm.show();
+            });
+            topRow.addView(rmChip);
+        }
+
+        TextView hTitle = m.text(head, poolItem.optString("title"), 21f, Color.WHITE, true);
+        hTitle.setPadding(0, m.dp(10), 0, m.dp(4));
+        hTitle.setShadowLayer(4f, 0f, 1.5f, 0x55000000);
+        final TextView hSub = m.text(head, "", 12.5f, 0xE6FFFFFF, false);
+        hSub.setFontFeatureSettings("tnum");
+
+        // 2. Body
+        LinearLayout body = new LinearLayout(m);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(m.dp(16), m.dp(4), m.dp(16), m.dp(18));
+        root.addView(body);
+
+        // Gentle notice if already claimed today
+        JSONObject claimedTodayTask = findTodayClaimedTask(m, m.loadAllTasks(), pid, poolItem.optString("title", ""));
+        if (claimedTodayTask != null) {
+            TextView dupBanner = m.text(body, "今天已领取过该项（仍在待办中）；若需再安排一段，可直接选择新时段。", 12f, m.ACCENT, false);
+            dupBanner.setBackground(m.round(m.ACCENT_SOFT, 0, 12));
+            dupBanner.setPadding(m.dp(12), m.dp(8), m.dp(12), m.dp(8));
+            dupBanner.setLayoutParams(m.vParams(0, 10));
+        }
+
+        // Task Hint / Customizable Note (tap opens full-screen SpaciousWriter!)
+        LinearLayout noteCard = new LinearLayout(m);
+        noteCard.setOrientation(LinearLayout.VERTICAL);
+        noteCard.setBackground(m.round(m.RECESSED, 0, 16));
+        noteCard.setPadding(m.dp(14), m.dp(11), m.dp(14), m.dp(11));
+        CraftViews.attachPressScale(noteCard);
+        LinearLayout nh = new LinearLayout(m);
+        nh.setGravity(Gravity.CENTER_VERTICAL);
+        m.text(nh, "任务说明与备忘", 12f, m.ACCENT, true).setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        m.text(nh, "⤢ 全屏补充 ›", 11.5f, m.MUTED, false);
+        noteCard.addView(nh);
+        final TextView tvNote = m.text(noteCard, "", 13.5f, m.INK, false);
+        tvNote.setLineSpacing(m.dp(3), 1.24f);
+        tvNote.setPadding(0, m.dp(5), 0, 0);
+        Runnable syncNote = () -> {
+            String n = customNote[0].trim();
+            tvNote.setText(n.isEmpty() ? "轻点在全屏纸页补充你的执行要点或准备清单…" : n);
+            tvNote.setTextColor(n.isEmpty() ? m.MUTED : m.INK);
+        };
+        syncNote.run();
+        noteCard.setOnClickListener(v -> {
+            SpaciousWriter.Config cfg = new SpaciousWriter.Config();
+            cfg.headerLabel = "补充任务说明 · " + poolItem.optString("title");
+            cfg.saveLabel = "完成补充";
+            cfg.initialBody = customNote[0];
+            cfg.bodyHint = "领取前可先记下准备事项、拆分思路或目标要求…";
+            cfg.quickPrompts = new String[]{"起步动作", "准备材料", "完成标准"};
+            cfg.draftKey = "pool_note_" + (pid.isEmpty() ? String.valueOf(Math.floorMod(poolItem.optString("title").hashCode(), 999999)) : pid);
+            SpaciousWriter.open(m, m.th, m.fontScale, cfg, (tOut, bOut) -> {
+                customNote[0] = bOut;
+                syncNote.run();
+            }, null);
+        });
+        body.addView(noteCard, m.vParams(0, 12));
+
+        // 3. Duration Picker
+        m.text(body, "预计投入时长", 12.5f, m.SUB, true).setPadding(m.dp(2), 0, 0, m.dp(6));
+        HorizontalScrollView durScroll = new HorizontalScrollView(m);
+        durScroll.setHorizontalScrollBarEnabled(false);
+        final LinearLayout durRow = new LinearLayout(m);
+        durScroll.addView(durRow);
+        body.addView(durScroll, m.vParams(0, 12));
+
+        // 4. Time Window Picker
+        m.text(body, "计划执行时段（自动检测日程冲突）", 12.5f, m.SUB, true).setPadding(m.dp(2), 0, 0, m.dp(6));
+        HorizontalScrollView slotScroll = new HorizontalScrollView(m);
+        slotScroll.setHorizontalScrollBarEnabled(false);
+        final LinearLayout slotRow = new LinearLayout(m);
+        slotScroll.addView(slotRow);
+        body.addView(slotScroll, m.vParams(0, 10));
+
+        // 5. LIVE Automatic Schedule Conflict Detection Box
+        final LinearLayout conflictBox = new LinearLayout(m);
+        conflictBox.setOrientation(LinearLayout.VERTICAL);
+        body.addView(conflictBox, m.vParams(0, 12));
+
+        // 6. Options: Sync to Daily Plan & Enable Alarm
+        LinearLayout optCard = new LinearLayout(m);
+        optCard.setOrientation(LinearLayout.VERTICAL);
+        optCard.setBackground(m.round(m.RECESSED, 0, 16));
+        optCard.setPadding(m.dp(14), m.dp(4), m.dp(14), m.dp(4));
+        body.addView(optCard, m.vParams(0, 14));
+
+        LinearLayout optPlanRow = new LinearLayout(m);
+        optPlanRow.setGravity(Gravity.CENTER_VERTICAL);
+        optPlanRow.setMinimumHeight(m.dp(44));
+        m.text(optPlanRow, "同步写入每日计划时间块", 13.5f, m.INK, false)
+            .setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final CraftViews.GlassSwitchView swPlan = new CraftViews.GlassSwitchView(m, addDailyBlock[0], m.ACCENT, m.HAIRLINE);
+        optPlanRow.addView(swPlan, new LinearLayout.LayoutParams(m.dp(44), m.dp(26)));
+        optPlanRow.setOnClickListener(v -> {
+            addDailyBlock[0] = !addDailyBlock[0];
+            swPlan.setChecked(addDailyBlock[0]);
+        });
+        optCard.addView(optPlanRow);
+
+        View optDiv = new View(m);
+        optDiv.setBackgroundColor(m.HAIRLINE);
+        optCard.addView(optDiv, new LinearLayout.LayoutParams(-1, 1));
+
+        LinearLayout optRemRow = new LinearLayout(m);
+        optRemRow.setGravity(Gravity.CENTER_VERTICAL);
+        optRemRow.setMinimumHeight(m.dp(44));
+        m.text(optRemRow, "开启准点系统提醒", 13.5f, m.INK, false)
+            .setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final CraftViews.GlassSwitchView swRem = new CraftViews.GlassSwitchView(m, enableRem[0], m.ACCENT, m.HAIRLINE);
+        optRemRow.addView(swRem, new LinearLayout.LayoutParams(m.dp(44), m.dp(26)));
+        optRemRow.setOnClickListener(v -> {
+            enableRem[0] = !enableRem[0];
+            swRem.setChecked(enableRem[0]);
+        });
+        optCard.addView(optRemRow);
+
+        // 7. Guided Claim Decision Footer (暂不领取 vs 确认领取)
+        LinearLayout foot = new LinearLayout(m);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        body.addView(foot);
+
+        Button btnDecline = m.styledButton(foot, "暂不领取", m.RECESSED, m.SUB, 0, 15, 14, 12, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            m.note("已留在待领池，随时可再来查看领取");
+        });
+        LinearLayout.LayoutParams decLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        decLp.rightMargin = m.dp(10);
+        btnDecline.setLayoutParams(decLp);
+        CraftViews.attachPressScale(btnDecline);
+
+        final Button btnClaim = m.styledButton(foot, "✓ 确认领取", m.ACCENT, m.ON_ACCENT, 0, 15, 14, 12, null);
+        btnClaim.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.55f));
+        CraftViews.attachPressScale(btnClaim);
+
+        final int[] durOpts = {10, 15, 20, 25, 35, 45, 60, 90};
+        final int[] activePreset = {0}; // 0=now, 1=+30m, 2=free, 3=eve, 4=tomorrow, 5=custom
+
+        final Runnable[] refreshConflict = new Runnable[1];
+        refreshConflict[0] = () -> {
+            long curNow = System.currentTimeMillis();
+            if (activePreset[0] == 0 && selStartMs[0] < curNow) selStartMs[0] = curNow;
+            long endMs = selStartMs[0] + selMins[0] * 60000L;
+            java.text.SimpleDateFormat hm = new java.text.SimpleDateFormat("HH:mm", Locale.US);
+            String dayTag = ScheduleConflict.formatDayLabel(Store.dateOf(selStartMs[0]));
+            hSub.setText("约 " + selMins[0] + " 分钟 · 计划 " + dayTag + " " + hm.format(new Date(selStartMs[0])) + " – " + hm.format(new Date(endMs)));
+
+            // Refresh duration chips (tonal soft selection to keep single solid CTA discipline)
+            durRow.removeAllViews();
+            for (int dm : durOpts) {
+                boolean on = dm == selMins[0];
+                Button db = m.styledButton(durRow, dm + " 分钟", on ? m.ACCENT_SOFT : m.RECESSED, on ? m.ACCENT : m.SUB, on ? m.ACCENT : 0, 12, 11, 7, v -> {
+                    selMins[0] = dm;
+                    refreshConflict[0].run();
+                });
+                db.setTextSize(12f * m.fontScale);
+                db.setFontFeatureSettings("tnum");
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
+                dlp.rightMargin = m.dp(7);
+                db.setLayoutParams(dlp);
+            }
+
+            // Refresh time slot presets
+            slotRow.removeAllViews();
+            long todayEveMs = ScheduleConflict.dayTimeMs(Store.todayDate(), 20 * 60);
+            String eveLabel = todayEveMs > curNow ? "今晚 20:00" : "明晚 20:00";
+            String customLabel = activePreset[0] == 5
+                ? (dayTag + " " + hm.format(new Date(selStartMs[0])) + " ▾")
+                : "自选时段 ▾";
+            String[] slotNames = {"现在开始", "30 分钟后", "下一个空闲", eveLabel, "明早 09:00", customLabel};
+            for (int i = 0; i < slotNames.length; i++) {
+                final int idx = i;
+                boolean on = activePreset[0] == i;
+                Button sb = m.styledButton(slotRow, slotNames[i], on ? m.ACCENT_SOFT : m.RECESSED, on ? m.ACCENT : m.SUB, on ? m.ACCENT : 0, 12, 11, 7, v -> {
+                    long cur = System.currentTimeMillis();
+                    if (idx == 0) {
+                        activePreset[0] = 0; slotTag[0] = Calendar.getInstance().get(Calendar.HOUR_OF_DAY) >= 19 ? "evening" : "day";
+                        selStartMs[0] = cur; refreshConflict[0].run();
+                    } else if (idx == 1) {
+                        activePreset[0] = 1; selStartMs[0] = cur + 30L * 60000L;
+                        Calendar c1 = Calendar.getInstance(); c1.setTimeInMillis(selStartMs[0]);
+                        slotTag[0] = c1.get(Calendar.HOUR_OF_DAY) >= 19 ? "evening" : "day";
+                        refreshConflict[0].run();
+                    } else if (idx == 2) {
+                        activePreset[0] = 2;
+                        selStartMs[0] = ScheduleConflict.findNextFreeSlot(m, cur, selMins[0], null, null);
+                        Calendar c2 = Calendar.getInstance(); c2.setTimeInMillis(selStartMs[0]);
+                        slotTag[0] = c2.get(Calendar.HOUR_OF_DAY) >= 19 ? "evening" : "day";
+                        refreshConflict[0].run();
+                    } else if (idx == 3) {
+                        activePreset[0] = 3; slotTag[0] = "evening";
+                        long eve = ScheduleConflict.dayTimeMs(Store.todayDate(), 20 * 60);
+                        selStartMs[0] = eve > cur ? eve : ScheduleConflict.dayTimeMs(Store.shiftDate(Store.todayDate(), 1), 20 * 60);
+                        refreshConflict[0].run();
+                    } else if (idx == 4) {
+                        activePreset[0] = 4; slotTag[0] = "day";
+                        selStartMs[0] = ScheduleConflict.dayTimeMs(Store.shiftDate(Store.todayDate(), 1), 9 * 60);
+                        refreshConflict[0].run();
+                    } else {
+                        Calendar cal = Calendar.getInstance();
+                        cal.setTimeInMillis(selStartMs[0]);
+                        DatePickerDialog dpd = new DatePickerDialog(m, (dpv, y, mo, day) -> {
+                            new TimePickerDialog(m, (tpv, hh, mm) -> {
+                                Calendar pick = Calendar.getInstance();
+                                pick.set(y, mo, day, hh, mm, 0);
+                                pick.set(Calendar.MILLISECOND, 0);
+                                long pickedMs = pick.getTimeInMillis();
+                                long nowPick = System.currentTimeMillis();
+                                if (pickedMs < nowPick) {
+                                    pickedMs = nowPick;
+                                    m.note("所选时间已过，已自动调整为现在开始");
+                                }
+                                activePreset[0] = 5;
+                                Calendar c5 = Calendar.getInstance(); c5.setTimeInMillis(pickedMs);
+                                slotTag[0] = c5.get(Calendar.HOUR_OF_DAY) >= 19 ? "evening" : "day";
+                                selStartMs[0] = pickedMs;
+                                refreshConflict[0].run();
+                            }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), true).show();
+                        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH));
+                        dpd.getDatePicker().setMinDate(ScheduleConflict.dayStartMs(Store.todayDate()));
+                        dpd.show();
+                    }
+                });
+                sb.setTextSize(12f * m.fontScale);
+                sb.setFontFeatureSettings("tnum");
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
+                slp.rightMargin = m.dp(7);
+                sb.setLayoutParams(slp);
+            }
+
+            // Run live automatic schedule conflict detection
+            conflictBox.removeAllViews();
+            ScheduleConflict.Report rep = ScheduleConflict.check(m, selStartMs[0], endMs, null, null);
+            PlanCenter.renderConflictBanner(m, conflictBox, rep, freeStartMs -> {
+                activePreset[0] = 2;
+                selStartMs[0] = freeStartMs;
+                Calendar fc = Calendar.getInstance(); fc.setTimeInMillis(freeStartMs);
+                slotTag[0] = fc.get(Calendar.HOUR_OF_DAY) >= 19 ? "evening" : "day";
+                refreshConflict[0].run();
+            });
+
+            int rip = m.th.dark ? 0x22FFFFFF : 0x1A000000;
+            if (rep.hasConflicts()) {
+                btnClaim.setText("仍按此时段领取");
+                btnClaim.setBackground(m.ripple(m.AMBER_BG, 0, 15, rip));
+                btnClaim.setTextColor(m.AMBER_INK);
+            } else {
+                btnClaim.setText("✓ 确认领取到计划");
+                btnClaim.setBackground(m.ripple(m.ACCENT, 0, 15, rip));
+                btnClaim.setTextColor(m.ON_ACCENT);
+            }
+        };
+
+        btnClaim.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            long finalStart = activePreset[0] == 0 ? System.currentTimeMillis() : selStartMs[0];
+            if (holder[0] != null) holder[0].dismiss();
+            m.claimPoolItem(poolItem, slotTag[0], finalStart, selMins[0], enableRem[0], addDailyBlock[0], customNote[0], true);
+        });
+
+        refreshConflict[0].run();
         AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, false, false);
         holder[0] = d;
         m.trackDialog(d);
@@ -1251,27 +1793,32 @@ public class TabTodo {
         TextView h1 = m.text(top, "待办集", 24, m.INK, true);
         h1.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button addBtn = m.styledButton(top, m.setsSubTab == 0 ? "＋ 新建待办集" : "＋ 新增微行动",
+        String topBtnTxt = m.setsSubTab == 0 ? "＋ 新建待办集" : (m.setsSubTab == 1 ? "＋ 新增微行动" : "＋ 新建规划");
+        Button addBtn = m.styledButton(top, topBtnTxt,
             m.ACCENT_SOFT, m.ACCENT, 0, 14, 12, 7,
-            v -> { if (m.setsSubTab == 0) showAddSetDialog(m); else m.showAddPoolDialog(); });
+            v -> {
+                if (m.setsSubTab == 0) showAddSetDialog(m);
+                else if (m.setsSubTab == 1) m.showAddPoolDialog();
+                else PlanCenter.showGoalEditor(m, null, () -> m.home());
+            });
         addBtn.setTextSize(12);
 
-        // Segmented pill switch: 我的待办集 | 灵感待领池
+        // Segmented pill switch: 我的待办集 | 灵感待领池 | 规划蓝图
         LinearLayout seg = new LinearLayout(m);
         seg.setOrientation(LinearLayout.HORIZONTAL);
         seg.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 14));
         seg.setPadding(m.dp(4), m.dp(4), m.dp(4), m.dp(4));
         m.page.addView(seg, m.vParams(0, 14));
 
-        String[] segNames = {"我的待办集", "灵感待领池"};
-        for (int i = 0; i < 2; i++) {
+        String[] segNames = {"我的待办集", "灵感待领池", "规划蓝图"};
+        for (int i = 0; i < segNames.length; i++) {
             final int idx = i;
             boolean on = m.setsSubTab == idx;
-            Button sb = m.styledButton(seg, segNames[i], on ? m.ACCENT : Color.TRANSPARENT, on ? m.ON_ACCENT : m.SUB, 0, 11, 10, 8, v -> {
+            Button sb = m.styledButton(seg, segNames[i], on ? m.ACCENT : Color.TRANSPARENT, on ? m.ON_ACCENT : m.SUB, 0, 11, 8, 8, v -> {
                 m.setsSubTab = idx;
                 m.home();
             });
-            sb.setTextSize(13);
+            sb.setTextSize(12.5f);
             sb.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
 
@@ -1345,32 +1892,47 @@ public class TabTodo {
                         v -> chooseMembers(m, s)).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
                 }
             }
-        } else {
-            // Classic Curated Micro-Action Claiming Pool
+        } else if (m.setsSubTab == 1) {
+            // Curated Claiming Pool — Tap any card directly opens Task Detail + Automatic Conflict Check
+            TextView tip = m.text(m.page, "轻点任意待领任务直达详情页，自动核对目标时段是否有其他安排，再从容决定领取或暂留。", 12.5f, m.SUB, false);
+            tip.setBackground(m.round(m.RECESSED, 0, 14));
+            tip.setPadding(m.dp(14), m.dp(10), m.dp(14), m.dp(10));
+            tip.setLayoutParams(m.vParams(0, 12));
+
             ArrayList<JSONObject> pool = Store.loadPool(m);
-            for (JSONObject p : pool) {
+            ArrayList<JSONObject> allTasksNow = m.loadAllTasks();
+            for (final JSONObject p : pool) {
                 LinearLayout card = new LinearLayout(m);
                 card.setOrientation(LinearLayout.VERTICAL);
-                card.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 16));
+                card.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
                 card.setPadding(m.dp(16), m.dp(14), m.dp(16), m.dp(14));
+                CraftViews.applyTintedShadow(card, m.th, 2);
+                CraftViews.attachPressScale(card);
+                card.setOnClickListener(v -> showPoolTaskDetailModal(m, p));
                 m.page.addView(card, m.vParams(0, 10));
 
-                m.text(card, "#" + p.optString("topic") + " · 约 " + p.optInt("mins", 20) + " 分钟", 11.5f, m.ACCENT, true);
-                m.text(card, p.optString("title"), 15.5f, m.INK, true).setPadding(0, m.dp(3), 0, m.dp(3));
-                String hint = p.optString("hint");
-                if (!hint.isEmpty()) m.text(card, hint, 12.5f, m.MUTED, false);
+                LinearLayout metaRow = new LinearLayout(m);
+                metaRow.setGravity(Gravity.CENTER_VERTICAL);
+                TextView pMeta = m.text(metaRow, "#" + p.optString("topic", "行动") + " · 约 " + ScheduleConflict.safeDurationMins(p, "mins", 25) + " 分钟", 11.5f, m.ACCENT, true);
+                pMeta.setFontFeatureSettings("tnum");
+                pMeta.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                if (findTodayClaimedTask(m, allTasksNow, p.optString("id", ""), p.optString("title", "")) != null) {
+                    TextView claimedTag = m.text(metaRow, "今日已领", 11f, m.ACCENT, true);
+                    claimedTag.setBackground(m.round(m.ACCENT_SOFT, 0, 9));
+                    claimedTag.setPadding(m.dp(8), m.dp(3), m.dp(8), m.dp(3));
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+                    clp.rightMargin = m.dp(8);
+                    claimedTag.setLayoutParams(clp);
+                }
+                m.text(metaRow, "查看与领取 ›", 11.5f, m.MUTED, false);
+                card.addView(metaRow);
 
-                LinearLayout btns = new LinearLayout(m);
-                btns.setOrientation(LinearLayout.HORIZONTAL);
-                card.addView(btns, m.vParams(10, 0));
-                Button cDay = m.styledButton(btns, "领入今日待办", m.ACCENT_SOFT, m.ACCENT, 0, 10, 12, 6, v -> m.claimPoolItem(p, "day"));
-                cDay.setTextSize(12);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.setMargins(0, 0, m.dp(8), 0);
-                cDay.setLayoutParams(lp);
-                Button cEve = m.styledButton(btns, "放到今晚留白", m.RECESSED, m.EVENING, 0, 10, 12, 6, v -> m.claimPoolItem(p, "evening"));
-                cEve.setTextSize(12);
+                m.text(card, p.optString("title"), 16f, m.INK, true).setPadding(0, m.dp(6), 0, m.dp(3));
+                String hint = p.optString("hint");
+                if (!hint.isEmpty()) m.text(card, hint, 12.5f, m.SUB, false);
             }
+        } else {
+            PlanCenter.renderInlineTab(m, m.page);
         }
     }
 
@@ -1572,7 +2134,21 @@ public class TabTodo {
             TaskSearch.open(m);
         });
 
-        Button bWork = m.styledButton(box, "⏰  定时工作与截止预警", m.ACCENT_SOFT, m.ACCENT, 0, 14, 14, 12, v -> {
+        Button bPlanCenter = m.styledButton(box, "◎  每日计划与长期规划工作台", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 12, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            PlanCenter.open(m, 0);
+        });
+        bPlanCenter.setLayoutParams(m.vParams(0, 8));
+
+        Button bPool = m.styledButton(box, "✦  待领任务池（详情与日程冲突检测）", m.ACCENT_SOFT, m.ACCENT, 0, 14, 14, 12, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            m.tab = 1;
+            m.setsSubTab = 1;
+            m.home();
+        });
+        bPool.setLayoutParams(m.vParams(0, 8));
+
+        Button bWork = m.styledButton(box, "◷  定时工作与截止预警", m.RECESSED, m.INK, 0, 14, 14, 12, v -> {
             if (holder[0] != null) holder[0].dismiss();
             WorkSchedule.showCenterSheet(m);
         });
@@ -1633,7 +2209,7 @@ public class TabTodo {
                 LinearLayout card = new LinearLayout(m);
                 card.setOrientation(LinearLayout.HORIZONTAL);
                 card.setGravity(Gravity.CENTER_VERTICAL);
-                card.setBackground(new CraftViews.ScenicCardDrawable(Themes.sceneAt(i + 2), m.dp(14)));
+                card.setBackground(contrastScene(m, Themes.sceneAt(i + 2), 14));
                 card.setPadding(m.dp(16), m.dp(14), m.dp(16), m.dp(14));
                 box.addView(card, m.vParams(0, 10));
 
@@ -1676,32 +2252,55 @@ public class TabTodo {
 
     static void showAddCountdownDialog(Main m) {
         if (m.isFinishing() || m.isDestroyed()) return;
+        ScrollView sv = new ScrollView(m);
         LinearLayout form = new LinearLayout(m);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(16));
+        sv.addView(form);
         m.text(form, "添加未来倒计时", 16.5f, m.INK, true).setPadding(0, 0, 0, m.dp(10));
 
         EditText etName = new EditText(m);
-        etName.setSingleLine(true);
+        etName.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        etName.setMaxLines(3);
+        etName.setHorizontallyScrolling(false);
+        etName.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         etName.setHint("名称，如「重要考试」「项目上线」");
         etName.setTextColor(m.INK); etName.setHintTextColor(m.MUTED);
         etName.setBackground(m.round(m.RECESSED, m.HAIRLINE, 12));
         etName.setPadding(m.dp(12), m.dp(11), m.dp(12), m.dp(11));
         form.addView(etName, m.vParams(0, 10));
 
-        EditText etNote = new EditText(m);
-        etNote.setSingleLine(true);
-        etNote.setHint("备注，如「稳步推进每一天」（可选）");
-        etNote.setTextColor(m.INK); etNote.setHintTextColor(m.MUTED);
-        etNote.setBackground(m.round(m.RECESSED, m.HAIRLINE, 12));
-        etNote.setPadding(m.dp(12), m.dp(11), m.dp(12), m.dp(11));
-        form.addView(etNote, m.vParams(0, 12));
+        final String[] cdNoteHolder = {""};
+        TextView noteBtn = new TextView(m);
+        noteBtn.setTextSize(13.5f * m.fontScale);
+        noteBtn.setBackground(m.round(m.RECESSED, m.HAIRLINE, 12));
+        noteBtn.setPadding(m.dp(14), m.dp(11), m.dp(14), m.dp(11));
+        Runnable syncCdNote = () -> {
+            String nv = cdNoteHolder[0].trim();
+            noteBtn.setText(nv.isEmpty() ? "⤢ 写一句给未来自己的备注（全屏纸页，可选） ›" : nv);
+            noteBtn.setTextColor(nv.isEmpty() ? m.MUTED : m.INK);
+        };
+        syncCdNote.run();
+        noteBtn.setOnClickListener(v -> {
+            SpaciousWriter.Config cfg = new SpaciousWriter.Config();
+            cfg.headerLabel = "未来倒计时备注";
+            cfg.saveLabel = "完成编辑";
+            cfg.initialBody = cdNoteHolder[0];
+            cfg.bodyHint = "写下这个日子对你的意义、阶段目标或一句鼓励…";
+            cfg.draftKey = "new_countdown_note";
+            SpaciousWriter.open(m, m.th, m.fontScale, cfg, (tOut, bOut) -> {
+                cdNoteHolder[0] = bOut;
+                syncCdNote.run();
+            }, null);
+        });
+        form.addView(noteBtn, m.vParams(0, 12));
 
         final Calendar target = Calendar.getInstance();
         target.add(Calendar.DAY_OF_MONTH, 30);
         target.set(Calendar.HOUR_OF_DAY, 23); target.set(Calendar.MINUTE, 59); target.set(Calendar.SECOND, 0);
 
         Button dateBtn = m.styledButton(form, "目标日期：" + Store.dateOf(target.getTimeInMillis()) + "  ›", m.ACCENT_SOFT, m.ACCENT, 0, 12, 12, 10, null);
+        dateBtn.setFontFeatureSettings("tnum");
         dateBtn.setOnClickListener(v -> new DatePickerDialog(m, (p, y, mo, dy) -> {
             target.set(y, mo, dy);
             dateBtn.setText("目标日期：" + Store.dateOf(target.getTimeInMillis()) + "  ›");
@@ -1715,7 +2314,7 @@ public class TabTodo {
                 JSONObject item = new JSONObject()
                     .put("id", "cd_" + UUID.randomUUID().toString().substring(0, 8))
                     .put("title", name)
-                    .put("note", etNote.getText().toString().trim())
+                    .put("note", cdNoteHolder[0].trim())
                     .put("targetDate", Store.dateOf(target.getTimeInMillis()))
                     .put("targetMs", target.getTimeInMillis())
                     .put("createdAt", System.currentTimeMillis());
@@ -1727,7 +2326,7 @@ public class TabTodo {
         });
         saveBtn.setLayoutParams(m.vParams(14, 2));
 
-        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, form, true, true);
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
         holder[0] = d;
         m.trackDialog(d);
         d.show();

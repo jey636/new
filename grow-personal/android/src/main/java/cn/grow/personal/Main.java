@@ -97,6 +97,17 @@ public class Main extends Activity {
     boolean backRegistered = false;
     String shellStyle = "", quickNote = "";
     Dialog activeDialog = null;
+    final LinkedHashSet<Dialog> openDialogs = new LinkedHashSet<>();
+
+    void registerDialog(Dialog d) {
+        if (d == null) return;
+        Iterator<Dialog> it = openDialogs.iterator();
+        while (it.hasNext()) {
+            Dialog existing = it.next();
+            if (existing == null || !existing.isShowing()) it.remove();
+        }
+        openDialogs.add(d);
+    }
 
     private final Runnable hideToastTask = () -> {
         if (glassToast != null) {
@@ -165,6 +176,7 @@ public class Main extends Activity {
             try { activeDialog.dismiss(); } catch (Throwable ignored) {}
         }
         activeDialog = d;
+        registerDialog(d);
     }
 
     Drawable round(int fill, int stroke, int radiusDp) {
@@ -180,14 +192,35 @@ public class Main extends Activity {
     }
 
     TextView text(ViewGroup parent, String s, float sp, int color, boolean bold) {
+        TextView v = text(s, sp, color, bold);
+        parent.addView(v);
+        return v;
+    }
+
+    TextView text(String s, float sp, int color, boolean bold) {
         TextView v = new TextView(this);
         v.setText(s);
         v.setTextSize(sp * fontScale);
         v.setTextColor(color);
         v.setIncludeFontPadding(false);
         if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);
-        parent.addView(v);
         return v;
+    }
+
+    Button styledButton(String s, int bg, int fg, int stroke, int radiusDp, float textSp, boolean bold) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setAllCaps(false);
+        b.setTextColor(fg);
+        b.setTextSize(textSp * fontScale);
+        if (bold) b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setIncludeFontPadding(false);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(ripple(bg, stroke, radiusDp, 0x1A000000));
+        b.setStateListAnimator(null);
+        b.setMinHeight(0); b.setMinimumHeight(0);
+        b.setMinWidth(0); b.setMinimumWidth(0);
+        return b;
     }
 
     Button styledButton(ViewGroup parent, String s, int bg, int fg, int stroke, int radiusDp, int padH, int padV, View.OnClickListener click) {
@@ -508,6 +541,12 @@ public class Main extends Activity {
             try { activeDialog.dismiss(); } catch (Throwable ignored) {}
         }
         activeDialog = null;
+        for (Dialog dlg : new ArrayList<>(openDialogs)) {
+            if (dlg != null && dlg.isShowing()) {
+                try { dlg.dismiss(); } catch (Throwable ignored) {}
+            }
+        }
+        openDialogs.clear();
         super.onDestroy();
     }
 
@@ -751,18 +790,24 @@ public class Main extends Activity {
         root.setOnApplyWindowInsetsListener((v, in) -> {
             if (in == null) return null;
             try {
-                int l, t, r, b;
+                int l, t, r, b, imeB = 0;
                 if (Build.VERSION.SDK_INT >= 30) {
                     Insets sb = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    Insets ime = in.getInsets(WindowInsets.Type.ime());
                     l = sb.left; t = sb.top; r = sb.right; b = sb.bottom;
+                    imeB = ime.bottom;
                 } else {
                     l = in.getSystemWindowInsetLeft(); t = in.getSystemWindowInsetTop();
                     r = in.getSystemWindowInsetRight(); b = in.getSystemWindowInsetBottom();
                 }
                 topSysInset = t;
+                int padBot = Math.max(b, imeB);
                 if (scroll.getPaddingLeft() != l || scroll.getPaddingTop() != t
-                        || scroll.getPaddingRight() != r || scroll.getPaddingBottom() != b) {
-                    scroll.setPadding(l, t, r, b);
+                        || scroll.getPaddingRight() != r || scroll.getPaddingBottom() != padBot) {
+                    scroll.setPadding(l, t, r, padBot);
+                }
+                if (dockWrap != null) {
+                    dockWrap.setVisibility(imeB > dp(80) ? View.GONE : View.VISIBLE);
                 }
                 ViewGroup.LayoutParams rawLp = dockWrap.getLayoutParams();
                 if (rawLp instanceof FrameLayout.LayoutParams) {
@@ -889,67 +934,133 @@ public class Main extends Activity {
     }
 
     void claimPoolItem(JSONObject p, String slot) {
+        long now = System.currentTimeMillis();
+        int mins = ScheduleConflict.safeDurationMins(p, "mins", 25);
+        long startMs = "evening".equals(slot)
+            ? Math.max(now + 15 * 60000L, ScheduleConflict.dayTimeMs(Store.todayDate(), 20 * 60))
+            : now;
+        claimPoolItem(p, slot, startMs, mins, true, false, p.optString("hint", ""), true);
+    }
+
+    void claimPoolItem(JSONObject p, String slot, long startMs, int mins, boolean enableReminder, boolean addToDailyPlan, String customNote, boolean jumpToHome) {
         try {
             long now = System.currentTimeMillis();
-            int mins = Math.max(5, p.optInt("mins", 25));
-            long end = now + Math.max(45, mins + 20) * 60000L;
+            int safeMins = Math.max(5, Math.min(480, mins <= 0 ? 25 : mins));
+            long safeStart = Math.max(now, startMs);
+            long end = safeStart + safeMins * 60000L;
+            String plannedYmd = Store.dateOf(safeStart);
             JSONArray leads = new JSONArray();
-            JSONArray rawLeads = p.optJSONArray("leads");
-            if (rawLeads != null) {
-                for (int i = 0; i < rawLeads.length(); i++) {
-                    int lm = rawLeads.optInt(i);
-                    if (end - lm * 60000L > now) leads.put(lm);
+            if (enableReminder) {
+                JSONArray rawLeads = p.optJSONArray("leads");
+                if (rawLeads != null) {
+                    for (int i = 0; i < rawLeads.length(); i++) {
+                        int lm = rawLeads.optInt(i);
+                        if (end - lm * 60000L > now) leads.put(lm);
+                    }
+                }
+                if (leads.length() == 0 && end > now + 60000L) {
+                    int fallbackLead = (end - 10 * 60000L > now) ? 10 : 1;
+                    if (end - fallbackLead * 60000L > now) leads.put(fallbackLead);
                 }
             }
             String id = UUID.randomUUID().toString();
-            int nextScene = Math.abs(id.hashCode()) % Themes.SCENES.length;
+            int nextScene = Math.floorMod(id.hashCode(), Themes.SCENES.length);
+            String finalNote = customNote == null ? p.optString("hint", "") : customNote.trim();
+            Calendar sc = Calendar.getInstance();
+            sc.setTimeInMillis(safeStart);
+            String finalSlot = (slot == null || slot.isEmpty())
+                ? (sc.get(Calendar.HOUR_OF_DAY) >= 19 ? "evening" : "day")
+                : slot;
             JSONObject row = new JSONObject()
                 .put("id", id).put("title", p.optString("title"))
                 .put("topic", p.optString("topic", "行动"))
-                .put("slot", slot).put("focused", false).put("note", p.optString("hint", ""))
+                .put("slot", finalSlot)
+                .put("poolId", p.optString("id", ""))
+                .put("focused", false).put("note", finalNote)
                 .put("end", end).put("done", false).put("leads", leads)
-                .put("focusMins", mins).put("isHabit", false).put("habitGoalMins", 0)
-                .put("scene", nextScene).put("hasDeadline", leads.length() > 0)
-                .put("setId", "").put("createdAt", now).put("sortOrder", 0).put("plannedDate", Store.todayDate());
-            if (leads.length() > 0) Alarms.plan(this, row, false);
+                .put("focusMins", safeMins).put("isHabit", false).put("habitGoalMins", 0)
+                .put("scene", nextScene).put("hasDeadline", true)
+                .put("setId", "").put("createdAt", now).put("sortOrder", 0).put("plannedDate", plannedYmd);
+            if (enableReminder && leads.length() > 0) Alarms.plan(this, row, false);
             Alarms.db(this).edit().putString(id, row.toString()).commit();
+            if (addToDailyPlan) {
+                int sMin = sc.get(Calendar.HOUR_OF_DAY) * 60 + sc.get(Calendar.MINUTE);
+                int rawEnd = sMin + safeMins;
+                if (rawEnd <= 1440) {
+                    Store.addDailyPlanBlock(this, plannedYmd, sMin, rawEnd, p.optString("title"), finalNote, "", id);
+                } else {
+                    if (sMin < 1435) Store.addDailyPlanBlock(this, plannedYmd, sMin, 1440, p.optString("title"), finalNote, "", id);
+                    int overflow = rawEnd - 1440;
+                    if (overflow >= 5) Store.addDailyPlanBlock(this, Store.shiftDate(plannedYmd, 1), 0, Math.min(1440, overflow), p.optString("title"), finalNote, "", id);
+                }
+            }
             GrowWidget.refreshAll(this);
-            filterSetId = "";
-            todoFilter = 0;
-            tab = 0;
-            note("已领入待办并生成风景卡片");
+            if (jumpToHome) {
+                filterSetId = "";
+                todoFilter = 0;
+                tab = 0;
+            }
+            note(addToDailyPlan ? "已领取到待办并写入每日计划时间块" : "已领入待办并生成风景卡片");
             home();
         } catch (Exception e) { note(e.getMessage()); }
     }
 
     void showAddPoolDialog() {
         if (isFinishing() || isDestroyed()) return;
+        ScrollView sv = new ScrollView(this);
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(10), dp(20), dp(18));
+        sv.addView(form);
 
         text(form, "新增灵感微行动", 17, INK, true).setPadding(0, 0, 0, dp(12));
         text(form, "微行动名称", 13, SUB, true);
         EditText etTitle = new EditText(this);
-        etTitle.setSingleLine(true); etTitle.setTextColor(INK); etTitle.setHintTextColor(MUTED);
+        etTitle.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        etTitle.setMaxLines(3); etTitle.setHorizontallyScrolling(false);
+        etTitle.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        etTitle.setTextColor(INK); etTitle.setHintTextColor(MUTED);
         etTitle.setHint("例如：安静阅读十页");
         etTitle.setBackground(round(RECESSED, HAIRLINE, 12));
         etTitle.setPadding(dp(12), dp(10), dp(12), dp(10));
         form.addView(etTitle, vParams(6, 12));
 
-        text(form, "轻提示（可选）", 13, SUB, true);
-        EditText etHint = new EditText(this);
-        etHint.setSingleLine(true); etHint.setTextColor(INK); etHint.setHintTextColor(MUTED);
-        etHint.setHint("给自己一句温和的话");
-        etHint.setBackground(round(RECESSED, HAIRLINE, 12));
-        etHint.setPadding(dp(12), dp(10), dp(12), dp(10));
-        form.addView(etHint, vParams(6, 14));
+        text(form, "轻提示 / 备忘（可选）", 13, SUB, true);
+        final String[] hintHolder = {""};
+        TextView hintCard = new TextView(this);
+        hintCard.setTextSize(13.5f * fontScale);
+        hintCard.setBackground(round(RECESSED, HAIRLINE, 12));
+        hintCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        Runnable syncHint = () -> {
+            if (hintHolder[0].isEmpty()) {
+                hintCard.setText("⤢ 给自己写一句温和的提醒（点击全屏书写） ›");
+                hintCard.setTextColor(MUTED);
+            } else {
+                hintCard.setText(hintHolder[0]);
+                hintCard.setTextColor(INK);
+            }
+        };
+        syncHint.run();
+        hintCard.setOnClickListener(v -> {
+            SpaciousWriter.Config cfg = new SpaciousWriter.Config();
+            cfg.headerLabel = "微行动轻提示";
+            cfg.saveLabel = "完成编辑";
+            cfg.initialBody = hintHolder[0];
+            cfg.bodyHint = "写下开始这件微行动前，最想对自己说的一句话…";
+            cfg.quickPrompts = new String[]{"起步动作", "温和提醒", "完成标准"};
+            cfg.draftKey = "new_pool_hint";
+            SpaciousWriter.open(this, th, fontScale, cfg, (tOut, bOut) -> {
+                hintHolder[0] = bOut;
+                syncHint.run();
+            }, null);
+        });
+        form.addView(hintCard, vParams(6, 14));
 
         LinearLayout acts = new LinearLayout(this);
         acts.setOrientation(LinearLayout.HORIZONTAL);
         form.addView(acts);
 
-        final AlertDialog d = CraftViews.createGlassSheet(this, th, liquidGlass, form, true, true);
+        final AlertDialog d = CraftViews.createGlassSheet(this, th, liquidGlass, sv, true, true);
         Button cancel = styledButton(acts, "取消", RECESSED, SUB, 0, 14, 14, 10, v -> d.dismiss());
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         cLp.setMargins(0, 0, dp(10), 0);
@@ -963,7 +1074,7 @@ public class Main extends Activity {
                 list.add(0, new JSONObject()
                     .put("id", "p_" + UUID.randomUUID().toString().substring(0, 8))
                     .put("title", t).put("topic", "觉察").put("mins", 25)
-                    .put("leads", new JSONArray().put(10)).put("hint", etHint.getText().toString().trim()));
+                    .put("leads", new JSONArray().put(10)).put("hint", hintHolder[0].trim()));
                 Store.savePool(this, list);
                 d.dismiss();
                 home();
@@ -1010,7 +1121,10 @@ public class Main extends Activity {
         text(form, old == null ? "新建待办 / 习惯" : "编辑待办 / 习惯", 17.5f, INK, true).setPadding(0, 0, 0, dp(12));
         text(form, "待办 / 习惯名称", 13, SUB, true);
         EditText title = new EditText(this);
-        title.setSingleLine(true);
+        title.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        title.setMaxLines(3);
+        title.setHorizontallyScrolling(false);
+        title.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         title.setHint("例如：深度阅读、准备周报、每日英语");
         title.setHintTextColor(MUTED); title.setTextColor(INK); title.setTextSize(15);
         title.setBackground(round(RECESSED, HAIRLINE, 12));
@@ -1095,16 +1209,24 @@ public class Main extends Activity {
             if (Build.VERSION.SDK_INT >= 30) moreButton.setStateDescription(open ? "已展开" : "已收起");
         });
 
-        text(more, "子步骤清单（每行一条，可选）", 13, SUB, true);
+        final String[] taskNoteHolder = {old != null ? old.optString("note", "") : ""};
+        LinearLayout subHead = new LinearLayout(this);
+        subHead.setGravity(Gravity.CENTER_VERTICAL);
+        more.addView(subHead);
+        TextView subLbl = text(subHead, "子步骤清单（每行一条，可选）", 13, SUB, true);
+        subLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button fullSubBtn = styledButton(subHead, "⤢ 全屏编辑", ACCENT_SOFT, ACCENT, 0, 10, 10, 5, null);
+        fullSubBtn.setTextSize(11.5f * fontScale);
+
         EditText etSubs = new EditText(this);
         etSubs.setContentDescription("子步骤内容");
-        etSubs.setMinLines(2);
-        etSubs.setMaxLines(5);
+        etSubs.setMinLines(3);
+        etSubs.setMaxLines(10);
         etSubs.setGravity(Gravity.TOP | Gravity.START);
         etSubs.setHint("例如：\n阅读第 3 章并画重点\n整理 3 张读书卡片");
         etSubs.setHintTextColor(MUTED); etSubs.setTextColor(INK); etSubs.setTextSize(13.5f);
         etSubs.setBackground(round(RECESSED, HAIRLINE, 12));
-        etSubs.setPadding(dp(12), dp(9), dp(12), dp(9));
+        etSubs.setPadding(dp(12), dp(10), dp(12), dp(10));
         final HashMap<String, ArrayDeque<Boolean>> oldSubDone = new HashMap<>();
         if (old != null && old.optJSONArray("subtasks") != null) {
             JSONArray sa = old.optJSONArray("subtasks");
@@ -1120,7 +1242,38 @@ public class Main extends Activity {
             }
             etSubs.setText(sb.toString());
         }
-        more.addView(etSubs, vParams(6, 12));
+        final String taskDraftSuffix = old != null ? old.optString("id", "edit") : "new";
+        fullSubBtn.setOnClickListener(v -> {
+            SpaciousWriter.Config cfg = new SpaciousWriter.Config();
+            cfg.headerLabel = "编辑子步骤（每行一条）";
+            cfg.saveLabel = "完成";
+            cfg.initialBody = etSubs.getText().toString();
+            cfg.bodyHint = "每行写一个步骤，最多 20 条…";
+            cfg.draftKey = "task_subs_" + taskDraftSuffix;
+            SpaciousWriter.open(this, th, fontScale, cfg, (tOut, bOut) -> etSubs.setText(bOut), null);
+        });
+        more.addView(etSubs, vParams(6, 10));
+
+        Button noteFullBtn = styledButton(more, "", RECESSED, SUB, 0, 12, 14, 10, null);
+        noteFullBtn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        noteFullBtn.setLayoutParams(vParams(0, 12));
+        Runnable syncNoteLabel = () -> {
+            String nv = taskNoteHolder[0].trim();
+            noteFullBtn.setText(nv.isEmpty() ? "⤢ 编写任务备注（全屏舒展纸页） ›" : "⤢ 任务备注：" + (nv.length() > 24 ? nv.substring(0, 24) + "…" : nv) + " ›");
+        };
+        syncNoteLabel.run();
+        noteFullBtn.setOnClickListener(v -> {
+            SpaciousWriter.Config cfg = new SpaciousWriter.Config();
+            cfg.headerLabel = "任务备注";
+            cfg.saveLabel = "完成编辑";
+            cfg.initialBody = taskNoteHolder[0];
+            cfg.bodyHint = "记录任务背景、资料链接、关键要点，不受方格限制…";
+            cfg.draftKey = "task_edit_note_" + taskDraftSuffix;
+            SpaciousWriter.open(this, th, fontScale, cfg, (tOut, bOut) -> {
+                taskNoteHolder[0] = bOut;
+                syncNoteLabel.run();
+            }, null);
+        });
 
         // Scenic Card Art Selector
         text(more, "风景画卷背景", 13, SUB, true);
@@ -1224,7 +1377,7 @@ public class Main extends Activity {
                     .put("id", id).put("end", end).put("title", name).put("done", old != null && old.optBoolean("done"))
                     .put("slot", old == null ? "day" : old.optString("slot", "day")).put("topic", old != null ? old.optString("topic", "专注") : "专注")
                     .put("focused", old != null && old.optBoolean("focused"))
-                    .put("note", old != null ? old.optString("note", "") : "")
+                    .put("note", taskNoteHolder[0].trim())
                     .put("leads", leadsOut)
                     .put("subtasks", subsOut)
                     .put("focusMins", selMins[0])
@@ -1382,15 +1535,22 @@ public class Main extends Activity {
         editor.setBackgroundColor(ELEVATED);
         dialog.setContentView(editor);
         Window window = dialog.getWindow();
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        window.setBackgroundDrawable(new ColorDrawable(ELEVATED));
-        if (Build.VERSION.SDK_INT >= 35) {
-            editor.setOnApplyWindowInsetsListener((view, insets) -> {
-                Insets bar = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime() | WindowInsets.Type.displayCutout());
-                view.setPadding(dp(18) + bar.left, dp(8) + bar.top, dp(18) + bar.right, dp(10) + bar.bottom);
-                return insets;
-            });
+        if (window != null) {
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            window.setBackgroundDrawable(new ColorDrawable(ELEVATED));
+            if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false);
         }
+        editor.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets bar = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                view.setPadding(dp(20) + bar.left, dp(8) + bar.top, dp(20) + bar.right, dp(10) + Math.max(bar.bottom, ime.bottom));
+            } else {
+                view.setPadding(dp(20) + insets.getSystemWindowInsetLeft(), dp(8) + insets.getSystemWindowInsetTop(),
+                    dp(20) + insets.getSystemWindowInsetRight(), dp(10) + insets.getSystemWindowInsetBottom());
+            }
+            return insets;
+        });
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         editor.addView(header);
@@ -1490,13 +1650,17 @@ public class Main extends Activity {
 
 
         EditText etTitle = new EditText(this);
-        etTitle.setSingleLine(true); etTitle.setTextColor(INK); etTitle.setHintTextColor(MUTED);
+        etTitle.setTextColor(INK); etTitle.setHintTextColor(MUTED);
         etTitle.setHint("标题（可选）");
+        etTitle.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        etTitle.setMaxLines(4);
+        etTitle.setHorizontallyScrolling(false);
+        etTitle.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         etTitle.setTextSize(21 * fontScale);
         etTitle.setTypeface(Typeface.DEFAULT_BOLD);
         etTitle.setText(old != null ? old.optString("title") : "");
         etTitle.setBackground(null);
-        etTitle.setPadding(dp(12), dp(10), dp(12), dp(10));
+        etTitle.setPadding(dp(6), dp(10), dp(6), dp(8));
         editor.addView(etTitle, vParams(4, 2));
 
 
@@ -1509,10 +1673,11 @@ public class Main extends Activity {
         etBody.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         etBody.setTextSize(17 * fontScale);
         etBody.setVerticalScrollBarEnabled(true);
-        etBody.setLineSpacing(dp(4), 1.19f);
+        etBody.setClipToPadding(false);
+        etBody.setLineSpacing(dp(5), 1.24f);
         etBody.setBackground(null);
         if (restored != null) etBody.setSelection(Math.min(etBody.length(), Math.max(0, restored.optInt("cursor", etBody.length()))));
-        etBody.setPadding(dp(12), dp(10), dp(12), dp(10));
+        etBody.setPadding(dp(6), dp(10), dp(6), dp(24));
         editor.addView(etBody, new LinearLayout.LayoutParams(-1, 0, 1f));
         editor.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         sv.setVisibility(View.GONE);
@@ -1569,12 +1734,14 @@ public class Main extends Activity {
                 if (!fn.isEmpty()) dlgPhotos.add(fn);
             }
         }
+        final boolean[] initialPhotoRender = {true};
         dlgPhotoRefresh = () -> {
             phBox.removeAllViews();
-            changed.run();
+            if (!initialPhotoRender[0]) changed.run();
             addPhotoThumbStrip(phBox, dlgPhotos, true, () -> { if (dlgPhotoRefresh != null) dlgPhotoRefresh.run(); });
         };
         dlgPhotoRefresh.run();
+        initialPhotoRender[0] = false;
 
         Runnable updateCount = () -> {
             Editable content = etBody.getText();

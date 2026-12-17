@@ -959,41 +959,18 @@ public class TabProfile {
 
     static void showMottoDialog(Main m) {
         if (m.isFinishing() || m.isDestroyed()) return;
-        LinearLayout box = new LinearLayout(m);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(18));
-
-        m.text(box, "编辑个人寄语", 17, m.INK, true).setPadding(0, 0, 0, m.dp(10));
-        EditText et = new EditText(m);
-        et.setSingleLine(true);
-        et.setText(Store.getUserMotto(m));
-        et.setSelection(et.getText().length());
-        et.setTextColor(m.INK);
-        et.setBackground(m.round(m.RECESSED, m.HAIRLINE, 12));
-        et.setPadding(m.dp(14), m.dp(11), m.dp(14), m.dp(11));
-        box.addView(et, m.vParams(0, 14));
-
-        LinearLayout acts = new LinearLayout(m);
-        acts.setOrientation(LinearLayout.HORIZONTAL);
-        box.addView(acts);
-
-        final AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);
-        Button cancel = m.styledButton(acts, "取消", m.RECESSED, m.SUB, 0, 14, 14, 10, v -> d.dismiss());
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        cLp.setMargins(0, 0, m.dp(10), 0);
-        cancel.setLayoutParams(cLp);
-
-        Button save = m.styledButton(acts, "保存寄语", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 10, v -> {
-            String txt = et.getText().toString().trim();
-            if (!txt.isEmpty()) Store.setUserMotto(m, txt);
-            d.dismiss();
+        SpaciousWriter.Config cfg = new SpaciousWriter.Config();
+        cfg.headerLabel = "编辑个人寄语";
+        cfg.saveLabel = "保存寄语";
+        cfg.initialBody = Store.getUserMotto(m);
+        cfg.bodyHint = "写一句陪你慢慢生长的话…";
+        cfg.quickPrompts = new String[]{"今日心境", "长期信条", "温柔提醒"};
+        cfg.draftKey = "user_motto";
+        android.app.Dialog d = SpaciousWriter.open(m, m.th, m.fontScale, cfg, (tOut, bOut) -> {
+            if (!bOut.isEmpty()) Store.setUserMotto(m, bOut);
             m.home();
-        });
-        save.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
-        CraftViews.attachPressScale(save);
-
+        }, null);
         m.trackDialog(d);
-        d.show();
     }
 
     static void showAboutSheet(Main m) {

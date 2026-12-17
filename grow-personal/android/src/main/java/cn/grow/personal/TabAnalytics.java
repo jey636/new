@@ -1,6 +1,7 @@
 package cn.grow.personal;
 
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.view.*;
@@ -274,9 +275,9 @@ public class TabAnalytics {
         prompt.setTypeface(Typeface.SERIF);
         prompt.setPadding(0, m.dp(7), 0, m.dp(13));
         LinearLayout quickWrite = new LinearLayout(m);
-        quickWrite.setGravity(Gravity.CENTER_VERTICAL);
-        quickWrite.setBackground(m.round(m.ELEVATED, 0, 14));
-        quickWrite.setPadding(m.dp(12), m.dp(4), m.dp(5), m.dp(4));
+        quickWrite.setOrientation(LinearLayout.VERTICAL);
+        quickWrite.setBackground(m.round(m.ELEVATED, 0, 16));
+        quickWrite.setPadding(m.dp(14), m.dp(10), m.dp(12), m.dp(10));
         paper.addView(quickWrite, m.vParams(0, 0));
 
         EditText quickInput = new EditText(m);
@@ -287,16 +288,51 @@ public class TabAnalytics {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { m.quickNote = s.toString(); }
             @Override public void afterTextChanged(android.text.Editable s) {}
         });
-        quickInput.setSingleLine(true);
-        quickInput.setHint("随手记一句…");
+        quickInput.setMinLines(2);
+        quickInput.setMaxLines(6);
+        quickInput.setGravity(Gravity.TOP | Gravity.START);
+        quickInput.setLineSpacing(m.dp(3), 1.2f);
+        quickInput.setHint("放慢节奏，记下此刻的一个念头…（点下方可切换全屏纸页）");
         quickInput.setContentDescription("随手记");
         quickInput.setHintTextColor(m.MUTED);
         quickInput.setTextColor(m.INK);
-        quickInput.setTextSize(13.5f);
-        quickInput.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        quickWrite.addView(quickInput);
+        quickInput.setTextSize(14.5f * m.fontScale);
+        quickInput.setPadding(0, m.dp(2), 0, m.dp(8));
+        quickWrite.addView(quickInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        Button quickSave = m.styledButton(quickWrite, "记一笔", m.ACCENT, m.ON_ACCENT, 0, 12, 12, 6, v -> {
+        LinearLayout qBar = new LinearLayout(m);
+        qBar.setGravity(Gravity.CENTER_VERTICAL);
+        quickWrite.addView(qBar);
+
+        Button expandFull = m.styledButton(qBar, "⤢ 全屏静心书写", m.RECESSED, m.SUB, 0, 12, 11, 7, v -> {
+            String draftTxt = quickInput.getText().toString().trim();
+            hideKeyboard(m, quickInput);
+            if (draftTxt.isEmpty()) {
+                m.showExpDialog(null);
+            } else {
+                try {
+                    String dStr = m.calSelectedDate.isEmpty() ? Store.todayDate() : m.calSelectedDate;
+                    String tp = "全部".equals(m.journalTopic) ? "觉察" : m.journalTopic;
+                    JSONObject seed = new JSONObject()
+                        .put("id", "")
+                        .put("taskId", "quick_" + System.currentTimeMillis())
+                        .put("date", dStr)
+                        .put("range", Store.formatRange(15))
+                        .put("topic", tp)
+                        .put("mood", "")
+                        .put("title", "")
+                        .put("body", draftTxt);
+                    m.quickNote = "";
+                    m.showExpDialog(seed);
+                } catch (Exception ignored) { m.showExpDialog(null); }
+            }
+        });
+        expandFull.setTextSize(12f * m.fontScale);
+        expandFull.setMinimumHeight(m.dp(38));
+        CraftViews.attachPressScale(expandFull);
+        qBar.addView(new View(m), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        Button quickSave = m.styledButton(qBar, "记一笔", m.ACCENT, m.ON_ACCENT, 0, 12, 14, 7, v -> {
             String txt = quickInput.getText().toString().trim();
             if (txt.isEmpty()) { m.note("先写一句话吧"); return; }
             try {
@@ -323,7 +359,7 @@ public class TabAnalytics {
                 m.home();
             } catch (Exception error) { m.note("保存失败，请重试"); }
         });
-        quickSave.setMinimumHeight(m.dp(40));
+        quickSave.setMinimumHeight(m.dp(38));
         quickSave.setTextSize(13 * m.fontScale);
         CraftViews.attachPressScale(quickSave);
 
@@ -556,7 +592,7 @@ public class TabAnalytics {
         ArrayList<String> sessionLines = new ArrayList<>();
         for (JSONObject s : Store.loadSessions(m)) {
             if (target.equals(s.optString("date"))) {
-                int mins = Math.max(1, s.optInt("minutes", 0));
+                int mins = Math.max(1, (s.optInt("durationSec", 60) + 30) / 60);
                 focusMins += mins;
                 focusCnt++;
                 String stTitle = s.optString("taskTitle", "安静专注").trim();
@@ -687,10 +723,13 @@ public class TabAnalytics {
         String mood = ex.optString("mood");
         String topic = ex.optString("topic");
         if (!mood.isEmpty()) {
-            TextView feeling = m.text(head, mood, 12, m.th.dark ? m.INK : 0xFF24394A, true);
-            int color = "笃定".equals(mood) ? 0xFFFCE5C7 : "轻盈".equals(mood) ? 0xFFE9E2FF : 0xFFD9F2E9;
-            feeling.setBackground(m.round(m.th.dark ? m.RECESSED : color, 0, 9));
-            feeling.setPadding(m.dp(9), m.dp(5), m.dp(9), m.dp(5));
+            boolean warm = "笃定".equals(mood);
+            boolean calm = "平和".equals(mood) || "专注".equals(mood);
+            int pillBg = warm ? m.AMBER_BG : calm ? m.ACCENT_SOFT : m.RECESSED;
+            int pillFg = warm ? m.AMBER_INK : calm ? m.ACCENT : m.SUB;
+            TextView feeling = m.text(head, mood, 12, pillFg, true);
+            feeling.setBackground(m.round(pillBg, 0, 9));
+            feeling.setPadding(m.dp(9), m.dp(4), m.dp(9), m.dp(4));
             feeling.setMaxWidth(m.dp(96));
             feeling.setSingleLine(true);
         }
@@ -748,6 +787,7 @@ public class TabAnalytics {
         footer.setGravity(Gravity.CENTER_VERTICAL);
         card.addView(footer, m.vParams(7, 0));
         TextView size = m.text(footer, count + " 字", 12, m.SUB, false);
+        size.setFontFeatureSettings("tnum");
         size.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         Button read = m.styledButton(footer, "静读", m.ACCENT_SOFT, m.ACCENT, 0, 11, 12, 10, open);
         read.setMinimumHeight(m.dp(42));
@@ -774,54 +814,27 @@ public class TabAnalytics {
         card.setOnClickListener(open);
     }
 
-    /** Video 00:59 inline tap-to-write reflection on any Focus Session row */
+    /** Spacious full-screen reflection editor for any Focus Session row */
     static void showSessionReflectionDialog(Main m, JSONObject s) {
         if (m.isFinishing() || m.isDestroyed()) return;
-        LinearLayout box = new LinearLayout(m);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(18));
-
-        m.text(box, "专注心得 · " + s.optString("taskTitle", "安静专注"), 17, m.INK, true);
         int mins = Math.max(1, Math.round(s.optInt("durationSec", 60) / 60f));
-        m.text(box, s.optString("date") + " · 专注 " + mins + " 分钟", 12, m.MUTED, false).setPadding(0, m.dp(4), 0, m.dp(10));
-
-        EditText et = new EditText(m);
-        et.setMinLines(3);
-        et.setMaxLines(8);
-        et.setGravity(Gravity.TOP | Gravity.START);
-        et.setHint("写下这一段专注的收获或状态…");
-        et.setText(s.optString("reflection"));
-        et.setSelection(et.getText().length());
-        et.setTextColor(m.INK);
-        et.setHintTextColor(m.MUTED);
-        et.setBackground(m.round(m.RECESSED, m.HAIRLINE, 12));
-        et.setPadding(m.dp(12), m.dp(10), m.dp(12), m.dp(10));
-        box.addView(et, m.vParams(0, 14));
-
-        LinearLayout acts = new LinearLayout(m);
-        acts.setOrientation(LinearLayout.HORIZONTAL);
-        box.addView(acts);
-
-        final AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);
-        Button cancel = m.styledButton(acts, "取消", m.RECESSED, m.SUB, 0, 14, 14, 10, v -> d.dismiss());
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        cLp.setMargins(0, 0, m.dp(10), 0);
-        cancel.setLayoutParams(cLp);
-
-        Button save = m.styledButton(acts, "保存心得", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 10, v -> {
+        SpaciousWriter.Config cfg = new SpaciousWriter.Config();
+        cfg.headerLabel = "专注心得 · " + s.optString("taskTitle", "安静专注");
+        cfg.saveLabel = "保存心得";
+        cfg.subtitle = s.optString("date") + " · 专注 " + mins + " 分钟";
+        cfg.initialBody = s.optString("reflection", "");
+        cfg.bodyHint = "在宽敞纸页上自由记录这段专注的状态、收获与下一步思路…";
+        cfg.quickPrompts = new String[]{"专注状态", "主要推进", "灵感碎片", "下次微调"};
+        cfg.draftKey = "sess_refl_" + s.optString("id", String.valueOf(s.optLong("endMs")));
+        Dialog d = SpaciousWriter.open(m, m.th, m.fontScale, cfg, (tOut, bOut) -> {
             try {
-                JSONObject updated = new JSONObject(s.toString()).put("reflection", et.getText().toString().trim());
+                JSONObject updated = new JSONObject(s.toString()).put("reflection", bOut);
                 if (!Store.saveSession(m, updated)) { m.note("保存失败，请检查存储空间"); return; }
-                d.dismiss();
                 m.note("已更新本次专注心得");
                 m.home();
             } catch (Exception ignored) {}
-        });
-        save.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
-        CraftViews.attachPressScale(save);
-
+        }, null);
         m.trackDialog(d);
-        d.show();
     }
 
     /** Interactive Monthly Calendar Card (Video 00:59) */

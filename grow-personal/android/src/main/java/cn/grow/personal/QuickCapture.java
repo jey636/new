@@ -50,7 +50,9 @@ final class QuickCapture {
         box.addView(context);
 
         EditText field = new EditText(a);
-        field.setSingleLine(true);
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        field.setMaxLines(4);
+        field.setHorizontallyScrolling(false);
         field.setTextColor(th.ink);
         field.setTextSize(16);
         field.setContentDescription("快记标题");
@@ -58,8 +60,8 @@ final class QuickCapture {
         field.setHintTextColor(th.muted);
         field.setBackground(fill(a, th.recessed));
         field.setPadding(gap, gap, gap, gap);
-        field.setMinimumHeight(CraftViews.dp(a, 50));
-        field.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        field.setMinimumHeight(CraftViews.dp(a, 54));
+        field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         field.setText(drafts.getString(key, ""));
         field.setSelection(field.length());
         box.addView(field, new LinearLayout.LayoutParams(-1, -2));

@@ -20,6 +20,8 @@ public class Store {
     static SharedPreferences sessionsDb(Context c) { return c.getSharedPreferences("focus_sessions", 0); }
     static SharedPreferences setsDb(Context c) { return c.getSharedPreferences("todo_sets", 0); }
     static SharedPreferences countdownsDb(Context c) { return c.getSharedPreferences("countdowns", 0); }
+    static SharedPreferences dailyPlansDb(Context c) { return c.getSharedPreferences("daily_plans", 0); }
+    static SharedPreferences longGoalsDb(Context c) { return c.getSharedPreferences("long_goals", 0); }
 
     // ---- Settings ----
     static String getThemeKey(Context c) {
@@ -661,7 +663,329 @@ public class Store {
         return poolDb(c).edit().putString("items", arr.toString()).commit();
     }
 
-    // ---- Cross-Device Compatible Backup (grow-personal-backup-v1 + V2 extensions) ----
+    // ---- Daily Plans (每日计划时间块 & 意图) ----
+    static String shiftDate(String baseYmd, int deltaDays) {
+        Calendar cal = Calendar.getInstance();
+        try {
+            Date d = new SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(baseYmd);
+            if (d != null) cal.setTime(d);
+        } catch (Exception ignored) {}
+        cal.add(Calendar.DAY_OF_YEAR, deltaDays);
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.getTime());
+    }
+
+    static JSONObject loadDailyPlan(Context c, String ymd) {
+        String key = (ymd == null || ymd.trim().isEmpty()) ? todayDate() : ymd.trim();
+        String raw = dailyPlansDb(c).getString(key, null);
+        if (raw != null) {
+            try {
+                JSONObject o = new JSONObject(raw);
+                if (!o.has("date")) o.put("date", key);
+                if (o.optJSONArray("blocks") == null) o.put("blocks", new JSONArray());
+                return o;
+            } catch (Exception ignored) {}
+        }
+        try {
+            return new JSONObject()
+                .put("date", key)
+                .put("intention", "")
+                .put("reflection", "")
+                .put("blocks", new JSONArray())
+                .put("updatedAt", 0L);
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    static ArrayList<JSONObject> loadAllDailyPlans(Context c) {
+        ArrayList<JSONObject> list = new ArrayList<>();
+        for (Map.Entry<String, ?> entry : dailyPlansDb(c).getAll().entrySet()) {
+            if (entry.getValue() == null) continue;
+            try {
+                JSONObject o = new JSONObject(entry.getValue().toString());
+                if (o.optString("date").trim().isEmpty() && entry.getKey() != null) o.put("date", entry.getKey());
+                list.add(o);
+            } catch (Exception ignored) {}
+        }
+        Collections.sort(list, (a, b) -> b.optString("date").compareTo(a.optString("date")));
+        return list;
+    }
+
+    static boolean saveDailyPlan(Context c, JSONObject plan) {
+        if (plan == null) return false;
+        String key = plan.optString("date").trim();
+        if (key.isEmpty()) key = todayDate();
+        try {
+            plan.put("date", key);
+            plan.put("updatedAt", System.currentTimeMillis());
+            JSONArray rawBlocks = plan.optJSONArray("blocks");
+            ArrayList<JSONObject> sorted = new ArrayList<>();
+            if (rawBlocks != null) {
+                for (int i = 0; i < rawBlocks.length(); i++) {
+                    JSONObject b = rawBlocks.optJSONObject(i);
+                    if (b != null && !b.optString("title").trim().isEmpty()) sorted.add(b);
+                }
+            }
+            Collections.sort(sorted, (a, b) -> Integer.compare(a.optInt("startMin", 0), b.optInt("startMin", 0)));
+            JSONArray clean = new JSONArray();
+            for (JSONObject b : sorted) clean.put(b);
+            plan.put("blocks", clean);
+        } catch (Exception ignored) {}
+        return dailyPlansDb(c).edit().putString(key, plan.toString()).commit();
+    }
+
+    static boolean addDailyPlanBlock(Context c, String ymd, int startMin, int endMin, String title, String note, String goalId, String taskId) {
+        try {
+            JSONObject plan = loadDailyPlan(c, ymd);
+            JSONArray blocks = plan.optJSONArray("blocks");
+            if (blocks == null) blocks = new JSONArray();
+            int s = Math.max(0, Math.min(23 * 60 + 50, startMin));
+            int e = Math.max(s + 5, Math.min(24 * 60, endMin));
+            JSONObject b = new JSONObject()
+                .put("id", "blk_" + UUID.randomUUID().toString().substring(0, 8))
+                .put("startMin", s)
+                .put("endMin", e)
+                .put("title", title == null ? "" : title.trim())
+                .put("note", note == null ? "" : note.trim())
+                .put("goalId", goalId == null ? "" : goalId.trim())
+                .put("taskId", taskId == null ? "" : taskId.trim())
+                .put("done", false);
+            blocks.put(b);
+            plan.put("blocks", blocks);
+            return saveDailyPlan(c, plan);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // ---- Cross-Platform Normalization Helpers (Android <-> Windows Lossless Parity) ----
+    static int parseMinOfDay(String hhmm, int fallback) {
+        if (hhmm == null) return fallback;
+        String s = hhmm.trim();
+        if ("24:00".equals(s)) return 1440;
+        String[] parts = s.split(":");
+        if (parts.length != 2) return fallback;
+        try {
+            int h = Integer.parseInt(parts[0].trim());
+            int m = Integer.parseInt(parts[1].trim());
+            if (h < 0 || h > 23 || m < 0 || m > 59) return fallback;
+            return h * 60 + m;
+        } catch (Exception e) { return fallback; }
+    }
+
+    static String formatMinOfDay(int minOfDay) {
+        int m = Math.max(0, Math.min(1440, minOfDay));
+        if (m == 1440) return "24:00";
+        return String.format(Locale.US, "%02d:%02d", m / 60, m % 60);
+    }
+
+    static boolean isEmptyDailyPlan(JSONObject dp) {
+        if (dp == null) return true;
+        String intent = dp.optString("intention", "").trim();
+        if (intent.isEmpty()) intent = dp.optString("focus", "").trim();
+        String refl = dp.optString("reflection", "").trim();
+        JSONArray blks = dp.optJSONArray("blocks");
+        int validBlks = 0;
+        if (blks != null) {
+            for (int i = 0; i < blks.length(); i++) {
+                JSONObject b = blks.optJSONObject(i);
+                if (b != null && !b.optString("title").trim().isEmpty()) validBlks++;
+            }
+        }
+        return intent.isEmpty() && refl.isEmpty() && validBlks == 0;
+    }
+
+    static JSONObject normalizeDailyPlanForStore(JSONObject raw, String fallbackDate) {
+        String date = raw == null ? fallbackDate : raw.optString("date", "").trim();
+        if (date.isEmpty()) date = fallbackDate;
+        String intention = raw == null ? "" : raw.optString("intention", "").trim();
+        if (intention.isEmpty() && raw != null) intention = raw.optString("focus", "").trim();
+        String reflection = raw == null ? "" : raw.optString("reflection", "").trim();
+        long updatedAt = raw == null ? System.currentTimeMillis() : raw.optLong("updatedAt", System.currentTimeMillis());
+        JSONArray outBlocks = new JSONArray();
+        JSONArray inBlocks = raw == null ? null : raw.optJSONArray("blocks");
+        if (inBlocks != null) {
+            for (int i = 0; i < inBlocks.length(); i++) {
+                JSONObject b = inBlocks.optJSONObject(i);
+                if (b == null) continue;
+                String bt = b.optString("title", "").trim();
+                if (bt.isEmpty()) continue;
+                String bid = b.optString("id", "").trim();
+                if (bid.isEmpty()) bid = "blk_" + UUID.randomUUID().toString().substring(0, 8);
+                int sMin = (b.has("startMin") && !b.isNull("startMin"))
+                    ? b.optInt("startMin", 540) : parseMinOfDay(b.optString("start", ""), 540);
+                sMin = Math.max(0, Math.min(23 * 60 + 55, sMin));
+                int eMin = (b.has("endMin") && !b.isNull("endMin"))
+                    ? b.optInt("endMin", sMin + 30) : parseMinOfDay(b.optString("end", ""), sMin + 30);
+                eMin = Math.max(Math.min(1440, sMin + 5), Math.min(1440, eMin));
+                try {
+                    JSONObject nb = new JSONObject()
+                        .put("id", bid).put("startMin", sMin).put("endMin", eMin)
+                        .put("title", bt)
+                        .put("note", b.optString("note", "").trim())
+                        .put("done", b.optBoolean("done", false))
+                        .put("taskId", b.optString("taskId", "").trim())
+                        .put("goalId", b.optString("goalId", "").trim());
+                    String cat = b.optString("category", "").trim();
+                    if (!cat.isEmpty()) nb.put("category", cat);
+                    outBlocks.put(nb);
+                } catch (Exception ignored) {}
+            }
+        }
+        try {
+            return new JSONObject()
+                .put("date", date).put("intention", intention).put("reflection", reflection)
+                .put("blocks", outBlocks).put("updatedAt", updatedAt);
+        } catch (Exception e) { return new JSONObject(); }
+    }
+
+    static String combineWhyAndNote(String why, String note) {
+        String w = why == null ? "" : why.trim();
+        String n = note == null ? "" : note.trim();
+        if (w.isEmpty()) return n;
+        if (n.isEmpty()) return w;
+        return w + "\n\n" + n;
+    }
+
+    // ---- Long-Term Planning Goals (长期规划与里程碑) ----
+    static final String[] GOAL_HORIZON_KEYS = {"week", "month", "quarter", "year", "vision"};
+    static final String[] GOAL_HORIZON_LABELS = {"本周", "本月", "本季", "年度", "长期愿景"};
+
+    static String normalizeGoalHorizonKey(String raw) {
+        if (raw == null) return "month";
+        String s = raw.trim();
+        for (int i = 0; i < GOAL_HORIZON_KEYS.length; i++) {
+            if (GOAL_HORIZON_KEYS[i].equalsIgnoreCase(s) || GOAL_HORIZON_LABELS[i].equals(s)) {
+                return GOAL_HORIZON_KEYS[i];
+            }
+        }
+        return "month";
+    }
+
+    static String goalHorizonLabel(String key) {
+        String norm = normalizeGoalHorizonKey(key);
+        for (int i = 0; i < GOAL_HORIZON_KEYS.length; i++) {
+            if (GOAL_HORIZON_KEYS[i].equals(norm)) return GOAL_HORIZON_LABELS[i];
+        }
+        return "长期规划";
+    }
+
+    static String goalStatus(JSONObject g) {
+        if (g == null) return "active";
+        String st = g.optString("status", "").trim().toLowerCase(Locale.US);
+        if ("achieved".equals(st) || "paused".equals(st) || "active".equals(st)) return st;
+        if ("archived".equals(st) || g.optBoolean("archived", false)) return "achieved";
+        return "active";
+    }
+
+    static JSONObject normalizeLongGoalForStore(JSONObject raw) {
+        if (raw == null) return null;
+        String gt = raw.optString("title", "").trim();
+        if (gt.isEmpty()) return null;
+        String gid = raw.optString("id", "").trim();
+        if (gid.isEmpty()) gid = "goal_" + UUID.randomUUID().toString().substring(0, 8);
+        String horizon = normalizeGoalHorizonKey(raw.optString("horizon", "month"));
+        String why = raw.optString("why", "").trim();
+        String note = raw.optString("note", "").trim();
+        String vision = raw.optString("vision", "").trim();
+        if (why.isEmpty() && note.isEmpty() && !vision.isEmpty()) {
+            String normV = vision.replace("\r\n", "\n");
+            int sep = normV.indexOf("\n\n");
+            if (sep >= 0) {
+                why = normV.substring(0, sep).trim();
+                note = normV.substring(sep + 2).trim();
+            } else {
+                int nl = normV.indexOf('\n');
+                if (nl >= 0) { why = normV.substring(0, nl).trim(); note = normV.substring(nl + 1).trim(); }
+                else { why = normV.trim(); }
+            }
+        }
+        String status = goalStatus(raw);
+        boolean archived = "achieved".equals(status) || raw.optBoolean("archived", false);
+        JSONArray outMs = new JSONArray();
+        JSONArray inMs = raw.optJSONArray("milestones");
+        if (inMs != null) {
+            for (int i = 0; i < inMs.length(); i++) {
+                JSONObject m = inMs.optJSONObject(i);
+                if (m == null) continue;
+                String mt = m.optString("t", "").trim();
+                if (mt.isEmpty()) mt = m.optString("title", "").trim();
+                if (mt.isEmpty()) mt = m.optString("text", "").trim();
+                if (mt.isEmpty()) continue;
+                boolean md = (m.has("d") && !m.isNull("d")) ? m.optBoolean("d", false) : m.optBoolean("done", false);
+                try {
+                    JSONObject nm = new JSONObject().put("t", mt).put("d", md);
+                    String mid = m.optString("id", "").trim();
+                    if (!mid.isEmpty()) nm.put("id", mid);
+                    outMs.put(nm);
+                } catch (Exception ignored) {}
+            }
+        }
+        try {
+            JSONObject g = new JSONObject()
+                .put("id", gid).put("title", gt).put("horizon", horizon)
+                .put("targetDate", raw.optString("targetDate", "").trim())
+                .put("why", why).put("note", note)
+                .put("status", status).put("archived", archived)
+                .put("progress", Math.max(0, Math.min(100, raw.optInt("progress", 0))))
+                .put("milestones", outMs)
+                .put("createdAt", raw.optLong("createdAt", System.currentTimeMillis()));
+            String cat = raw.optString("category", "").trim();
+            if (!cat.isEmpty()) g.put("category", cat);
+            return g;
+        } catch (Exception e) { return null; }
+    }
+
+    static ArrayList<JSONObject> loadLongGoals(Context c) {
+        ArrayList<JSONObject> list = new ArrayList<>();
+        for (Object raw : longGoalsDb(c).getAll().values()) {
+            if (raw == null) continue;
+            try { list.add(new JSONObject(raw.toString())); } catch (Exception ignored) {}
+        }
+        Collections.sort(list, (a, b) -> {
+            int ra = "active".equals(goalStatus(a)) ? 0 : ("paused".equals(goalStatus(a)) ? 1 : 2);
+            int rb = "active".equals(goalStatus(b)) ? 0 : ("paused".equals(goalStatus(b)) ? 1 : 2);
+            if (ra != rb) return Integer.compare(ra, rb);
+            String ta = a.optString("targetDate", "9999-12-31");
+            String tb = b.optString("targetDate", "9999-12-31");
+            if (ta.isEmpty()) ta = "9999-12-31";
+            if (tb.isEmpty()) tb = "9999-12-31";
+            int cmp = ta.compareTo(tb);
+            if (cmp != 0) return cmp;
+            return Long.compare(b.optLong("createdAt", 0L), a.optLong("createdAt", 0L));
+        });
+        return list;
+    }
+
+    static boolean saveLongGoal(Context c, JSONObject goal) {
+        if (goal == null) return false;
+        String id = goal.optString("id").trim();
+        if (id.isEmpty()) {
+            id = "goal_" + UUID.randomUUID().toString().substring(0, 8);
+            try { goal.put("id", id); } catch (Exception ignored) {}
+        }
+        return longGoalsDb(c).edit().putString(id, goal.toString()).commit();
+    }
+
+    static boolean deleteLongGoal(Context c, String id) {
+        return id != null && !id.isEmpty() && longGoalsDb(c).edit().remove(id).commit();
+    }
+
+    static int computeGoalProgressPct(JSONObject goal) {
+        if (goal == null) return 0;
+        JSONArray ms = goal.optJSONArray("milestones");
+        if (ms != null && ms.length() > 0) {
+            int done = 0;
+            for (int i = 0; i < ms.length(); i++) {
+                JSONObject m = ms.optJSONObject(i);
+                if (m != null && ((m.has("d") && !m.isNull("d")) ? m.optBoolean("d", false) : m.optBoolean("done", false))) done++;
+            }
+            return Math.round(done * 100f / ms.length());
+        }
+        return Math.max(0, Math.min(100, goal.optInt("progress", 0)));
+    }
+
+    // ---- Cross-Device Compatible Backup (grow-personal-backup-v1 + V2/V3 extensions) ----
     static class BackupPlan {
         final ArrayList<JSONObject> newTasks = new ArrayList<>();
         final ArrayList<JSONObject> newExps = new ArrayList<>();
@@ -670,8 +994,10 @@ public class Store {
         final ArrayList<JSONObject> newSets = new ArrayList<>();
         final ArrayList<JSONObject> newCountdowns = new ArrayList<>();
         final ArrayList<JSONObject> newWorkAlarms = new ArrayList<>();
+        final ArrayList<JSONObject> newDailyPlans = new ArrayList<>();
+        final ArrayList<JSONObject> newLongGoals = new ArrayList<>();
         final HashMap<String, byte[]> photoBytes = new HashMap<>();
-        int skipTasks, skipExps, skipPool, skipWorkAlarms;
+        int skipTasks, skipExps, skipPool, skipWorkAlarms, skipDailyPlans, skipLongGoals;
         String summary;
     }
 
@@ -750,6 +1076,70 @@ public class Store {
         for (JSONObject cd : loadCountdowns(c)) cdArr.put(cd);
         JSONArray workArr = new JSONArray();
         for (JSONObject wa : WorkSchedule.loadAll(c)) workArr.put(wa);
+        JSONArray dailyArr = new JSONArray();
+        for (JSONObject dp : loadAllDailyPlans(c)) {
+            if (isEmptyDailyPlan(dp)) continue;
+            String intent = dp.optString("intention", "").trim();
+            if (intent.isEmpty()) intent = dp.optString("focus", "").trim();
+            JSONArray outBlks = new JSONArray();
+            JSONArray inBlks = dp.optJSONArray("blocks");
+            if (inBlks != null) {
+                for (int i = 0; i < inBlks.length(); i++) {
+                    JSONObject b = inBlks.optJSONObject(i);
+                    if (b == null || b.optString("title").trim().isEmpty()) continue;
+                    int sMin = Math.max(0, Math.min(1435, b.optInt("startMin", 540)));
+                    int eMin = Math.max(Math.min(1440, sMin + 5), Math.min(1440, b.optInt("endMin", sMin + 30)));
+                    outBlks.put(new JSONObject()
+                        .put("id", b.optString("id", ""))
+                        .put("startMin", sMin).put("endMin", eMin)
+                        .put("start", formatMinOfDay(sMin)).put("end", formatMinOfDay(eMin))
+                        .put("title", b.optString("title", "").trim())
+                        .put("category", b.optString("category", "").isEmpty() ? "行动" : b.optString("category"))
+                        .put("note", b.optString("note", ""))
+                        .put("done", b.optBoolean("done", false))
+                        .put("taskId", b.optString("taskId", ""))
+                        .put("goalId", b.optString("goalId", "")));
+                }
+            }
+            dailyArr.put(new JSONObject()
+                .put("date", dp.optString("date", ""))
+                .put("intention", intent).put("focus", intent)
+                .put("reflection", dp.optString("reflection", ""))
+                .put("updatedAt", dp.optLong("updatedAt", 0L))
+                .put("blocks", outBlks));
+        }
+        JSONArray goalsArr = new JSONArray();
+        for (JSONObject g : loadLongGoals(c)) {
+            String hKey = normalizeGoalHorizonKey(g.optString("horizon", "month"));
+            String why = g.optString("why", "");
+            String note = g.optString("note", "");
+            String st = goalStatus(g);
+            JSONArray outMs = new JSONArray();
+            JSONArray inMs = g.optJSONArray("milestones");
+            if (inMs != null) {
+                for (int i = 0; i < inMs.length(); i++) {
+                    JSONObject m = inMs.optJSONObject(i);
+                    if (m == null) continue;
+                    String mt = m.optString("t", m.optString("title", "")).trim();
+                    if (mt.isEmpty()) continue;
+                    boolean md = (m.has("d") && !m.isNull("d")) ? m.optBoolean("d", false) : m.optBoolean("done", false);
+                    String mid = m.optString("id", "").trim();
+                    if (mid.isEmpty()) mid = "m_" + i;
+                    outMs.put(new JSONObject().put("id", mid).put("t", mt).put("d", md).put("title", mt).put("done", md));
+                }
+            }
+            goalsArr.put(new JSONObject()
+                .put("id", g.optString("id", ""))
+                .put("title", g.optString("title", ""))
+                .put("horizon", hKey).put("horizonLabel", goalHorizonLabel(hKey))
+                .put("category", g.optString("category", "").isEmpty() ? "行动" : g.optString("category"))
+                .put("targetDate", g.optString("targetDate", ""))
+                .put("why", why).put("note", note).put("vision", combineWhyAndNote(why, note))
+                .put("progress", computeGoalProgressPct(g))
+                .put("status", st).put("archived", "achieved".equals(st) || g.optBoolean("archived", false))
+                .put("createdAt", g.optLong("createdAt", 0L))
+                .put("milestones", outMs));
+        }
 
         JSONObject bundle = new JSONObject()
             .put("schema", "grow-personal-backup-v1")
@@ -762,6 +1152,8 @@ public class Store {
             .put("sets", setsArr)
             .put("countdowns", cdArr)
             .put("workAlarms", workArr)
+            .put("dailyPlans", dailyArr)
+            .put("longGoals", goalsArr)
             .put("photoData", photoData);
         return bundle.toString(2);
     }
@@ -779,7 +1171,9 @@ public class Store {
         JSONArray inSets = doc.optJSONArray("sets");
         JSONArray inCds = doc.optJSONArray("countdowns");
         JSONArray inWork = doc.optJSONArray("workAlarms");
-        if (inTasks == null && inExps == null && inPool == null && inSessions == null && inCds == null && inWork == null) {
+        JSONArray inDaily = doc.optJSONArray("dailyPlans");
+        JSONArray inGoals = doc.optJSONArray("longGoals");
+        if (inTasks == null && inExps == null && inPool == null && inSessions == null && inSets == null && inCds == null && inWork == null && inDaily == null && inGoals == null) {
             throw new Exception("未在文件中识别到有效数据，现有记录保持不变。");
         }
 
@@ -983,8 +1377,44 @@ public class Store {
                     .put("hour", hh)
                     .put("minute", mm)
                     .put("repeat", rep)
+                    .put("focusMins", Math.max(5, Math.min(240, wa.optInt("focusMins", 25))))
                     .put("enabled", wa.optBoolean("enabled", true))
                     .put("includeDeadlines", wa.optBoolean("includeDeadlines", true)));
+            }
+        }
+        if (inDaily != null) {
+            HashSet<String> seenDp = new HashSet<>();
+            for (JSONObject dp : loadAllDailyPlans(c)) {
+                if (!isEmptyDailyPlan(dp)) seenDp.add(dp.optString("date"));
+            }
+            for (int i = 0; i < inDaily.length(); i++) {
+                JSONObject dp = inDaily.optJSONObject(i);
+                if (dp == null) continue;
+                String dk = dp.optString("date").trim();
+                if (dk.isEmpty()) continue;
+                JSONObject norm = normalizeDailyPlanForStore(dp, dk);
+                if (isEmptyDailyPlan(norm)) continue;
+                if (seenDp.contains(dk)) { plan.skipDailyPlans++; continue; }
+                seenDp.add(dk);
+                plan.newDailyPlans.add(norm);
+            }
+        }
+        if (inGoals != null) {
+            HashSet<String> seenGid = new HashSet<>();
+            HashSet<String> seenGtitle = new HashSet<>();
+            for (JSONObject g : loadLongGoals(c)) {
+                seenGid.add(g.optString("id"));
+                seenGtitle.add(g.optString("title").trim());
+            }
+            for (int i = 0; i < inGoals.length(); i++) {
+                JSONObject g = inGoals.optJSONObject(i);
+                JSONObject norm = normalizeLongGoalForStore(g);
+                if (norm == null) continue;
+                String gt = norm.optString("title").trim();
+                String gid = norm.optString("id").trim();
+                if (seenGid.contains(gid) || seenGtitle.contains(gt)) { plan.skipLongGoals++; continue; }
+                seenGid.add(gid); seenGtitle.add(gt);
+                plan.newLongGoals.add(norm);
             }
         }
 
@@ -1014,6 +1444,10 @@ public class Store {
             .append("• 待办集 / 倒计时：新增 ").append(plan.newSets.size()).append(" / ").append(plan.newCountdowns.size()).append(" 条\n");
         if (!plan.newWorkAlarms.isEmpty() || plan.skipWorkAlarms > 0) {
             sb.append("• 定时工作计划：新增 ").append(plan.newWorkAlarms.size()).append(" 条（跳过 ").append(plan.skipWorkAlarms).append(" 条）\n");
+        }
+        if (!plan.newDailyPlans.isEmpty() || !plan.newLongGoals.isEmpty() || plan.skipDailyPlans > 0 || plan.skipLongGoals > 0) {
+            sb.append("• 每日计划 / 长期规划：新增 ").append(plan.newDailyPlans.size()).append(" 天 / ").append(plan.newLongGoals.size())
+                .append(" 项（跳过 ").append(plan.skipDailyPlans).append(" 天 / ").append(plan.skipLongGoals).append(" 项）\n");
         }
         sb.append("• 照片附件：恢复 ").append(plan.photoBytes.size()).append(" 张");
         plan.summary = sb.toString();
@@ -1061,6 +1495,8 @@ public class Store {
             requireSaved(WorkSchedule.save(c, wa), "定时工作计划");
             if (wa.optBoolean("enabled", true)) scheduled++;
         }
+        for (JSONObject dp : plan.newDailyPlans) requireSaved(saveDailyPlan(c, dp), "每日计划");
+        for (JSONObject g : plan.newLongGoals) requireSaved(saveLongGoal(c, g), "长期规划");
         if (!plan.newPool.isEmpty()) {
             ArrayList<JSONObject> merged = new ArrayList<>(plan.newPool);
             merged.addAll(loadPool(c));

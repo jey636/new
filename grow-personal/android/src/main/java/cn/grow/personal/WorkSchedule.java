@@ -638,7 +638,10 @@ public class WorkSchedule {
 
         m.text(form, "工作内容 / 提醒标题", 13, m.SUB, true);
         EditText etTitle = new EditText(m);
-        etTitle.setSingleLine(true);
+        etTitle.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        etTitle.setMaxLines(2);
+        etTitle.setHorizontallyScrolling(false);
+        etTitle.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         etTitle.setHint("例如：上午深度工作、检查今日截止任务");
         etTitle.setText(old != null ? old.optString("title", "") : "");
         etTitle.setTextColor(m.INK);

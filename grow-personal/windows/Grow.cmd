@@ -121,6 +121,15 @@ function CopyBackupTaskFields($src,$dest){
   if($null -ne $property){$dest|Add-Member -NotePropertyName $key -NotePropertyValue $property.Value}
  }
 }
+function IsPhotoName([string]$name){
+ return ($name -and $name.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -lt 0 -and
+  $name -notmatch '[. ]$|^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)')
+}
+function SamePhotoBytes([string]$path,[byte[]]$bytes){
+ $file=[IO.FileInfo]::new($path)
+ if(!$file.Exists -or $file.Length -ne $bytes.Length){return $false}
+ return [Linq.Enumerable]::SequenceEqual([IO.File]::ReadAllBytes($path),$bytes)
+}
 function ExportBackupToFile([string]$destPath){
  $tasks=@(Records)
  $exps=@(LoadExperiences)
@@ -138,20 +147,21 @@ function ExportBackupToFile([string]$destPath){
   $outTasks+=$outTask
  }
  $outExps=@()
- $photoData=@{}
+ $photoData=@{};$missingPhotos=@{}
  foreach($x in $exps){
   $xPhotos=@()
   if($x.photos){
    foreach($fn in @($x.photos)){
     $name=[string]$fn
     if(!$name){continue}
+    if(!(IsPhotoName $name)){$missingPhotos[$name]=$true;continue}
     $xPhotos+=$name
-    if($photoData.ContainsKey($name)){continue}
+    if($photoData.ContainsKey($name) -or $missingPhotos.ContainsKey($name)){continue}
     $full=Join-Path $attDir $name
-    if(Test-Path -LiteralPath $full){
-     $fi=Get-Item -LiteralPath $full
-     if($fi.Length -le 2097152){$photoData[$name]=[Convert]::ToBase64String([IO.File]::ReadAllBytes($full))}
-    }
+    $fi=[IO.FileInfo]::new($full)
+    if($fi.Exists -and $fi.Length -gt 0 -and $fi.Length -le 2097152){
+     $photoData[$name]=[Convert]::ToBase64String([IO.File]::ReadAllBytes($full))
+    }else{$missingPhotos[$name]=$true}
    }
   }
   $outExps+=[pscustomobject]@{
@@ -227,7 +237,7 @@ function ExportBackupToFile([string]$destPath){
   photoData=$photoData
  }
  WriteAtomicText $destPath (ConvertTo-Json -InputObject $bundle -Depth 8) $null
- return [pscustomobject]@{tasks=$outTasks.Count;experiences=$outExps.Count;pool=$outPool.Count;dailyPlans=$outPlans.Count;longGoals=$outGoals.Count;photos=$photoData.Count}
+ return [pscustomobject]@{tasks=$outTasks.Count;experiences=$outExps.Count;pool=$outPool.Count;dailyPlans=$outPlans.Count;longGoals=$outGoals.Count;photos=$photoData.Count;missingPhotos=$missingPhotos.Count}
 }
 function ReadMobileCollections{
  $p=Join-Path $dir 'mobile-collections.json'
@@ -321,7 +331,7 @@ function InspectBackupFile([string]$srcPath){
    $newTasks+=$task
   }
  }
- $newExps=@();$skipExps=0;$needPhotos=@{}
+ $newExps=@();$skipExps=0;$needPhotos=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
  if($hasExps){
   foreach($it in @($doc.experiences)){
    if($null -eq $it){continue}
@@ -337,7 +347,12 @@ function InspectBackupFile([string]$srcPath){
    $md=[string]$it.mood
    $tt=if($it.PSObject.Properties['title'] -and $it.title){[string]$it.title}else{JournalHeading $bd}
    $ft=if($it.PSObject.Properties['fromTask'] -and $it.fromTask){[string]$it.fromTask}else{''}
-   $ph=@();if($it.PSObject.Properties['photos'] -and $null -ne $it.photos){foreach($p in @($it.photos)){$pn=[IO.Path]::GetFileName([string]$p);if($pn){$ph+=$pn;$needPhotos[$pn]=$true}}}
+   $ph=@()
+   foreach($pn in @($it.photos)){
+    if(!$pn){continue}
+    if($pn -isnot [string] -or !(IsPhotoName $pn)){throw '备份中的附件名称无效。'}
+    $ph+=$pn;[void]$needPhotos.Add($pn)
+   }
    $newExps+=[pscustomobject]@{id=$eid;date=$dt;range=$rg;topic=$tp;mood=$md;title=$tt;body=$bd;fromTask=$ft;taskId=[string]$it.taskId;createdAt=[long]$it.createdAt;photos=$ph}
   }
  }
@@ -358,14 +373,26 @@ function InspectBackupFile([string]$srcPath){
   }
  }
  $validPhotos=@{}
- if($doc.PSObject.Properties['photoData'] -and $null -ne $doc.photoData){
+ $targets=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+ if($null -ne $doc.photoData){
   foreach($prop in $doc.photoData.PSObject.Properties){
-   $pn=[IO.Path]::GetFileName([string]$prop.Name)
-   if($pn -and $needPhotos.ContainsKey($pn) -and $prop.Value){
-    try{$bytes=[Convert]::FromBase64String([string]$prop.Value);if($bytes.Length -gt 0 -and $bytes.Length -le 2097152){$validPhotos[$pn]=$bytes}}catch{}
+   $pn=[string]$prop.Name
+   if(!$needPhotos.Contains($pn) -or $null -eq $prop.Value){continue}
+   if($prop.Value -isnot [string] -or $prop.Value.Length -gt 3145728){throw '备份附件大小或格式无效。'}
+   try{$bytes=[Convert]::FromBase64String($prop.Value)}catch{throw '附件内容损坏，请检查原备份。'}
+   if(!$bytes.Length -or $bytes.Length -gt 2097152){throw '备份附件大小无效。'}
+   $target=$pn;$dest=Join-Path $attDir $pn
+   if($validPhotos.ContainsKey($target) -or ((Test-Path -LiteralPath $dest) -and !(SamePhotoBytes $dest $bytes))){
+    $target=[guid]::NewGuid().ToString('N')+[IO.Path]::GetExtension($pn)
    }
+   $targets[$pn]=$target;$validPhotos[$target]=$bytes
   }
  }
+ foreach($entry in $newExps){
+  $entry.photos=@(foreach($pn in $entry.photos){if($targets.ContainsKey($pn)){$targets[$pn]}})
+ }
+ $missing=$needPhotos.Count-$targets.Count
+ $warning=if($missing){"（备份未包含 $missing 张，请从原设备另存）"}else{''}
  $newPlans=@();$skipPlans=0
  if($hasPlans){
   $curPlans=@(LoadDailyPlans);$seenPlanDate=@{}
@@ -451,13 +478,21 @@ function InspectBackupFile([string]$srcPath){
   "• 每日计划：新增 $($newPlans.Count) 天（跳过重复 $skipPlans 天）`r`n" +
   "• 长期规划：新增 $($newGoals.Count) 项（跳过重复 $skipGoals 项）`r`n" +
   "• 手机端专注记录、待办集、倒计时与定时工作：保留 $($mobile.added) 条供导回，电脑不启动手机闹钟。`r`n" +
-  "• 照片附件：恢复 $($validPhotos.Count) 张`r`n`r`n确认导入吗？")
- return [pscustomobject]@{mobile=$mobile;newTasks=$newTasks;skipTasks=$skipTasks;newExps=$newExps;skipExps=$skipExps;newPool=$newPool;skipPool=$skipPool;newPlans=$newPlans;skipPlans=$skipPlans;newGoals=$newGoals;skipGoals=$skipGoals;photoBytes=$validPhotos;summary=$summary}
+  "• 照片附件：恢复 $($validPhotos.Count) 张$warning`r`n`r`n确认导入吗？")
+ return [pscustomobject]@{mobile=$mobile;newTasks=$newTasks;skipTasks=$skipTasks;newExps=$newExps;skipExps=$skipExps;newPool=$newPool;skipPool=$skipPool;newPlans=$newPlans;skipPlans=$skipPlans;newGoals=$newGoals;skipGoals=$skipGoals;photoBytes=$validPhotos;missingPhotos=$missing;summary=$summary}
 }
 function CommitBackupImport($plan){
  foreach($kv in $plan.photoBytes.GetEnumerator()){
   $dest=Join-Path $attDir $kv.Key
-  if(!(Test-Path -LiteralPath $dest)){[IO.File]::WriteAllBytes($dest,$kv.Value)}
+  if(Test-Path -LiteralPath $dest){
+   if(!(SamePhotoBytes $dest $kv.Value)){throw '附件位置已被占用，请重新预览后导入。'}
+   continue
+  }
+  $tmp=Join-Path $attDir ([IO.Path]::GetRandomFileName())
+  try{
+   [IO.File]::WriteAllBytes($tmp,$kv.Value)
+   [IO.File]::Move($tmp,$dest)
+  }finally{if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
  }
  $plannedCount=0;$now=Get-Date
  if($plan.newTasks.Count -gt 0){
@@ -2465,6 +2500,7 @@ try{
    if($sfd.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){
     $st=ExportBackupToFile $sfd.FileName
     SetStatus ("备份已导出 · 任务 $($st.tasks) · 手记 $($st.experiences) · 每日计划 $($st.dailyPlans) · 目标 $($st.longGoals) · 照片 $($st.photos)")
+    if($st.missingPhotos){Message "备份已导出。$($st.missingPhotos) 张照片缺失、为空或超过 2 MiB，未能保存。请另存原图后再换机。"}
    }
   }catch{Message $_.Exception.Message}
  })

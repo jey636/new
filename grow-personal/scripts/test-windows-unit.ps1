@@ -458,6 +458,48 @@ if(`$null -ne (FindNextFreeSlot (`$start.Date.AddHours(22)) 100 '' @() -SameDay)
 [IO.File]::WriteAllText((DailyPlansPath),'[bad')
 if((GetDailyPlan '2039-06-05').focus -ne '聚焦' -or @(Get-ChildItem -LiteralPath `$dir -Filter 'daily-plans.json.corrupt-*').Count -ne 1){throw 'Planner recovery lost records'}
 Write-Host 'WIN_PLANNER_OK tasks=3 goals=3 collections=4 boundary=ok recovery=ok'
+WriteExperiences @()
+`$photoFile=Join-Path `$dir 'photo-test.json'
+`$collision=Join-Path `$attDir 'same.png'
+`$missing=Join-Path `$attDir 'omitted.png'
+`$identical=Join-Path `$attDir 'reused.png'
+[IO.File]::WriteAllBytes(`$collision,[byte[]](4,5,6))
+[IO.File]::WriteAllBytes(`$missing,[byte[]](9))
+[IO.File]::WriteAllBytes(`$identical,[byte[]](1,2,3))
+`$fixture=[pscustomobject]@{
+ experiences=@(
+  [pscustomobject]@{id='a';body='第一张';photos=@('same.png','omitted.png','reused.png')},
+  [pscustomobject]@{id='b';body='共用照片';photos=@('same.png')}
+ )
+ photoData=[pscustomobject]@{'same.png'='AQID';'reused.png'='AQID'}
+}
+[IO.File]::WriteAllText(`$photoFile,(ConvertTo-Json -InputObject `$fixture -Depth 6))
+`$preview=InspectBackupFile `$photoFile
+`$name=`$preview.newExps[0].photos[0]
+`$target=Join-Path `$attDir `$name
+if(!`$name -or `$name -eq 'same.png' -or `$preview.newExps[1].photos[0] -ne `$name -or [IO.File]::Exists(`$target)){throw 'Unsafe collision preview'}
+if(`$preview.newExps[0].photos.Count -ne 2 -or `$preview.newExps[0].photos[1] -ne 'reused.png' -or `$preview.missingPhotos -ne 1 -or `$preview.summary -notmatch '未包含 1 张'){throw 'Omitted or identical photo linked incorrectly'}
+[IO.File]::WriteAllBytes(`$target,[byte[]](3,2,1))
+`$blocked=`$false
+try{[void](CommitBackupImport `$preview)}catch{`$blocked=`$true}
+if(!`$blocked -or @(LoadExperiences).Count -or ! (SamePhotoBytes `$target ([byte[]](3,2,1)))){throw 'Changed file after preview was accepted'}
+[IO.File]::Delete(`$target)
+[void](CommitBackupImport `$preview)
+if(!(SamePhotoBytes `$collision ([byte[]](4,5,6))) -or !(SamePhotoBytes `$target ([byte[]](1,2,3)))){throw 'Attachment collision changed original or restored wrong bytes'}
+`$stats=ExportBackupToFile `$photoFile
+`$data=Get-Content -Raw -Encoding UTF8 -LiteralPath `$photoFile|ConvertFrom-Json
+if(`$stats.missingPhotos -or `$data.photoData.`$name -ne 'AQID' -or `$data.photoData.'omitted.png' -or `$data.experiences[1].photos[0] -ne `$name){throw 'Unexpected re-exported image'}
+[IO.File]::Delete(`$target)
+[IO.File]::WriteAllBytes(`$identical,[byte[]]::new(2097153))
+`$stats=ExportBackupToFile `$photoFile
+if(`$stats.missingPhotos -ne 2 -or `$stats.photos -ne 0){throw 'Missing and oversized photos must be reported'}
+WriteExperiences @()
+`$fixture.photoData.'same.png'='invalid'
+[IO.File]::WriteAllText(`$photoFile,(ConvertTo-Json -InputObject `$fixture -Depth 6))
+`$blocked=`$false
+try{[void](InspectBackupFile `$photoFile)}catch{`$blocked=`$true}
+if(!`$blocked){throw 'Damaged photo payload accepted'}
+Write-Host 'WIN_PHOTOS_OK collision=renamed missing=detached identical=reused stale=blocked export=warned'
 Write-Host 'WIN_UNIT_INNER_OK'
 "@
 
@@ -467,7 +509,7 @@ Write-Host 'WIN_UNIT_INNER_OK'
   if ($LASTEXITCODE -ne 0 -or !($out -contains 'WIN_UNIT_INNER_OK')) {
     throw ("Windows unit harness failed: " + ($out -join "`n"))
   }
-  $out | Where-Object { $_ -like 'ANDROID*PASS *' -or $_ -like 'WIN_PLANNER_OK *' } | Write-Host
+  $out | Where-Object { $_ -like 'ANDROID*PASS *' -or $_ -like 'WIN_PLANNER_OK *' -or $_ -like 'WIN_PHOTOS_OK *' } | Write-Host
   Write-Host 'WINDOWS_UNIT_PASS parse=OK bom=True bak_recovery=OK corrupt_blocked=OK legacy_web=OK'
 } finally {
   Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue

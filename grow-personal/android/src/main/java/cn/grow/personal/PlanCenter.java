@@ -693,6 +693,7 @@ public class PlanCenter {
         refHead.addView(m.text("晚间复盘与留白", 12f, m.SUB, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView toJournal = m.text("写入经历手记 ›", 11.5f, m.ACCENT, true);
         toJournal.setPadding(m.dp(8), m.dp(2), m.dp(2), m.dp(2));
+        final int reviewMinutes = totalMins;
         toJournal.setOnClickListener(v -> {
             try {
                 StringBuilder sb = new StringBuilder();
@@ -715,7 +716,7 @@ public class PlanCenter {
                     .put("id", "")
                     .put("taskId", "plan_" + selDate[0])
                     .put("date", selDate[0])
-                    .put("range", Store.formatRange(Math.max(15, totalMins)))
+                    .put("range", Store.formatRange(Math.max(15, reviewMinutes)))
                     .put("topic", "节律")
                     .put("mood", "平和")
                     .put("title", "每日计划复盘 · " + shortD)

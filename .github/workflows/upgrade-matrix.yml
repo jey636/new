@@ -8,7 +8,7 @@ on:
       - '.github/scripts/upgrade-matrix.py'
       - 'grow-personal/android/src/main/java/cn/grow/personal/Updater.java'
       - 'grow-personal/android/build.gradle'
-      - 'grow-personal/android/src/main/java/cn/grow/personal/CraftViews.java'
+      - 'grow-personal/android/src/main/java/cn/grow/personal/*.java'
 permissions:
   contents: read
 jobs:

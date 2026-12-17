@@ -1,0 +1,27 @@
+name: Windows attachment verification
+on:
+  push:
+    branches: ['qa/win-attachments']
+    paths: ['.github/workflows/qa-windows-photos.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the two Windows files from the proposed Git tree
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: '951a7bc8d2564a7d470e3cc8c778b42eee1c3792'
+        run: |
+          foreach ($file in @('grow-personal/windows/Grow.cmd','grow-personal/scripts/test-windows-unit.ps1')) {
+            $blob = gh api "repos/$env:GITHUB_REPOSITORY/contents/${file}?ref=$env:SOURCE" | ConvertFrom-Json
+            if (!$blob.content) { throw "Could not read $file" }
+            [void][IO.Directory]::CreateDirectory((Split-Path $file))
+            [IO.File]::WriteAllBytes($file,[Convert]::FromBase64String($blob.content))
+            if ((git hash-object --no-filters $file) -ne $blob.sha) { throw "Blob mismatch: $file" }
+          }
+      - shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File grow-personal/scripts/test-windows-unit.ps1

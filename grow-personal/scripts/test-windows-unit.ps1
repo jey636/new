@@ -395,7 +395,7 @@ if (`$env:GROW_ANDROID_BACKUP) {
   Write-Host "ANDROID_WINDOWS_PASS tasks=`$(`$stored.Count) same_title=2 repeat_added=0 attachment=OK"
 }
 Remove-Item -LiteralPath (Join-Path `$dir 'mobile-collections.json') -ErrorAction SilentlyContinue
-WriteDailyPlans @();WriteLongGoals @()
+Remove-Item -LiteralPath (DailyPlansPath),(LongGoalsPath) -ErrorAction SilentlyContinue
 `$ErrorActionPreference='Stop'
 WriteRecords @()
 WriteExperiences @()

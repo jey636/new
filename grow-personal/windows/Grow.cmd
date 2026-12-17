@@ -2328,6 +2328,7 @@ try{
   }
   $tb=AddCtrl $w TextBox (($initialText -replace '\r\n?|\n',"`r`n")) 28 $bodyTop 764 (602-$bodyTop-$promptBarH)
   $tb.Multiline=$true;$tb.AcceptsReturn=$true;$tb.WordWrap=$true;$tb.ScrollBars='Vertical';$tb.BorderStyle='None';$tb.MaxLength=0
+  $tb.SetBounds(28,$bodyTop,764,(602-$bodyTop-$promptBarH))
   $tb.BackColor=$C_CANVAS;$tb.ForeColor=$C_INK;$tb.Font=New-Object Drawing.Font('Microsoft YaHei UI',12);$tb.Anchor='Top,Bottom,Left,Right'
   $ws=@{sp=12;orig=($tb.Text);saved=$false}
   function SyncWStat{
@@ -3255,8 +3256,8 @@ try{
   $bToday=AddCtrl $pDaily Button '今天' 70 0 64 30;StyleBtn $bToday $C_ACCENT_SOFT $C_ACCENT $null
   $bNext=AddCtrl $pDaily Button '明天' 140 0 64 30;StyleBtn $bNext $C_REC $C_SUB $null
   $lblDay=AddCtrl $pDaily Label '' 220 5 260 22;$lblDay.Font=New-Object Drawing.Font('Microsoft YaHei UI',10.5,[Drawing.FontStyle]::Bold);$lblDay.ForeColor=$C_ACCENT
-  $bAddBlk=AddCtrl $pDaily Button '＋ 添加时间块' 580 0 116 30;StyleBtn $bAddBlk $C_ACCENT_SOFT $C_ACCENT $null;$bAddBlk.Anchor='Top,Right'
-  $bSaveDay=AddCtrl $pDaily Button '保存今日计划' 704 0 112 30;StyleBtn $bSaveDay $C_ACCENT $C_ON_ACCENT $null;$bSaveDay.Anchor='Top,Right'
+  $bAddBlk=AddCtrl $pDaily Button '＋ 添加时间块' 552 0 116 30;StyleBtn $bAddBlk $C_ACCENT_SOFT $C_ACCENT $null;$bAddBlk.Anchor='Top,Right'
+  $bSaveDay=AddCtrl $pDaily Button '保存当日计划' 680 0 136 30;StyleBtn $bSaveDay $C_ACCENT $C_ON_ACCENT $null;$bSaveDay.Anchor='Top,Right'
   $null=AddCtrl $pDaily Label '今日核心意图（最重要的一两件事）' 0 40 320 20
   $bFocusFull=AddCtrl $pDaily Button '⤢ 全屏书写' 724 36 92 22;StyleBtn $bFocusFull $C_ACCENT_SOFT $C_ACCENT $null;$bFocusFull.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold);$bFocusFull.Anchor='Top,Right'
   $tbFocus=AddCtrl $pDaily TextBox '' 0 62 816 58;$tbFocus.Multiline=$true;$tbFocus.AcceptsReturn=$true;$tbFocus.ScrollBars='Vertical';$tbFocus.BorderStyle='FixedSingle';$tbFocus.BackColor=$C_CARD;$tbFocus.ForeColor=$C_INK;$tbFocus.Anchor='Top,Left,Right'
@@ -3311,14 +3312,17 @@ try{
     $gTag=if($b.goalId -and $gMap.ContainsKey([string]$b.goalId)){"  ◎ $($gMap[[string]$b.goalId])"}else{''}
     [void]$lbBlocks.Items.Add(("{0}  {1}-{2}   {3}   #{4}{5}" -f $mark,$b.start,$b.end,$b.title,$b.category,$gTag))
    }
+   $st.cleanFocus=$tbFocus.Text;$st.cleanReflection=$tbRefl.Text
   }
   function SaveCurrentDaily([switch]$OnlyIfNonEmpty){
+   if($OnlyIfNonEmpty -and $tbFocus.Text -ceq $st.cleanFocus -and $tbRefl.Text -ceq $st.cleanReflection){return}
    $plan=[pscustomobject]@{date=$st.dayKey;focus=$tbFocus.Text;reflection=$tbRefl.Text;blocks=@($st.blocks);updatedAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()}
    if($OnlyIfNonEmpty -and (IsEmptyDailyPlan $plan)){
     $exists=@(LoadDailyPlans|Where-Object {[string]$_.date -eq $st.dayKey}).Count -gt 0
     if(!$exists){return}
    }
    SaveDailyPlan $plan
+   $st.cleanFocus=$tbFocus.Text;$st.cleanReflection=$tbRefl.Text
    SetStatus ("已保存 $($st.dayKey) 每日计划（$($st.blocks.Count) 个时间块）。")
   }
   function RenderGoals{
@@ -3364,8 +3368,10 @@ try{
   $bAddBlk.Add_Click({
    $bd=New-Object Windows.Forms.Form;$bd.Text='添加每日时间块 · 自动冲突检测';$bd.ClientSize=New-Object Drawing.Size(480,390);$bd.StartPosition='CenterParent';$bd.FormBorderStyle='FixedDialog';$bd.MaximizeBox=$false;$bd.MinimizeBox=$false;$bd.BackColor=$C_CANVAS;$bd.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
    $null=AddCtrl $bd Label '计划事项' 18 14 140 20;$tbBt=AddCtrl $bd TextBox '' 18 36 444 26;$tbBt.BorderStyle='FixedSingle'
-   $null=AddCtrl $bd Label '开始时间 (HH:mm)' 18 72 130 20;$tbBs=AddCtrl $bd TextBox (Get-Date -Format 'HH:mm') 18 94 126 26;$tbBs.BorderStyle='FixedSingle'
-   $null=AddCtrl $bd Label '结束时间 (HH:mm)' 160 72 130 20;$tbBe=AddCtrl $bd TextBox ((Get-Date).AddMinutes(45).ToString('HH:mm')) 160 94 126 26;$tbBe.BorderStyle='FixedSingle'
+   $initial=(Get-Date)
+   $sMin=[Math]::Min(1395,$initial.Hour*60+$initial.Minute)
+   $null=AddCtrl $bd Label '开始时间 (HH:mm)' 18 72 130 20;$tbBs=AddCtrl $bd TextBox (MinToClock $sMin) 18 94 126 26;$tbBs.BorderStyle='FixedSingle'
+   $null=AddCtrl $bd Label '结束时间 (HH:mm)' 160 72 130 20;$tbBe=AddCtrl $bd TextBox (MinToClock ($sMin+45)) 160 94 126 26;$tbBe.BorderStyle='FixedSingle'
    $null=AddCtrl $bd Label '分类' 302 72 120 20;$cbBc=AddCtrl $bd ComboBox '' 302 94 160 26;$cbBc.DropDownStyle='DropDownList';foreach($tp in @('行动','阅读','觉察','身体','节律')){[void]$cbBc.Items.Add($tp)};$cbBc.SelectedIndex=0
    $null=AddCtrl $bd Label '关联长期目标（可选）' 18 128 180 20;$cbBg=AddCtrl $bd ComboBox '' 18 150 326 26;$cbBg.DropDownStyle='DropDownList';[void]$cbBg.Items.Add('（不关联）')
    $gAll=@(LoadLongGoals);foreach($gg in $gAll){[void]$cbBg.Items.Add("[$($gg.horizon)] $($gg.title)")};$cbBg.SelectedIndex=0
@@ -3447,11 +3453,26 @@ try{
      $dn=$false
      if($t -match '^\[[xX✓]\]\s*(.+)$'){$dn=$true;$t=$Matches[1].Trim()}
      elseif($t -match '^\[\s*\]\s*(.+)$'){$t=$Matches[1].Trim()}
-     if($t){$ms+=[pscustomobject]@{id='m_'+[guid]::NewGuid().ToString('N').Substring(0,6);title=$t;done=$dn}}
+     if($t){
+      $mid='m_'+[guid]::NewGuid().ToString('N').Substring(0,8)
+      if($oldGoal -and $ms.Count -lt $oldGoal.milestones.Count){
+       $previous=$oldGoal.milestones[$ms.Count]
+       if($previous.id -and $previous.title -ceq $t){$mid=[string]$previous.id}
+      }
+      $ms+=[pscustomobject]@{id=$mid;title=$t;done=$dn}
+     }
     }
     $gid=if($oldGoal -and $oldGoal.id){[string]$oldGoal.id}else{'g_'+[guid]::NewGuid().ToString('N').Substring(0,8)}
     $stKey=if($cbGs.SelectedIndex -eq 1){'paused'}elseif($cbGs.SelectedIndex -eq 2){'achieved'}else{'active'}
     $gObj=[pscustomobject]@{id=$gid;title=$tbGt.Text.Trim();horizon=[string]$cbGh.SelectedItem;category=[string]$cbGc.SelectedItem;targetDate=$tbGd.Text.Trim();vision=$tbGv.Text.Trim();progress=0;status=$stKey;milestones=$ms}
+    if($oldGoal){
+     $gObj|Add-Member -NotePropertyName createdAt -NotePropertyValue ([long]$oldGoal.createdAt)
+     if((($gObj.vision -replace '\r\n?',"`n").Trim()) -ceq (((CombineAndroidVision $oldGoal) -replace '\r\n?',"`n").Trim())){
+      $gObj|Add-Member -NotePropertyName why -NotePropertyValue ([string]$oldGoal.why)
+      $gObj|Add-Member -NotePropertyName note -NotePropertyValue ([string]$oldGoal.note)
+     }
+     if(!$ms.Count -and !$oldGoal.milestones){$gObj.progress=[int]$oldGoal.progress}
+    }
     $gObj.progress=ComputeGoalProgress $gObj
     $all=@(LoadLongGoals|Where-Object {$_.id -ne $gid})
     WriteLongGoals (@($gObj)+$all)

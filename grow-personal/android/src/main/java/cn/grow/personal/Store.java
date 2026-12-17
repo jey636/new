@@ -712,48 +712,78 @@ public class Store {
     }
 
     static boolean saveDailyPlan(Context c, JSONObject plan) {
-        if (plan == null) return false;
-        String key = plan.optString("date").trim();
-        if (key.isEmpty()) key = todayDate();
+        return saveDailyPlans(c, plan);
+    }
+
+    private static boolean validPlanDate(String date) {
+        return date != null && date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+            && date.equals(shiftDate(date, 0));
+    }
+
+    // One preference transaction prevents a moved block disappearing between two saves.
+    static boolean saveDailyPlans(Context c, JSONObject... plans) {
+        if (plans == null || plans.length == 0) return false;
+        return writeDailyPlans(c, plans, true);
+    }
+
+    private static boolean writeDailyPlans(Context c, JSONObject[] plans, boolean edited) {
+        SharedPreferences.Editor editor = dailyPlansDb(c).edit();
+        HashSet<String> dates = new HashSet<>();
         try {
-            plan.put("date", key);
-            plan.put("updatedAt", System.currentTimeMillis());
-            JSONArray rawBlocks = plan.optJSONArray("blocks");
-            ArrayList<JSONObject> sorted = new ArrayList<>();
-            if (rawBlocks != null) {
-                for (int i = 0; i < rawBlocks.length(); i++) {
-                    JSONObject b = rawBlocks.optJSONObject(i);
-                    if (b != null && !b.optString("title").trim().isEmpty()) sorted.add(b);
+            for (JSONObject plan : plans) {
+                if (plan == null) return false;
+                String key = plan.optString("date").trim();
+                if (key.isEmpty()) key = todayDate();
+                if (!validPlanDate(key) || !dates.add(key)) return false;
+                plan.put("date", key);
+                if (edited) plan.put("updatedAt", System.currentTimeMillis());
+                JSONArray blocks = plan.optJSONArray("blocks");
+                ArrayList<JSONObject> sorted = new ArrayList<>();
+                if (blocks != null) {
+                    for (int i = 0; i < blocks.length(); i++) {
+                        JSONObject b = blocks.optJSONObject(i);
+                        if (b == null || b.optString("title").trim().isEmpty()) return false;
+                        sorted.add(b);
+                    }
                 }
+                Collections.sort(sorted, (a, b) -> Integer.compare(a.optInt("startMin", 0), b.optInt("startMin", 0)));
+                plan.put("blocks", new JSONArray(sorted));
+                editor.putString(key, plan.toString());
             }
-            Collections.sort(sorted, (a, b) -> Integer.compare(a.optInt("startMin", 0), b.optInt("startMin", 0)));
-            JSONArray clean = new JSONArray();
-            for (JSONObject b : sorted) clean.put(b);
-            plan.put("blocks", clean);
-        } catch (Exception ignored) {}
-        return dailyPlansDb(c).edit().putString(key, plan.toString()).commit();
+            return editor.commit();
+        } catch (JSONException e) {
+            return false;
+        }
     }
 
     static boolean addDailyPlanBlock(Context c, String ymd, int startMin, int endMin, String title, String note, String goalId, String taskId) {
+        if (startMin < 0 || startMin >= 1440 || endMin > 1440 || endMin <= startMin) return false;
+        return addDailyPlanWindow(c, ymd, startMin, endMin - startMin, title, note, goalId, taskId);
+    }
+
+    static boolean addDailyPlanWindow(Context c, String ymd, int startMin, int durationMin,
+                                       String title, String note, String goalId, String taskId) {
+        if (!validPlanDate(ymd) || title == null || title.trim().isEmpty()
+                || startMin < 0 || startMin > 1435 || durationMin < 5 || durationMin > 1440) return false;
+        int endMin = startMin + durationMin;
+        int overflow = endMin - 1440;
+        if (overflow > 0 && overflow < 5) return false;
+        JSONObject[] plans = new JSONObject[overflow > 0 ? 2 : 1];
         try {
-            JSONObject plan = loadDailyPlan(c, ymd);
-            JSONArray blocks = plan.optJSONArray("blocks");
-            if (blocks == null) blocks = new JSONArray();
-            int s = Math.max(0, Math.min(23 * 60 + 50, startMin));
-            int e = Math.max(s + 5, Math.min(24 * 60, endMin));
-            JSONObject b = new JSONObject()
-                .put("id", "blk_" + UUID.randomUUID().toString().substring(0, 8))
-                .put("startMin", s)
-                .put("endMin", e)
-                .put("title", title == null ? "" : title.trim())
-                .put("note", note == null ? "" : note.trim())
-                .put("goalId", goalId == null ? "" : goalId.trim())
-                .put("taskId", taskId == null ? "" : taskId.trim())
-                .put("done", false);
-            blocks.put(b);
-            plan.put("blocks", blocks);
-            return saveDailyPlan(c, plan);
-        } catch (Exception e) {
+            for (int i = 0; i < plans.length; i++) {
+                plans[i] = loadDailyPlan(c, i == 0 ? ymd : shiftDate(ymd, 1));
+                plans[i].getJSONArray("blocks").put(new JSONObject()
+                    .put("id", "blk_" + UUID.randomUUID().toString().substring(0, 8))
+                    .put("startMin", i == 0 ? startMin : 0)
+                    .put("endMin", i == 0 ? Math.min(1440, endMin) : overflow)
+                    .put("title", title.trim())
+                    .put("note", note == null ? "" : note)
+                    .put("goalId", goalId == null ? "" : goalId.trim())
+                    .put("taskId", taskId == null ? "" : taskId.trim())
+                    .put("done", false));
+            }
+            return saveDailyPlans(c, plans);
+        } catch (JSONException e) {
             return false;
         }
     }
@@ -762,6 +792,7 @@ public class Store {
     static int parseMinOfDay(String hhmm, int fallback) {
         if (hhmm == null) return fallback;
         String s = hhmm.trim();
+        if (!s.matches("[0-9]{1,2}:[0-9]{2}")) return fallback;
         if ("24:00".equals(s)) return 1440;
         String[] parts = s.split(":");
         if (parts.length != 2) return fallback;
@@ -795,48 +826,47 @@ public class Store {
         return intent.isEmpty() && refl.isEmpty() && validBlks == 0;
     }
 
-    static JSONObject normalizeDailyPlanForStore(JSONObject raw, String fallbackDate) {
+    static JSONObject normalizeDailyPlanForStore(JSONObject raw, String fallbackDate) throws IOException {
         String date = raw == null ? fallbackDate : raw.optString("date", "").trim();
         if (date.isEmpty()) date = fallbackDate;
-        String intention = raw == null ? "" : raw.optString("intention", "").trim();
-        if (intention.isEmpty() && raw != null) intention = raw.optString("focus", "").trim();
-        String reflection = raw == null ? "" : raw.optString("reflection", "").trim();
+        String intention = raw == null ? "" : raw.optString("intention", "");
+        if (intention.trim().isEmpty() && raw != null) intention = raw.optString("focus", "");
+        String reflection = raw == null ? "" : raw.optString("reflection", "");
         long updatedAt = raw == null ? System.currentTimeMillis() : raw.optLong("updatedAt", System.currentTimeMillis());
         JSONArray outBlocks = new JSONArray();
         JSONArray inBlocks = raw == null ? null : raw.optJSONArray("blocks");
+        if (raw != null && !raw.isNull("blocks") && inBlocks == null) throw new IOException("每日计划时间块格式无效。");
         if (inBlocks != null) {
             for (int i = 0; i < inBlocks.length(); i++) {
                 JSONObject b = inBlocks.optJSONObject(i);
-                if (b == null) continue;
-                String bt = b.optString("title", "").trim();
-                if (bt.isEmpty()) continue;
+                String bt = b == null || b.isNull("title") ? "" : b.optString("title").trim();
+                if (bt.isEmpty()) throw new IOException(date + " 的时间块标题缺失。");
                 String bid = b.optString("id", "").trim();
                 if (bid.isEmpty()) bid = "blk_" + UUID.randomUUID().toString().substring(0, 8);
-                int sMin = (b.has("startMin") && !b.isNull("startMin"))
-                    ? b.optInt("startMin", 540) : parseMinOfDay(b.optString("start", ""), 540);
-                sMin = Math.max(0, Math.min(23 * 60 + 55, sMin));
-                int eMin = (b.has("endMin") && !b.isNull("endMin"))
-                    ? b.optInt("endMin", sMin + 30) : parseMinOfDay(b.optString("end", ""), sMin + 30);
-                eMin = Math.max(Math.min(1440, sMin + 5), Math.min(1440, eMin));
+                int sMin = b.isNull("startMin") ? parseMinOfDay(b.optString("start"), -1) : b.optInt("startMin", -1);
+                int eMin = b.isNull("endMin") ? parseMinOfDay(b.optString("end"), -1) : b.optInt("endMin", -1);
+                if (sMin < 0 || eMin <= sMin || eMin > 1440) {
+                    throw new IOException(date + " 的第 " + (i + 1) + " 个时间块无效，请检查备份。");
+                }
                 try {
                     JSONObject nb = new JSONObject()
                         .put("id", bid).put("startMin", sMin).put("endMin", eMin)
                         .put("title", bt)
-                        .put("note", b.optString("note", "").trim())
+                        .put("note", b.optString("note", ""))
                         .put("done", b.optBoolean("done", false))
                         .put("taskId", b.optString("taskId", "").trim())
                         .put("goalId", b.optString("goalId", "").trim());
                     String cat = b.optString("category", "").trim();
                     if (!cat.isEmpty()) nb.put("category", cat);
                     outBlocks.put(nb);
-                } catch (Exception ignored) {}
+                } catch (JSONException ex) { throw new IOException("时间块解析失败。", ex); }
             }
         }
         try {
             return new JSONObject()
                 .put("date", date).put("intention", intention).put("reflection", reflection)
                 .put("blocks", outBlocks).put("updatedAt", updatedAt);
-        } catch (Exception e) { return new JSONObject(); }
+        } catch (JSONException ex) { throw new IOException("每日计划解析失败。", ex); }
     }
 
     static String combineWhyAndNote(String why, String note) {
@@ -878,17 +908,22 @@ public class Store {
         return "active";
     }
 
+    private static String goalImportKey(JSONObject goal) {
+        return goal.optString("title").trim() + "\0" + normalizeGoalHorizonKey(goal.optString("horizon"))
+            + "\0" + goal.optString("targetDate").trim();
+    }
+
     static JSONObject normalizeLongGoalForStore(JSONObject raw) {
         if (raw == null) return null;
-        String gt = raw.optString("title", "").trim();
+        String gt = raw.isNull("title") ? "" : raw.optString("title").trim();
         if (gt.isEmpty()) return null;
-        String gid = raw.optString("id", "").trim();
+        String gid = raw.isNull("id") ? "" : raw.optString("id", "").trim();
         if (gid.isEmpty()) gid = "goal_" + UUID.randomUUID().toString().substring(0, 8);
-        String horizon = normalizeGoalHorizonKey(raw.optString("horizon", "month"));
-        String why = raw.optString("why", "").trim();
-        String note = raw.optString("note", "").trim();
+        String horizon = normalizeGoalHorizonKey(raw.optString("horizon", raw.optString("horizonKey", "month")));
+        String why = raw.optString("why", "");
+        String note = raw.optString("note", "");
         String vision = raw.optString("vision", "").trim();
-        if (why.isEmpty() && note.isEmpty() && !vision.isEmpty()) {
+        if (why.trim().isEmpty() && note.trim().isEmpty() && !vision.isEmpty()) {
             String normV = vision.replace("\r\n", "\n");
             int sep = normV.indexOf("\n\n");
             if (sep >= 0) {
@@ -1036,6 +1071,8 @@ public class Store {
                     .put("scene", t.optInt("scene", 0))
                     .put("hasDeadline", t.optBoolean("hasDeadline", t.optJSONArray("leads") != null && t.optJSONArray("leads").length() > 0))
                     .put("setId", t.optString("setId", ""))
+                    .put("poolId", t.optString("poolId", ""))
+                    .put("goalId", t.optString("goalId", ""))
                     .put("subtasks", t.optJSONArray("subtasks") != null ? t.optJSONArray("subtasks") : new JSONArray())
                     .put("createdAt", t.optLong("createdAt", System.currentTimeMillis()));
                 if (t.has("plannedDate")) out.put("plannedDate", t.optString("plannedDate"));
@@ -1079,16 +1116,16 @@ public class Store {
         JSONArray dailyArr = new JSONArray();
         for (JSONObject dp : loadAllDailyPlans(c)) {
             if (isEmptyDailyPlan(dp)) continue;
-            String intent = dp.optString("intention", "").trim();
-            if (intent.isEmpty()) intent = dp.optString("focus", "").trim();
+            String intent = dp.optString("intention", "");
+            if (intent.trim().isEmpty()) intent = dp.optString("focus", "");
             JSONArray outBlks = new JSONArray();
             JSONArray inBlks = dp.optJSONArray("blocks");
             if (inBlks != null) {
                 for (int i = 0; i < inBlks.length(); i++) {
                     JSONObject b = inBlks.optJSONObject(i);
                     if (b == null || b.optString("title").trim().isEmpty()) continue;
-                    int sMin = Math.max(0, Math.min(1435, b.optInt("startMin", 540)));
-                    int eMin = Math.max(Math.min(1440, sMin + 5), Math.min(1440, b.optInt("endMin", sMin + 30)));
+                    int sMin = b.getInt("startMin");
+                    int eMin = b.getInt("endMin");
                     outBlks.put(new JSONObject()
                         .put("id", b.optString("id", ""))
                         .put("startMin", sMin).put("endMin", eMin)
@@ -1164,6 +1201,12 @@ public class Store {
         try { doc = new JSONObject(raw); } catch (JSONException e) {
             throw new Exception("备份文件 JSON 格式损坏，无法解析；现有记录保持不变。");
         }
+        for (String section : new String[] {"tasks", "experiences", "pool", "sessions", "sets",
+                "countdowns", "workAlarms", "dailyPlans", "longGoals"}) {
+            if (!doc.isNull(section) && doc.optJSONArray(section) == null) {
+                throw new IOException("备份中的 " + section + " 格式无效，未修改任何记录。");
+            }
+        }
         JSONArray inTasks = doc.optJSONArray("tasks");
         JSONArray inExps = doc.optJSONArray("experiences");
         JSONArray inPool = doc.optJSONArray("pool");
@@ -1213,11 +1256,16 @@ public class Store {
                 if (endMs <= 0L && it.optJSONObject("deadline") != null) {
                     endMs = it.optJSONObject("deadline").optLong("endAt", 0L);
                 }
-                if (endMs <= 0L) endMs = System.currentTimeMillis() + 7200000L;
-                String tid = it.optString("id").trim();
+                // Tasks generated from goals can have no deadline. Never manufacture an alarm time.
+                if (endMs <= 0L) {
+                    if (it.optBoolean("hasDeadline", false)) throw new IOException("任务截止时间无效，请检查备份。");
+                    endMs = 0L;
+                }
+                String tid = it.isNull("id") ? "" : it.optString("id").trim();
+                boolean matchByTime = endMs > 0L || tid.isEmpty();
                 if (tid.isEmpty()) tid = UUID.randomUUID().toString();
                 String tkey = tt + "|" + endMs;
-                if (seenTaskId.contains(tid) || seenTaskKey.contains(tkey)) { plan.skipTasks++; continue; }
+                if (seenTaskId.contains(tid) || (matchByTime && seenTaskKey.contains(tkey))) { plan.skipTasks++; continue; }
                 seenTaskId.add(tid); seenTaskKey.add(tkey);
 
                 JSONArray rawLeads = it.optJSONArray("leads");
@@ -1225,7 +1273,7 @@ public class Store {
                     rawLeads = it.optJSONObject("deadline").optJSONArray("leads");
                 }
                 TreeSet<Integer> clean = new TreeSet<>();
-                if (rawLeads != null) {
+                if (endMs > 0L && rawLeads != null) {
                     for (int j = 0; j < rawLeads.length(); j++) {
                         int m = rawLeads.optInt(j, -1);
                         if (m >= 1 && m <= 525600 && clean.size() < 8) clean.add(m);
@@ -1250,6 +1298,8 @@ public class Store {
                     .put("scene", it.optInt("scene", i % Themes.SCENES.length))
                     .put("hasDeadline", it.optBoolean("hasDeadline", leadsOut.length() > 0))
                     .put("setId", it.optString("setId", ""))
+                    .put("poolId", it.optString("poolId", ""))
+                    .put("goalId", it.optString("goalId", ""))
                     .put("subtasks", it.optJSONArray("subtasks") != null ? it.optJSONArray("subtasks") : new JSONArray())
                     .put("createdAt", it.optLong("createdAt", System.currentTimeMillis()));
                 if (it.optString("plannedDate").matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) row.put("plannedDate", it.optString("plannedDate"));
@@ -1279,8 +1329,14 @@ public class Store {
                 JSONArray phIn = it.optJSONArray("photos");
                 if (phIn != null) {
                     for (int j = 0; j < phIn.length(); j++) {
-                        String pn = new File(phIn.optString(j)).getName();
-                        if (!pn.isEmpty()) { phOut.put(pn); needPhotos.add(pn); }
+                        String pn = phIn.optString(j).trim();
+                        if (pn.isEmpty()) continue;
+                        if (pn.equals(".") || pn.equals("..") || !pn.equals(new File(pn).getName())
+                                || pn.indexOf('\\') >= 0 || pn.indexOf('\0') >= 0) {
+                            throw new IOException("备份中的附件名称无效。");
+                        }
+                        phOut.put(pn);
+                        needPhotos.add(pn);
                     }
                 }
                 String title = it.optString("title").trim();
@@ -1293,6 +1349,7 @@ public class Store {
                     .put("mood", it.optString("mood"))
                     .put("title", title).put("body", bd)
                     .put("fromTask", it.optString("fromTask", ""))
+                    .put("taskId", it.optString("taskId", ""))
                     .put("photos", phOut);
                 plan.newExps.add(exp);
             }
@@ -1389,9 +1446,9 @@ public class Store {
             }
             for (int i = 0; i < inDaily.length(); i++) {
                 JSONObject dp = inDaily.optJSONObject(i);
-                if (dp == null) continue;
+                if (dp == null) throw new IOException("每日计划记录无效。");
                 String dk = dp.optString("date").trim();
-                if (dk.isEmpty()) continue;
+                if (!validPlanDate(dk)) throw new IOException("每日计划日期无效，请检查备份。");
                 JSONObject norm = normalizeDailyPlanForStore(dp, dk);
                 if (isEmptyDailyPlan(norm)) continue;
                 if (seenDp.contains(dk)) { plan.skipDailyPlans++; continue; }
@@ -1401,39 +1458,55 @@ public class Store {
         }
         if (inGoals != null) {
             HashSet<String> seenGid = new HashSet<>();
-            HashSet<String> seenGtitle = new HashSet<>();
+            HashSet<String> seenGoalKeys = new HashSet<>();
             for (JSONObject g : loadLongGoals(c)) {
                 seenGid.add(g.optString("id"));
-                seenGtitle.add(g.optString("title").trim());
+                seenGoalKeys.add(goalImportKey(g));
             }
             for (int i = 0; i < inGoals.length(); i++) {
                 JSONObject g = inGoals.optJSONObject(i);
                 JSONObject norm = normalizeLongGoalForStore(g);
-                if (norm == null) continue;
-                String gt = norm.optString("title").trim();
+                if (norm == null) throw new IOException("长期规划记录无效。");
+                String key = goalImportKey(norm);
                 String gid = norm.optString("id").trim();
-                if (seenGid.contains(gid) || seenGtitle.contains(gt)) { plan.skipLongGoals++; continue; }
-                seenGid.add(gid); seenGtitle.add(gt);
+                boolean missingId = g.isNull("id") || g.optString("id").trim().isEmpty();
+                if (seenGid.contains(gid) || (missingId && seenGoalKeys.contains(key))) { plan.skipLongGoals++; continue; }
+                seenGid.add(gid); seenGoalKeys.add(key);
                 plan.newLongGoals.add(norm);
             }
         }
 
         JSONObject pd = doc.optJSONObject("photoData");
-        if (pd != null) {
-            Iterator<String> itKeys = pd.keys();
-            while (itKeys.hasNext()) {
-                String k = itKeys.next();
-                String pn = new File(k).getName();
-                if (!pn.isEmpty() && needPhotos.contains(pn)) {
-                    String b64 = pd.optString(k, "");
-                    if (!b64.isEmpty()) {
-                        try {
-                            byte[] decoded = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
-                            if (decoded.length > 0 && decoded.length <= 2097152) plan.photoBytes.put(pn, decoded);
-                        } catch (IllegalArgumentException ignored) {}
-                    }
-                }
+        HashMap<String, String> photoNames = new HashMap<>();
+        File dir = attDir(c);
+        for (String name : needPhotos) {
+            if (pd == null || pd.isNull(name)) continue;
+            String encoded = pd.optString(name);
+            if (encoded.length() > 3 * 1024 * 1024) throw new IOException("备份附件过大，请检查原文件。");
+            byte[] bytes;
+            try {
+                bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT);
+            } catch (IllegalArgumentException badPhoto) {
+                throw new IOException("附件内容损坏，请检查原备份。", badPhoto);
             }
+            if (bytes.length == 0 || bytes.length > 2097152) throw new IOException("备份附件大小无效。");
+            File existing = new File(dir, name);
+            String target = name;
+            if (existing.isFile() && !Arrays.equals(bytes, readFileBytes(existing, 2097152))) {
+                target = UUID.randomUUID().toString() + ".jpg";
+            }
+            photoNames.put(name, target);
+            plan.photoBytes.put(target, bytes);
+        }
+        // Never link a missing attachment to a different local photo with the same name.
+        for (JSONObject exp : plan.newExps) {
+            JSONArray names = exp.getJSONArray("photos");
+            JSONArray restored = new JSONArray();
+            for (int i = 0; i < names.length(); i++) {
+                String target = photoNames.get(names.optString(i));
+                if (target != null) restored.put(target);
+            }
+            exp.put("photos", restored);
         }
 
         StringBuilder sb = new StringBuilder();
@@ -1450,6 +1523,8 @@ public class Store {
                 .append(" 项（跳过 ").append(plan.skipDailyPlans).append(" 天 / ").append(plan.skipLongGoals).append(" 项）\n");
         }
         sb.append("• 照片附件：恢复 ").append(plan.photoBytes.size()).append(" 张");
+        int missingPhotos = needPhotos.size() - photoNames.size();
+        if (missingPhotos > 0) sb.append("（备份未包含 ").append(missingPhotos).append(" 张，请从原设备另存）");
         plan.summary = sb.toString();
         return plan;
     }
@@ -1462,7 +1537,9 @@ public class Store {
         File dir = attDir(c);
         for (Map.Entry<String, byte[]> entry : plan.photoBytes.entrySet()) {
             File out = new File(dir, entry.getKey());
-            if (out.exists() && !out.isFile()) throw new IOException("附件位置不可写：" + out.getName());
+            if (out.exists() && (!out.isFile() || !Arrays.equals(entry.getValue(), readFileBytes(out, 2097152)))) {
+                throw new IOException("附件位置已被占用：" + out.getName());
+            }
             if (!out.exists()) {
                 File temp = File.createTempFile("restore-", ".tmp", dir);
                 try {
@@ -1482,7 +1559,9 @@ public class Store {
             for (JSONObject r : plan.newTasks) ed.putString(r.optString("id"), r.toString());
             requireSaved(ed.commit(), "任务");
             for (JSONObject r : plan.newTasks) {
-                if (!r.optBoolean("done") && r.optJSONArray("leads") != null && r.optJSONArray("leads").length() > 0) {
+                if (!r.optBoolean("done") && r.optBoolean("hasDeadline", false)
+                        && r.optLong("end") > System.currentTimeMillis()
+                        && r.optJSONArray("leads") != null && r.optJSONArray("leads").length() > 0) {
                     try { Alarms.plan(c, r, false); scheduled++; } catch (Exception ignored) {}
                 }
             }
@@ -1495,7 +1574,9 @@ public class Store {
             requireSaved(WorkSchedule.save(c, wa), "定时工作计划");
             if (wa.optBoolean("enabled", true)) scheduled++;
         }
-        for (JSONObject dp : plan.newDailyPlans) requireSaved(saveDailyPlan(c, dp), "每日计划");
+        if (!plan.newDailyPlans.isEmpty()) {
+            requireSaved(writeDailyPlans(c, plan.newDailyPlans.toArray(new JSONObject[0]), false), "每日计划");
+        }
         for (JSONObject g : plan.newLongGoals) requireSaved(saveLongGoal(c, g), "长期规划");
         if (!plan.newPool.isEmpty()) {
             ArrayList<JSONObject> merged = new ArrayList<>(plan.newPool);

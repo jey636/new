@@ -79,7 +79,13 @@ def check_backup_restore(folder, suffix):
     photo = f"photo-{suffix}.jpg"
     task_id = f"restore-{suffix}"
     fixture = {"tasks": [{"id": task_id, "title": "恢复校验", "endMs": 1735689600000,
-                          "leads": [], "hasDeadline": False}],
+                          "leads": [], "hasDeadline": False, "goalId": "g-second", "poolId": "p_read"}],
+               "dailyPlans": [{"date": "2039-06-05", "intention": "带书", "reflection": "已完成",
+                               "blocks": [{"id": "midnight", "start": "23:55", "end": "24:00",
+                                           "title": "复盘", "taskId": task_id, "goalId": "g-second"}]}],
+               "longGoals": [{"id": gid, "title": "阅读", "horizon": "year",
+                              "milestones": [{"id": "ms", "t": "第一章", "d": True}]}
+                             for gid in ("g-first", "g-second")],
                "experiences": [{"id": task_id, "body": "附件恢复校验", "photos": [photo]}],
                "photoData": {photo: "YWJj"}}
     (folder / name).write_text(json.dumps(fixture), encoding="utf-8")
@@ -99,6 +105,7 @@ def check_backup_restore(folder, suffix):
     ui.press(text="确认导入")
     restored = wait_rows(lambda current: task_id in current)
     assert restored[task_id]["end"] == 1735689600000 and not restored[task_id]["leads"]
+    assert restored[task_id]["goalId"] == "g-second" and restored[task_id]["poolId"] == "p_read"
     assert ui.command("exec-out", "run-as", ui.PACKAGE, "cat", path).strip() == b"abc"
     print("BACKUP_RESTORE attachment_failure=reported retry=ok", flush=True)
 
@@ -151,6 +158,15 @@ def export_android_backup():
         assert exported["leads"] == task["leads"]
         assert exported["reminderCount"] == len(task["leads"])
     assert "YWJj" in backup["photoData"].values()
+    goals = {g["id"]: g for g in backup["longGoals"]}
+    assert goals["g-first"]["title"] == goals["g-second"]["title"] == "阅读"
+    assert goals["g-second"]["milestones"][0]["d"]
+    plan = next(p for p in backup["dailyPlans"] if p["date"] == "2039-06-05")
+    assert plan["intention"] == "带书" and plan["reflection"] == "已完成"
+    block, = plan["blocks"]
+    assert (block["startMin"], block["endMin"], block["end"]) == (1435, 1440, "24:00")
+    assert tasks[block["taskId"]]["goalId"] == block["goalId"] == "g-second"
+    print("ANDROID_PLANS_OK midnight=24:00 same_title_goals=2 linked=ok", flush=True)
     (ui.ARTIFACTS / "android-backup.json").write_bytes(raw)
     print(f"ANDROID_BACKUP exported={len(tasks)}", flush=True)
     return name

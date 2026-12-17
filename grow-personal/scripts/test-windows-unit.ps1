@@ -388,12 +388,76 @@ if (`$env:GROW_ANDROID_BACKUP) {
     `$savedNote = GetById `$export.experiences `$entry.id
     if (`$savedNote.body -cne `$entry.body -or [string]`$savedNote.mood -cne [string]`$entry.mood) { throw 'Journal text changed' }
   }
+  `$days = @(`$export.dailyPlans | Where-Object { `$_.date -eq '2039-06-05' })
+  if (`$days.Count -ne 1 -or `$days[0].intention -cne '带书' -or `$days[0].reflection -cne '已完成') { throw 'Android daily plan changed' }
+  `$midnight = `$days[0].blocks[0]
+  if (`$midnight.end -ne '24:00' -or `$midnight.goalId -ne 'g-second' -or (GetById `$export.tasks `$midnight.taskId).goalId -ne 'g-second') { throw 'Android plan links or midnight changed' }
+  foreach (`$gid in @('g-first','g-second')) {
+    `$goal = GetById `$export.longGoals `$gid
+    if (`$goal.title -cne '阅读' -or !`$goal.milestones[0].d) { throw 'Android same-title goals changed' }
+  }
+  Write-Host 'ANDROID_PLAN_WINDOWS_PASS midnight=OK goals=2 links=OK'
   `$repeat = InspectBackupFile `$env:GROW_ANDROID_BACKUP
+  if (`$repeat.newPlans.Count -or `$repeat.newGoals.Count) { throw 'Repeated Android plans' }
   if (`$repeat.newTasks.Count -ne 0 -or `$repeat.skipTasks -ne `$stored.Count -or `$repeat.newExps.Count -ne 0) { throw 'Repeat import produced duplicates' }
   [void](CommitBackupImport `$repeat)
   if (@(Records).Count -ne `$stored.Count) { throw 'Repeat import changed task count' }
   Write-Host "ANDROID_WINDOWS_PASS tasks=`$(`$stored.Count) same_title=2 repeat_added=0 attachment=OK"
 }
+Remove-Item -LiteralPath (Join-Path `$dir 'mobile-collections.json') -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (DailyPlansPath),(LongGoalsPath) -ErrorAction SilentlyContinue
+`$ErrorActionPreference='Stop'
+WriteRecords @()
+WriteExperiences @()
+`$port=[pscustomobject]@{
+ tasks=@(
+  [pscustomobject]@{id='a1';title='读书';hasDeadline=`$false;endMs=0;leads=@();goalId='g2'},
+  [pscustomobject]@{id='a2';title='读书';hasDeadline=`$false;endMs=0;leads=@();goalId='g1'},
+  [pscustomobject]@{id='a3';title='免提醒';hasDeadline=`$false;endMs=`$futureMs;leads=@(15)}
+ )
+ experiences=@([pscustomobject]@{id='e7';date='2039-06-05';body='读书笔记';taskId='a2';createdAt=2190000000000L})
+ sessions=@([pscustomobject]@{id='s9';durationSec=700;taskId='a1'})
+ sets=@([pscustomobject]@{id='set1';title='课业'})
+ countdowns=@([pscustomobject]@{id='cd1';title='开学'})
+ workAlarms=@([pscustomobject]@{id='w7';title='开工';hour=7;minute=30;enabled=`$false})
+ dailyPlans=@([pscustomobject]@{date='2039-06-05';intention='聚焦';reflection='开心';updatedAt=2190000000001L;blocks=@(
+  [pscustomobject]@{id='b1';title='计划';startMin=540;endMin=620;goalId='g1';taskId='a1';done=`$false},
+  [pscustomobject]@{id='b2';title='整理';startMin=1380;endMin=1440;goalId='g2';done=`$false}
+ )})
+ longGoals=@(
+  [pscustomobject]@{id='g1';title='阅读';horizon='year';why='放松';note='周末';createdAt=2190000000002L;milestones=@([pscustomobject]@{id='m1';t='1章';d=`$true})},
+  [pscustomobject]@{id='g2';title='阅读';horizon='week';status='paused'},
+  [pscustomobject]@{title='阅读';horizon='month';targetDate='2039-07-01'},
+  [pscustomobject]@{title='阅读';horizon='month';targetDate='2039-07-01'}
+ )
+}
+`$f=Join-Path `$dir 'planner.json'
+[IO.File]::WriteAllText(`$f,(ConvertTo-Json -InputObject `$port -Depth 9))
+`$p=InspectBackupFile `$f
+if(`$p.newPlans.Count -ne 1 -or `$p.newTasks.Count -ne 3 -or `$p.newGoals.Count -ne 3 -or `$p.skipGoals -ne 1 -or `$p.mobile.added -ne 4){throw 'Planner preview mismatch'}
+if([IO.File]::Exists((DailyPlansPath)) -or [IO.File]::Exists((LongGoalsPath)) -or [IO.File]::Exists((Join-Path `$dir 'mobile-collections.json'))){throw 'Preview wrote planner files'}
+`$scheduledBefore=`$script:scheduled
+[void](CommitBackupImport `$p)
+if(`$script:scheduled -ne `$scheduledBefore){throw 'An undated task registered reminders'}
+`$again=InspectBackupFile `$f
+if(`$again.mobile.added -or `$again.newPlans.Count -or `$again.newGoals.Count -or `$again.newTasks.Count){throw 'Planner duplicate restore'}
+[void](ExportBackupToFile `$f)
+`$out=Get-Content -Raw -Encoding UTF8 -LiteralPath `$f|ConvertFrom-Json
+if(`$out.tasks.Count -ne 3 -or `$out.tasks[0].endMs -ne 0 -or `$out.tasks[0].goalId -ne 'g2' -or `$out.experiences[0].taskId -ne 'a2' -or `$out.experiences[0].createdAt -ne 2190000000000L){throw 'Lost Android task/journal links'}
+if(`$out.workAlarms[0].enabled -or `$out.workAlarms[0].title -cne '开工' -or `$out.sessions[0].durationSec -ne 700 -or `$out.sets[0].title -cne '课业' -or `$out.countdowns[0].id -cne 'cd1'){throw 'Android collections missing'}
+if(`$out.dailyPlans[0].blocks[1].end -ne '24:00' -or `$out.dailyPlans[0].blocks[0].goalId -ne 'g1' -or `$out.dailyPlans[0].updatedAt -ne 2190000000001L){throw 'Block round trip'}
+`$g=GetById `$out.longGoals 'g1'
+if(`$g.why -cne '放松' -or `$g.note -cne '周末' -or `$g.milestones[0].id -ne 'm1' -or !`$g.milestones[0].d -or `$g.progress -ne 100 -or `$g.horizonKey -ne 'year'){throw 'Lost Android goal state'}
+`$start=[datetime]::new(2039,6,5,8,30,0)
+if(@(FindScheduleConflicts `$start 30 '' @()).Count -ne 0 -or @(FindScheduleConflicts `$start 31 '' @()).Count -ne 1){throw 'Conflict boundaries'}
+if(@(FindScheduleConflicts (`$start.AddMinutes(30)) 30 '' @([pscustomobject]@{id='a1';done=`$true})).Count -ne 0){throw 'Completed linked task remained occupied'}
+if((FindNextFreeSlot (`$start.AddMinutes(30)) 45 '' @()) -ne `$start.AddMinutes(110)){throw 'Adjacent slot skipped'}
+if(`$null -ne (FindNextFreeSlot (`$start.Date.AddHours(22)) 100 '' @() -SameDay)){throw 'Wrong date suggested'}
+`$backup=GetDailyPlan '2039-06-05'
+`$backup.focus='调整';SaveDailyPlan `$backup
+[IO.File]::WriteAllText((DailyPlansPath),'[bad')
+if((GetDailyPlan '2039-06-05').focus -ne '聚焦' -or @(Get-ChildItem -LiteralPath `$dir -Filter 'daily-plans.json.corrupt-*').Count -ne 1){throw 'Planner recovery lost records'}
+Write-Host 'WIN_PLANNER_OK tasks=3 goals=3 collections=4 boundary=ok recovery=ok'
 Write-Host 'WIN_UNIT_INNER_OK'
 "@
 
@@ -403,7 +467,7 @@ Write-Host 'WIN_UNIT_INNER_OK'
   if ($LASTEXITCODE -ne 0 -or !($out -contains 'WIN_UNIT_INNER_OK')) {
     throw ("Windows unit harness failed: " + ($out -join "`n"))
   }
-  $out | Where-Object { $_ -like 'ANDROID_WINDOWS_PASS *' } | Write-Host
+  $out | Where-Object { $_ -like 'ANDROID*PASS *' -or $_ -like 'WIN_PLANNER_OK *' } | Write-Host
   Write-Host 'WINDOWS_UNIT_PASS parse=OK bom=True bak_recovery=OK corrupt_blocked=OK legacy_web=OK'
 } finally {
   Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue

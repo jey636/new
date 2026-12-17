@@ -95,7 +95,7 @@ public class SpaciousWriter {
             if (ch == '\n' || ch == '\r') {
                 inPara = false;
             } else if (!Character.isWhitespace(ch)) {
-                chars++;
+                if (!Character.isLowSurrogate(ch) || i == 0 || !Character.isHighSurrogate(s.charAt(i-1))) chars++;
                 if (!inPara) { paras++; inPara = true; }
             }
         }
@@ -304,6 +304,7 @@ public class SpaciousWriter {
 
         final int[] writerSp = {Math.max(14, Math.min(24, Store.settingsDb(act).getInt("writerSp", 17)))};
         final EditText etBody = new EditText(act);
+        etBody.setContentDescription("书写正文");
         etBody.setBackground(null);
         etBody.setHint(cfg.bodyHint == null ? "慢慢写，这里有一整页安静的纸…" : cfg.bodyHint);
         etBody.setText(startBody);
@@ -445,7 +446,9 @@ public class SpaciousWriter {
         final Runnable updateStat = () -> {
             int[] cnt = countText(etBody.getText());
             tvStat.setText(cnt[0] + " 字 · " + cnt[1] + " 段" + draftBadge[0]);
-            btnUndo.setTextColor(undoStack.isEmpty() ? th.muted : th.accent);
+            boolean canUndo = !undoStack.isEmpty() || !lastSnap[0].contentEquals(etBody.getText());
+            btnUndo.setEnabled(canUndo);
+            btnUndo.setTextColor(canUndo ? th.accent : th.muted);
         };
         updateStat.run();
 
@@ -473,6 +476,8 @@ public class SpaciousWriter {
         };
 
         btnUndo.setOnClickListener(v -> {
+            h.removeCallbacks(debouncedUndoSnap);
+            pushUndo.run();
             if (undoStack.isEmpty()) return;
             String prev = undoStack.removeLast();
             applyingUndo[0] = true;
@@ -524,7 +529,7 @@ public class SpaciousWriter {
                 Store.settingsDb(act).edit().remove("sw_draft_" + cfg.draftKey).apply();
             }
             String titleOut = etTitle == null ? "" : etTitle.getText().toString().trim();
-            String bodyOut = etBody.getText().toString().trim();
+            String bodyOut = etBody.getText().toString();
             handled[0] = true;
             dlg.dismiss();
             if (onSave != null) onSave.onSave(titleOut, bodyOut);
@@ -533,9 +538,10 @@ public class SpaciousWriter {
         final Runnable attemptBack = () -> {
             if (act.isFinishing() || act.isDestroyed()) return;
             String curT = etTitle == null ? "" : etTitle.getText().toString().trim();
-            String curB = etBody.getText().toString().trim();
-            boolean dirty = !curT.equals(origTitle.trim()) || !curB.equals(origBody.trim());
+            String curB = etBody.getText().toString();
+            boolean dirty = !curT.equals(origTitle.trim()) || !curB.equals(origBody);
             if (!dirty) {
+                persistDraft.run();
                 h.removeCallbacks(persistDraft);
                 h.removeCallbacks(debouncedUndoSnap);
                 if (!handled[0]) {
@@ -584,6 +590,7 @@ public class SpaciousWriter {
 
         dlg.setCancelable(false);
         dlg.setOnDismissListener(di -> {
+            if (!handled[0]) persistDraft.run();
             h.removeCallbacks(persistDraft);
             h.removeCallbacks(debouncedUndoSnap);
             if (confirmRef[0] != null && confirmRef[0].isShowing()) {

@@ -1092,62 +1092,58 @@ public class TabTodo {
         if (taskConflict != null) {
             LinearLayout conflictWrap = new LinearLayout(m);
             conflictWrap.setOrientation(LinearLayout.VERTICAL);
-            PlanCenter.renderConflictBanner(m, conflictWrap, taskConflict, freeStartMs -> {
+            boolean splitPlan = taskConflict.hasConflicts() && ScheduleConflict.hasSplitBlock(m, t.optString("id"), taskConflict);
+            PlanCenter.renderConflictBanner(m, conflictWrap, taskConflict, splitPlan ? null : freeStartMs -> {
                 try {
                     long nowMs = System.currentTimeMillis();
-                    int dur = ScheduleConflict.safeDurationMins(t, "focusMins", 25);
-                    long nextEnd = freeStartMs + dur * 60000L;
+                    String tid = t.getString("id");
+                    SharedPreferences db = Alarms.db(m);
+                    JSONObject current = new JSONObject(db.getString(tid, "{}"));
+                    if (current.optBoolean("done") || !tid.equals(current.optString("id"))
+                            || current.optLong("end") != t.optLong("end") || freeStartMs < nowMs) {
+                        m.note("安排已变化，请重新打开任务"); return;
+                    }
+                    long nextEnd = freeStartMs + taskConflict.durationMins() * 60000L;
                     String nextYmd = Store.dateOf(freeStartMs);
-                    String oldYmd = t.optString("plannedDate", "").trim();
-                    JSONObject updated = new JSONObject(t.toString())
-                        .put("end", nextEnd)
-                        .put("plannedDate", nextYmd);
-                    JSONArray oldLeads = updated.optJSONArray("leads");
-                    if (oldLeads != null && oldLeads.length() > 0) {
-                        JSONArray keptLeads = new JSONArray();
-                        for (int i = 0; i < oldLeads.length(); i++) {
-                            int lm = oldLeads.optInt(i);
-                            if (nextEnd - lm * 60000L > nowMs) keptLeads.put(lm);
-                        }
-                        updated.put("leads", keptLeads);
+                    JSONObject block = ScheduleConflict.matchingBlock(m, tid, taskConflict.startMs, taskConflict.endMs);
+                    if (ScheduleConflict.check(m, freeStartMs, nextEnd, tid,
+                            block == null ? null : block.optString("id")).hasConflicts()) {
+                        m.note("该时段已有新安排，请重新选择"); return;
                     }
-                    Alarms.plan(m, t, true);
-                    if (updated.optJSONArray("leads") != null && updated.optJSONArray("leads").length() > 0) {
-                        Alarms.plan(m, updated, false);
+                    JSONObject updated = new JSONObject(current.toString()).put("plannedDate", nextYmd);
+                    JSONArray leads = current.optJSONArray("leads");
+                    boolean deadline = current.optBoolean("hasDeadline", leads != null && leads.length() > 0);
+                    if (!deadline && block == null) { m.note("原时间块已变化，请重新打开任务"); return; }
+                    if (deadline) updated.put("end", nextEnd);
+                    Calendar fc = Calendar.getInstance();
+                    fc.setTimeInMillis(freeStartMs);
+                    int sMin = fc.get(Calendar.HOUR_OF_DAY) * 60 + fc.get(Calendar.MINUTE);
+                    updated.put("slot", sMin >= 19 * 60 ? "evening" : "day");
+                    JSONObject moved = block == null ? null : new JSONObject(block.toString())
+                        .put("startMin", sMin).put("endMin", sMin + taskConflict.durationMins());
+                    if (!db.edit().putString(tid, updated.toString()).commit()) {
+                        db.edit().putString(tid, current.toString()).commit();
+                        m.note("未能保存任务，请检查存储空间"); return;
                     }
-                    Alarms.db(m).edit().putString(updated.getString("id"), updated.toString()).commit();
-                    // Sync any linked unfinished daily plan block to the new free slot
-                    String tid = updated.optString("id");
-                    String scanYmd = oldYmd.isEmpty() ? Store.todayDate() : oldYmd;
-                    JSONObject oldPlan = Store.loadDailyPlan(m, scanYmd);
-                    JSONArray oldBlks = oldPlan.optJSONArray("blocks");
-                    boolean movedBlock = false;
-                    if (oldBlks != null) {
-                        JSONArray kept = new JSONArray();
-                        for (int i = 0; i < oldBlks.length(); i++) {
-                            JSONObject blk = oldBlks.optJSONObject(i);
-                            if (blk != null && tid.equals(blk.optString("taskId")) && !blk.optBoolean("done", false)) {
-                                movedBlock = true;
-                            } else if (blk != null) {
-                                kept.put(blk);
-                            }
-                        }
-                        if (movedBlock) {
-                            oldPlan.put("blocks", kept);
-                            Store.saveDailyPlan(m, oldPlan);
-                            Calendar fc = Calendar.getInstance();
-                            fc.setTimeInMillis(freeStartMs);
-                            int sMin = fc.get(Calendar.HOUR_OF_DAY) * 60 + fc.get(Calendar.MINUTE);
-                            Store.addDailyPlanBlock(m, nextYmd, sMin, Math.min(1440, sMin + dur),
-                                updated.optString("title"), updated.optString("note", ""), "", tid);
-                        }
+                    if (moved != null && !PlanCenter.replaceBlock(m, Store.dateOf(taskConflict.startMs), nextYmd, moved)) {
+                        db.edit().putString(tid, current.toString()).commit();
+                        m.note("未能移动计划，请重新打开任务"); return;
+                    }
+                    boolean alarmsOk = true;
+                    if (deadline && leads != null && leads.length() > 0) {
+                        try {
+                            Alarms.plan(m, current, true);
+                            Alarms.plan(m, updated, false);
+                        } catch (Exception e) { alarmsOk = false; }
                     }
                     GrowWidget.refreshAll(m);
                     if (holder[0] != null) holder[0].dismiss();
-                    m.note(movedBlock ? "已改至无冲突空闲时段，提醒与每日计划已同步更新" : "已改至无冲突空闲时段，提醒已同步重排");
+                    m.note(!alarmsOk ? "已调整时段，但提醒未能重排，请检查权限"
+                        : moved != null ? "已同步调整任务与每日计划" : "已调整任务时段");
                     m.home();
-                } catch (Exception ignored) {}
+                } catch (Exception e) { m.note("调整失败，请重新打开任务"); }
             });
+            if (splitPlan) conflictWrap.addView(m.text("此任务跨两天，调整时请在每日计划中分别核对两个时间块。", 12f, m.SUB, false));
             body.addView(conflictWrap, m.vParams(0, 10));
         }
 
@@ -1245,11 +1241,15 @@ public class TabTodo {
             }
             int dur = ScheduleConflict.safeDurationMins(t, "focusMins", 25);
             long freeStart = ScheduleConflict.findNextFreeSlot(m, Math.max(System.currentTimeMillis(), ScheduleConflict.dayTimeMs(ymd, 9 * 60)), dur, tid, null);
+            if (freeStart <= 0L) { m.note(ScheduleConflict.NO_SLOT); return; }
             Calendar fc = Calendar.getInstance();
             fc.setTimeInMillis(freeStart);
             String targetYmd = Store.dateOf(freeStart);
             int sMin = fc.get(Calendar.HOUR_OF_DAY) * 60 + fc.get(Calendar.MINUTE);
-            Store.addDailyPlanBlock(m, targetYmd, sMin, Math.min(1440, sMin + dur), t.optString("title"), t.optString("note", ""), "", tid);
+            if (!Store.addDailyPlanBlock(m, targetYmd, sMin, sMin + dur, t.optString("title"),
+                    t.optString("note", ""), t.optString("goalId", ""), tid)) {
+                m.note("未能保存时间块，请检查存储空间"); return;
+            }
             m.note("已排入空闲时段 " + ScheduleConflict.formatDayLabel(targetYmd) + " " + ScheduleConflict.formatMinOfDay(sMin) + "–" + ScheduleConflict.formatMinOfDay(Math.min(1440, sMin + dur)));
             m.home();
         });
@@ -1357,13 +1357,13 @@ public class TabTodo {
         if (m.isFinishing() || m.isDestroyed() || poolItem == null) return;
         final AlertDialog[] holder = new AlertDialog[1];
 
-        final int[] selMins = {Math.max(5, Math.min(180, poolItem.optInt("mins", 25)))};
+        final int[] selMins = {ScheduleConflict.safeDurationMins(poolItem, "mins", 25)};
         long now = System.currentTimeMillis();
         final long[] selStartMs = {now};
         final boolean[] addDailyBlock = {true};
         final boolean[] enableRem = {true};
         final String[] customNote = {poolItem.optString("hint", "")};
-        final String[] slotTag = {"day"};
+        final boolean[] conflictShown = {false};
         final String pid = poolItem.optString("id", "");
 
         ScrollView sv = new ScrollView(m);
@@ -1589,26 +1589,24 @@ public class TabTodo {
                 Button sb = m.styledButton(slotRow, slotNames[i], on ? m.ACCENT_SOFT : m.RECESSED, on ? m.ACCENT : m.SUB, on ? m.ACCENT : 0, 12, 11, 7, v -> {
                     long cur = System.currentTimeMillis();
                     if (idx == 0) {
-                        activePreset[0] = 0; slotTag[0] = Calendar.getInstance().get(Calendar.HOUR_OF_DAY) >= 19 ? "evening" : "day";
+                        activePreset[0] = 0;
                         selStartMs[0] = cur; refreshConflict[0].run();
                     } else if (idx == 1) {
                         activePreset[0] = 1; selStartMs[0] = cur + 30L * 60000L;
-                        Calendar c1 = Calendar.getInstance(); c1.setTimeInMillis(selStartMs[0]);
-                        slotTag[0] = c1.get(Calendar.HOUR_OF_DAY) >= 19 ? "evening" : "day";
                         refreshConflict[0].run();
                     } else if (idx == 2) {
+                        long free = ScheduleConflict.findNextFreeSlot(m, cur, selMins[0], null, null);
+                        if (free <= 0L) { m.note(ScheduleConflict.NO_SLOT); return; }
                         activePreset[0] = 2;
-                        selStartMs[0] = ScheduleConflict.findNextFreeSlot(m, cur, selMins[0], null, null);
-                        Calendar c2 = Calendar.getInstance(); c2.setTimeInMillis(selStartMs[0]);
-                        slotTag[0] = c2.get(Calendar.HOUR_OF_DAY) >= 19 ? "evening" : "day";
+                        selStartMs[0] = free;
                         refreshConflict[0].run();
                     } else if (idx == 3) {
-                        activePreset[0] = 3; slotTag[0] = "evening";
+                        activePreset[0] = 3;
                         long eve = ScheduleConflict.dayTimeMs(Store.todayDate(), 20 * 60);
                         selStartMs[0] = eve > cur ? eve : ScheduleConflict.dayTimeMs(Store.shiftDate(Store.todayDate(), 1), 20 * 60);
                         refreshConflict[0].run();
                     } else if (idx == 4) {
-                        activePreset[0] = 4; slotTag[0] = "day";
+                        activePreset[0] = 4;
                         selStartMs[0] = ScheduleConflict.dayTimeMs(Store.shiftDate(Store.todayDate(), 1), 9 * 60);
                         refreshConflict[0].run();
                     } else {
@@ -1626,8 +1624,6 @@ public class TabTodo {
                                     m.note("所选时间已过，已自动调整为现在开始");
                                 }
                                 activePreset[0] = 5;
-                                Calendar c5 = Calendar.getInstance(); c5.setTimeInMillis(pickedMs);
-                                slotTag[0] = c5.get(Calendar.HOUR_OF_DAY) >= 19 ? "evening" : "day";
                                 selStartMs[0] = pickedMs;
                                 refreshConflict[0].run();
                             }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), true).show();
@@ -1649,12 +1645,11 @@ public class TabTodo {
             PlanCenter.renderConflictBanner(m, conflictBox, rep, freeStartMs -> {
                 activePreset[0] = 2;
                 selStartMs[0] = freeStartMs;
-                Calendar fc = Calendar.getInstance(); fc.setTimeInMillis(freeStartMs);
-                slotTag[0] = fc.get(Calendar.HOUR_OF_DAY) >= 19 ? "evening" : "day";
                 refreshConflict[0].run();
             });
 
             int rip = m.th.dark ? 0x22FFFFFF : 0x1A000000;
+            conflictShown[0] = rep.hasConflicts();
             if (rep.hasConflicts()) {
                 btnClaim.setText("仍按此时段领取");
                 btnClaim.setBackground(m.ripple(m.AMBER_BG, 0, 15, rip));
@@ -1668,9 +1663,20 @@ public class TabTodo {
 
         btnClaim.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            long finalStart = activePreset[0] == 0 ? System.currentTimeMillis() : selStartMs[0];
+            long nowClaim = System.currentTimeMillis();
+            long finalStart = activePreset[0] == 0 ? nowClaim : selStartMs[0];
+            if (finalStart < nowClaim) {
+                activePreset[0] = 0;
+                refreshConflict[0].run();
+                m.note("所选时间已过，请重新确认时段"); return;
+            }
+            if (!conflictShown[0] && ScheduleConflict.check(m, finalStart,
+                    finalStart + selMins[0] * 60000L, null, null).hasConflicts()) {
+                refreshConflict[0].run();
+                m.note("出现新的时间冲突，请确认安排"); return;
+            }
             if (holder[0] != null) holder[0].dismiss();
-            m.claimPoolItem(poolItem, slotTag[0], finalStart, selMins[0], enableRem[0], addDailyBlock[0], customNote[0], true);
+            m.claimPoolItem(poolItem, "", finalStart, selMins[0], enableRem[0], addDailyBlock[0], customNote[0], true);
         });
 
         refreshConflict[0].run();

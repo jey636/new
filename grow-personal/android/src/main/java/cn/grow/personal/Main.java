@@ -955,7 +955,7 @@ public class Main extends Activity {
                 if (rawLeads != null) {
                     for (int i = 0; i < rawLeads.length(); i++) {
                         int lm = rawLeads.optInt(i);
-                        if (end - lm * 60000L > now) leads.put(lm);
+                        if (lm > 0 && end - lm * 60000L > now) leads.put(lm);
                     }
                 }
                 if (leads.length() == 0 && end > now + 60000L) {
@@ -981,27 +981,31 @@ public class Main extends Activity {
                 .put("focusMins", safeMins).put("isHabit", false).put("habitGoalMins", 0)
                 .put("scene", nextScene).put("hasDeadline", true)
                 .put("setId", "").put("createdAt", now).put("sortOrder", 0).put("plannedDate", plannedYmd);
-            if (enableReminder && leads.length() > 0) Alarms.plan(this, row, false);
-            Alarms.db(this).edit().putString(id, row.toString()).commit();
-            if (addToDailyPlan) {
-                int sMin = sc.get(Calendar.HOUR_OF_DAY) * 60 + sc.get(Calendar.MINUTE);
-                int rawEnd = sMin + safeMins;
-                if (rawEnd <= 1440) {
-                    Store.addDailyPlanBlock(this, plannedYmd, sMin, rawEnd, p.optString("title"), finalNote, "", id);
-                } else {
-                    if (sMin < 1435) Store.addDailyPlanBlock(this, plannedYmd, sMin, 1440, p.optString("title"), finalNote, "", id);
-                    int overflow = rawEnd - 1440;
-                    if (overflow >= 5) Store.addDailyPlanBlock(this, Store.shiftDate(plannedYmd, 1), 0, Math.min(1440, overflow), p.optString("title"), finalNote, "", id);
-                }
+            SharedPreferences tasks = Alarms.db(this);
+            if (!tasks.edit().putString(id, row.toString()).commit()) {
+                tasks.edit().remove(id).apply();
+                note("未能领取，请检查存储空间后重试");
+                return;
             }
+            boolean alarmSaved = true;
+            if (enableReminder && leads.length() > 0) {
+                try { Alarms.plan(this, row, false); }
+                catch (Exception failure) { alarmSaved = false; }
+            }
+            int sMin = sc.get(Calendar.HOUR_OF_DAY) * 60 + sc.get(Calendar.MINUTE);
+            boolean planSaved = !addToDailyPlan || Store.addDailyPlanWindow(this, plannedYmd,
+                sMin, safeMins, p.optString("title"), finalNote, "", id);
             GrowWidget.refreshAll(this);
             if (jumpToHome) {
                 filterSetId = "";
                 todoFilter = 0;
                 tab = 0;
             }
-            note(addToDailyPlan ? "已领取到待办并写入每日计划时间块" : "已领入待办并生成风景卡片");
             home();
+            String result = planSaved && addToDailyPlan ? "已加入待办和每日计划" : "已加入待办";
+            if (!planSaved) result += "，时间块未保存，请手动排入计划";
+            if (!alarmSaved) result += "，提醒登记失败，请重新打开应用";
+            note(result);
         } catch (Exception e) { note(e.getMessage()); }
     }
 
@@ -1967,12 +1971,16 @@ public class Main extends Activity {
         }
         if (reqCode == REQ_EXPORT_BACKUP) {
             try {
-                String json = Store.buildBackupJson(this);
+                HashSet<String> missing = new HashSet<>();
+                String json = Store.buildBackupJson(this, missing);
                 try (java.io.OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
                     if (os == null) throw new Exception("无法写入目标文件");
                     os.write(json.getBytes("UTF-8"));
                 }
-                note("备份已成功导出");
+                if (missing.isEmpty()) note("备份已成功导出");
+                else new AlertDialog.Builder(this).setTitle("备份已导出，部分照片未包含")
+                    .setMessage(missing.size() + " 张照片超过 2 MiB 或文件不可读。请保留原应用，另存照片并核对备份后再迁移。")
+                    .setPositiveButton("知道了", null).show();
             } catch (Exception e) { note("导出失败：" + e.getMessage()); }
             return;
         }
@@ -1992,7 +2000,8 @@ public class Main extends Activity {
                 showImportPreview(plan.summary, () -> {
                     try {
                         int count = Store.commitBackupImport(this, plan);
-                        note("导入完成：任务 +" + plan.newTasks.size() + " · 专注 +" + plan.newSessions.size() + " · 提醒 " + count + " 次");
+                        note("已导入 " + plan.newTasks.size() + " 项待办、" + plan.newExps.size() + " 篇手记、"
+                            + plan.newDailyPlans.size() + " 天计划、" + plan.newLongGoals.size() + " 项目标，登记 " + count + " 次提醒");
                         home();
                     } catch (java.io.IOException failure) {
                         showImportPreview("恢复中断，部分数据可能已保存。重新导入会跳过已有记录。\n" + failure.getMessage(), null);

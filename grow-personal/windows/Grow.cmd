@@ -116,7 +116,7 @@ function EpochMsToTicks([long]$ms){
  return ([long]$ms * 10000L) + 621355968000000000L
 }
 function CopyBackupTaskFields($src,$dest){
- foreach($key in @('focusMins','isHabit','habitGoalMins','scene','setId','subtasks','createdAt','completedAt','sortOrder','plannedDate')){
+ foreach($key in @('focusMins','isHabit','habitGoalMins','scene','setId','subtasks','createdAt','completedAt','sortOrder','plannedDate','poolId','goalId')){
   $property=$src.PSObject.Properties[$key]
   if($null -ne $property){$dest|Add-Member -NotePropertyName $key -NotePropertyValue $property.Value}
  }
@@ -157,7 +157,7 @@ function ExportBackupToFile([string]$destPath){
   $outExps+=[pscustomobject]@{
    id=[string]$x.id;date=[string]$x.date;range=[string]$x.range;topic=[string]$x.topic;
    mood=[string]$x.mood;title=[string]$x.title;body=[string]$x.body;
-   fromTask=$(if($x.fromTask){[string]$x.fromTask}else{''});photos=@($xPhotos)
+   taskId=[string]$x.taskId;createdAt=[long]$x.createdAt;fromTask=$(if($x.fromTask){[string]$x.fromTask}else{''});photos=@($xPhotos)
   }
  }
  $outPool=@()
@@ -185,7 +185,7 @@ function ExportBackupToFile([string]$destPath){
    }
   }
   $fTxt=if($dp.PSObject.Properties['focus'] -and $dp.focus){[string]$dp.focus}elseif($dp.PSObject.Properties['intention'] -and $dp.intention){[string]$dp.intention}else{''}
-  $outPlans+=[pscustomobject]@{date=[string]$dp.date;focus=$fTxt;intention=$fTxt;reflection=$(if($dp.reflection){[string]$dp.reflection}else{''});blocks=$blks}
+  $outPlans+=[pscustomobject]@{date=[string]$dp.date;focus=$fTxt;updatedAt=[long]$dp.updatedAt;intention=$fTxt;reflection=$(if($dp.reflection){[string]$dp.reflection}else{''});blocks=$blks}
  }
  $outGoals=@()
  foreach($g in @(LoadLongGoals)){
@@ -206,9 +206,11 @@ function ExportBackupToFile([string]$destPath){
   $outGoals+=[pscustomobject]@{
    id=$(if($g.id){[string]$g.id}else{''});title=[string]$g.title;horizon=$hzLabel;horizonKey=(HorizonToAndroidKey $hzLabel);
    category=$(if($g.category){[string]$g.category}else{'行动'});targetDate=$(if($g.targetDate){[string]$g.targetDate}else{''});
-   vision=$visVal;why=$visVal;note='';progress=(ComputeGoalProgress $g);status=$stVal;archived=($stVal -eq 'achieved');milestones=$ms
+   vision=$visVal;why=$(if($g.why -or $g.note){[string]$g.why}else{$visVal});note=[string]$g.note;createdAt=[long]$g.createdAt
+   progress=(ComputeGoalProgress $g);status=$stVal;archived=($stVal -eq 'achieved');milestones=$ms
   }
  }
+ $extra=ReadMobileCollections
  $bundle=[pscustomobject]@{
   schema='grow-personal-backup-v1'
   exportedAt=(Get-Date -Format 'o')
@@ -218,10 +220,41 @@ function ExportBackupToFile([string]$destPath){
   pool=$outPool
   dailyPlans=$outPlans
   longGoals=$outGoals
+  sessions=$extra.sessions
+  sets=$extra.sets
+  countdowns=$extra.countdowns
+  workAlarms=$extra.workAlarms
   photoData=$photoData
  }
  WriteAtomicText $destPath (ConvertTo-Json -InputObject $bundle -Depth 8) $null
  return [pscustomobject]@{tasks=$outTasks.Count;experiences=$outExps.Count;pool=$outPool.Count;dailyPlans=$outPlans.Count;longGoals=$outGoals.Count;photos=$photoData.Count}
+}
+function ReadMobileCollections{
+ $p=Join-Path $dir 'mobile-collections.json'
+ if(![IO.File]::Exists($p)){return [pscustomobject]@{sessions=@();sets=@();countdowns=@();workAlarms=@()}}
+ $obj=[IO.File]::ReadAllText($p,[Text.Encoding]::UTF8)|ConvertFrom-Json
+ foreach($key in @('sessions','sets','countdowns','workAlarms')){
+  if($obj.$key -isnot [array]){throw "移动端资料损坏，未覆盖 $p。"}
+ }
+ return $obj
+}
+function MergeMobileCollections($doc){
+ $saved=ReadMobileCollections
+ $added=0
+ foreach($key in @('sessions','sets','countdowns','workAlarms')){
+  if($null -eq $doc.$key){continue}
+  if($doc.$key -isnot [array]){throw "备份中的 $key 格式无效。"}
+  $ids=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  foreach($item in $saved.$key){[void]$ids.Add([string]$item.id)}
+  $new=@(foreach($item in $doc.$key){if($item.id -and $ids.Add([string]$item.id)){$item}})
+  $added+=$new.Count
+  $saved.$key=@($saved.$key)+$new
+ }
+ return [pscustomobject]@{data=$saved;added=$added}
+}
+function GoalFallbackKey($g){
+ $h=if($g.horizon){$g.horizon}else{$g.horizonKey}
+ return (([string]$g.title).Trim()+[char]0+(NormalizeGoalHorizon $h)+[char]0+([string]$g.targetDate).Trim())
 }
 function InspectBackupFile([string]$srcPath){
  if(!(Test-Path -LiteralPath $srcPath)){throw '找不到所选备份文件。'}
@@ -234,7 +267,8 @@ function InspectBackupFile([string]$srcPath){
  $hasPool=$doc.PSObject.Properties['pool'] -and $null -ne $doc.pool
  $hasPlans=$doc.PSObject.Properties['dailyPlans'] -and $null -ne $doc.dailyPlans
  $hasGoals=$doc.PSObject.Properties['longGoals'] -and $null -ne $doc.longGoals
- if(!$hasTasks -and !$hasExps -and !$hasPool -and !$hasPlans -and !$hasGoals){throw '未在文件中识别到任务、经历手记、待领池或规划数据，现有记录保持不变。'}
+ $mobile=MergeMobileCollections $doc
+ if(!$hasTasks -and !$hasExps -and !$hasPool -and !$hasPlans -and !$hasGoals -and !$doc.sessions -and !$doc.sets -and !$doc.countdowns -and !$doc.workAlarms){throw '未在文件中识别到任务、经历手记、待领池或规划数据，现有记录保持不变。'}
  # Build dedup sets from existing records
  $curTasks=@(Records);$curExps=@(LoadExperiences);$curPool=@(LoadPool)
  $seenTaskId=@{};$seenTaskKey=@{}
@@ -265,16 +299,16 @@ function InspectBackupFile([string]$srcPath){
    }elseif($it.PSObject.Properties['deadline'] -and $null -ne $it.deadline -and $it.deadline.endAt){
     $endMs=[long]$it.deadline.endAt
    }
-   if($endMs -le 0){continue}
+   $noDeadline=$it.PSObject.Properties['hasDeadline'] -and ($it.hasDeadline -is [bool]) -and (-not $it.hasDeadline)
+   if($endMs -lt 0 -or ($endMs -eq 0 -and !$noDeadline)){continue}
    $tid=if($it.PSObject.Properties['id'] -and $it.id){[string]$it.id}else{[guid]::NewGuid().ToString('N')}
    $tkey="$tt|$endMs"
-   if($seenTaskId.ContainsKey($tid) -or $seenTaskKey.ContainsKey($tkey)){$skipTasks++;continue}
+   if($seenTaskId.ContainsKey($tid) -or ((!$noDeadline -or !$it.id) -and $seenTaskKey.ContainsKey($tkey))){$skipTasks++;continue}
    $seenTaskId[$tid]=$true;$seenTaskKey[$tkey]=$true
    $rawLeads=@()
    if($it.PSObject.Properties['leads'] -and $null -ne $it.leads){$rawLeads=@($it.leads)}
    elseif($it.PSObject.Properties['deadline'] -and $null -ne $it.deadline -and $it.deadline.leads){$rawLeads=@($it.deadline.leads)}
    $cleanLeads=@($rawLeads|ForEach-Object {[int]$_}|Where-Object {$_ -ge 1 -and $_ -le 525600}|Sort-Object -Unique)
-   $noDeadline=$it.PSObject.Properties['hasDeadline'] -and ($it.hasDeadline -is [bool]) -and (-not $it.hasDeadline)
    $explicitZero=$it.PSObject.Properties['reminderCount'] -and $it.reminderCount -isnot [bool] -and $it.reminderCount -is [ValueType] -and $it.reminderCount -eq 0
    if($cleanLeads.Count -eq 0 -and !$noDeadline -and !$explicitZero){$cleanLeads=@(10)}
    if($cleanLeads.Count -gt 8){$cleanLeads=@($cleanLeads[0..7])}
@@ -304,7 +338,7 @@ function InspectBackupFile([string]$srcPath){
    $tt=if($it.PSObject.Properties['title'] -and $it.title){[string]$it.title}else{JournalHeading $bd}
    $ft=if($it.PSObject.Properties['fromTask'] -and $it.fromTask){[string]$it.fromTask}else{''}
    $ph=@();if($it.PSObject.Properties['photos'] -and $null -ne $it.photos){foreach($p in @($it.photos)){$pn=[IO.Path]::GetFileName([string]$p);if($pn){$ph+=$pn;$needPhotos[$pn]=$true}}}
-   $newExps+=[pscustomobject]@{id=$eid;date=$dt;range=$rg;topic=$tp;mood=$md;title=$tt;body=$bd;fromTask=$ft;photos=$ph}
+   $newExps+=[pscustomobject]@{id=$eid;date=$dt;range=$rg;topic=$tp;mood=$md;title=$tt;body=$bd;fromTask=$ft;taskId=[string]$it.taskId;createdAt=[long]$it.createdAt;photos=$ph}
   }
  }
  $newPool=@();$skipPool=0
@@ -343,8 +377,8 @@ function InspectBackupFile([string]$srcPath){
    if($it.PSObject.Properties['blocks'] -and $null -ne $it.blocks){
     foreach($b in @($it.blocks)){
      if($null -eq $b -or !$b.title){continue}
-     $sMin=if($b.PSObject.Properties['startMin'] -and $null -ne $b.startMin){[Math]::Max(0,[Math]::Min(1435,[int]$b.startMin))}else{ClockToMin $(if($b.PSObject.Properties['start'] -and $b.start){[string]$b.start}else{'09:00'}) 540}
-     $eMin=if($b.PSObject.Properties['endMin'] -and $null -ne $b.endMin){[Math]::Max($sMin+5,[Math]::Min(1440,[int]$b.endMin))}else{ClockToMin $(if($b.PSObject.Properties['end'] -and $b.end){[string]$b.end}else{MinToClock ([Math]::Min(1440,$sMin+30))}) ($sMin+30)}
+     $sMin=if($b.PSObject.Properties['startMin'] -and $null -ne $b.startMin){[Math]::Max(0,[Math]::Min(1439,[int]$b.startMin))}else{ClockToMin $(if($b.PSObject.Properties['start'] -and $b.start){[string]$b.start}else{'09:00'}) 540}
+     $eMin=if($b.PSObject.Properties['endMin'] -and $null -ne $b.endMin){[Math]::Max($sMin+1,[Math]::Min(1440,[int]$b.endMin))}else{ClockToMin $(if($b.PSObject.Properties['end'] -and $b.end){[string]$b.end}else{MinToClock ([Math]::Min(1440,$sMin+30))}) ($sMin+30)}
      if($eMin -le $sMin){$eMin=[Math]::Min(1440,$sMin+30)}
      $blks+=[pscustomobject]@{
       id=$(if($b.id){[string]$b.id}else{'b_'+[guid]::NewGuid().ToString('N').Substring(0,8)});
@@ -361,7 +395,7 @@ function InspectBackupFile([string]$srcPath){
    }
    $fTxt=if($it.PSObject.Properties['focus'] -and $it.focus){[string]$it.focus}elseif($it.PSObject.Properties['intention'] -and $it.intention){[string]$it.intention}else{''}
    $rTxt=if($it.PSObject.Properties['reflection'] -and $it.reflection){[string]$it.reflection}else{''}
-   $cand=[pscustomobject]@{date=$dk;focus=$fTxt;reflection=$rTxt;blocks=$blks}
+   $cand=[pscustomobject]@{date=$dk;updatedAt=[long]$it.updatedAt;focus=$fTxt;reflection=$rTxt;blocks=$blks}
    if(IsEmptyDailyPlan $cand){continue}
    if($seenPlanDate.ContainsKey($dk)){$skipPlans++;continue}
    $seenPlanDate[$dk]=$true
@@ -370,14 +404,20 @@ function InspectBackupFile([string]$srcPath){
  }
  $newGoals=@();$skipGoals=0
  if($hasGoals){
-  $curGoals=@(LoadLongGoals);$seenGoalId=@{};$seenGoalTitle=@{}
-  foreach($cg in $curGoals){if($cg.id){$seenGoalId[[string]$cg.id]=$true};if($cg.title){$seenGoalTitle[([string]$cg.title).Trim()]=$true}}
+  $seenGoalId=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $seenGoalKey=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  foreach($cg in @(LoadLongGoals)){
+   if($cg.id){[void]$seenGoalId.Add([string]$cg.id)}
+   [void]$seenGoalKey.Add((GoalFallbackKey $cg))
+  }
   foreach($it in @($doc.longGoals)){
    if($null -eq $it -or !$it.title){continue}
    $gt=([string]$it.title).Trim();if(!$gt){continue}
-   $gid=if($it.id){[string]$it.id}else{'g_'+[guid]::NewGuid().ToString('N').Substring(0,8)}
-   if($seenGoalId.ContainsKey($gid) -or $seenGoalTitle.ContainsKey($gt)){$skipGoals++;continue}
-   $seenGoalId[$gid]=$true;$seenGoalTitle[$gt]=$true
+   $gid=([string]$it.id).Trim()
+   $key=GoalFallbackKey $it
+   if(($gid -and $seenGoalId.Contains($gid)) -or (!$gid -and $seenGoalKey.Contains($key))){$skipGoals++;continue}
+   if(!$gid){$gid='g_'+[guid]::NewGuid().ToString('N')}
+   [void]$seenGoalId.Add($gid);[void]$seenGoalKey.Add($key)
    $ms=@()
    if($it.PSObject.Properties['milestones'] -and $null -ne $it.milestones){
     foreach($m in @($it.milestones)){
@@ -395,7 +435,7 @@ function InspectBackupFile([string]$srcPath){
     horizon=(NormalizeGoalHorizon $hzRaw);
     category=$(if($it.PSObject.Properties['category'] -and $it.category){[string]$it.category}else{'行动'});
     targetDate=$(if($it.PSObject.Properties['targetDate'] -and $it.targetDate){[string]$it.targetDate}else{''});
-    vision=(CombineAndroidVision $it);
+    vision=(CombineAndroidVision $it);why=[string]$it.why;note=[string]$it.note;createdAt=[long]$it.createdAt;
     progress=$(if($it.PSObject.Properties['progress'] -and $null -ne $it.progress){[int]$it.progress}else{0});
     status=$stVal;
     milestones=$ms
@@ -410,8 +450,9 @@ function InspectBackupFile([string]$srcPath){
   "• 待领模板：新增 $($newPool.Count) 条（跳过重复 $skipPool 条）`r`n" +
   "• 每日计划：新增 $($newPlans.Count) 天（跳过重复 $skipPlans 天）`r`n" +
   "• 长期规划：新增 $($newGoals.Count) 项（跳过重复 $skipGoals 项）`r`n" +
+  "• 手机端专注记录、待办集、倒计时与定时工作：保留 $($mobile.added) 条供导回，电脑不启动手机闹钟。`r`n" +
   "• 照片附件：恢复 $($validPhotos.Count) 张`r`n`r`n确认导入吗？")
- return [pscustomobject]@{newTasks=$newTasks;skipTasks=$skipTasks;newExps=$newExps;skipExps=$skipExps;newPool=$newPool;skipPool=$skipPool;newPlans=$newPlans;skipPlans=$skipPlans;newGoals=$newGoals;skipGoals=$skipGoals;photoBytes=$validPhotos;summary=$summary}
+ return [pscustomobject]@{mobile=$mobile;newTasks=$newTasks;skipTasks=$skipTasks;newExps=$newExps;skipExps=$skipExps;newPool=$newPool;skipPool=$skipPool;newPlans=$newPlans;skipPlans=$skipPlans;newGoals=$newGoals;skipGoals=$skipGoals;photoBytes=$validPhotos;summary=$summary}
 }
 function CommitBackupImport($plan){
  foreach($kv in $plan.photoBytes.GetEnumerator()){
@@ -422,7 +463,7 @@ function CommitBackupImport($plan){
  if($plan.newTasks.Count -gt 0){
   WriteRecords (@(Records)+@($plan.newTasks))
   foreach($r in $plan.newTasks){
-   if(!$r.done){
+   if(!$r.done -and (HasTaskDeadline $r)){
     $endLocal=[datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime()
     $futureLeads=@($r.leads|Where-Object {$endLocal.AddMinutes(-$_) -gt $now})
     if($futureLeads.Count -gt 0){
@@ -440,6 +481,10 @@ function CommitBackupImport($plan){
   WriteDailyPlans (@($plan.newPlans)+$keptPlans)
  }
  if($plan.PSObject.Properties['newGoals'] -and $plan.newGoals.Count -gt 0){WriteLongGoals (@($plan.newGoals)+@(LoadLongGoals))}
+ if($plan.mobile.added -gt 0){
+  $p=Join-Path $dir 'mobile-collections.json'
+  WriteAtomicText $p (ConvertTo-Json -InputObject $plan.mobile.data -Depth 8) "$p.bak"
+ }
  return $plannedCount
 }
 function Log($s){try{[IO.File]::AppendAllText($logFile,('{0:yyyy-MM-dd HH:mm:ss.fff} {1}' -f (Get-Date),$s)+[Environment]::NewLine,[Text.UTF8Encoding]::new($false))}catch{}}
@@ -794,17 +839,28 @@ function QuickTaskRows($rows,[string]$text,[bool]$next,[string]$day=''){
 }
 function DailyPlansPath{return Join-Path $dir 'daily-plans.json'}
 function LongGoalsPath{return Join-Path $dir 'long-goals.json'}
-function LoadDailyPlans{
- $p=DailyPlansPath
- if(!(Test-Path -LiteralPath $p)){return}
- try{
-  $raw=[IO.File]::ReadAllText($p,[Text.Encoding]::UTF8)
-  if(!$raw.Trim() -or $raw.Trim() -match '^\[\s*\]$'){return}
-  $parsed=$raw|ConvertFrom-Json
-  if($parsed -is [pscustomobject] -and $parsed.PSObject.Properties['value'] -and !$parsed.PSObject.Properties['date']){$parsed=$parsed.value}
-  foreach($it in @($parsed)){if($null -ne $it -and $it.date){$it}}
- }catch{}
+function ReadPlanRows([string]$path,[string]$key){
+ if(![IO.File]::Exists($path)){return}
+ foreach($p in @($path,"$path.bak")){
+  try{
+   $raw=[IO.File]::ReadAllText($p,[Text.Encoding]::UTF8).Trim()
+   if(!$raw){throw '空文件'}
+   $rows=$raw|ConvertFrom-Json
+   if($raw.StartsWith('{') -and $rows.PSObject.Properties['value'] -and !$rows.$key){$rows=$rows.value}
+   if($rows -isnot [array]){throw '规划数据格式错误'}
+   foreach($r in $rows){if(!$r.$key){throw '缺少规划字段'}}
+  }catch{continue}
+  if($p -ne $path){
+   $damaged=$path+'.corrupt-'+[guid]::NewGuid().ToString('N')
+   WriteAtomicText $path $raw $damaged
+   $script:loadNote="已从上一份备份恢复规划。损坏文件保存在 $damaged"
+   Log $script:loadNote
+  }
+  return $rows
+ }
+ throw "无法读取规划数据及备份，已停止写入。请检查 $path。"
 }
+function LoadDailyPlans{ReadPlanRows (DailyPlansPath) 'date'}
 function WriteDailyPlans($items){
  $p=DailyPlansPath
  $list=@($items|Where-Object {$null -ne $_ -and $_.date}|Sort-Object date -Descending)
@@ -819,17 +875,7 @@ function SaveDailyPlan($plan){
  $all=@(LoadDailyPlans|Where-Object {[string]$_.date -ne [string]$plan.date})
  WriteDailyPlans (@($plan)+$all)
 }
-function LoadLongGoals{
- $p=LongGoalsPath
- if(!(Test-Path -LiteralPath $p)){return}
- try{
-  $raw=[IO.File]::ReadAllText($p,[Text.Encoding]::UTF8)
-  if(!$raw.Trim() -or $raw.Trim() -match '^\[\s*\]$'){return}
-  $parsed=$raw|ConvertFrom-Json
-  if($parsed -is [pscustomobject] -and $parsed.PSObject.Properties['value'] -and !$parsed.PSObject.Properties['title']){$parsed=$parsed.value}
-  foreach($it in @($parsed)){if($null -ne $it -and $it.title){$it}}
- }catch{}
-}
+function LoadLongGoals{ReadPlanRows (LongGoalsPath) 'title'}
 function WriteLongGoals($items){
  $p=LongGoalsPath
  $list=@($items|Where-Object {$null -ne $_ -and $_.title})
@@ -913,7 +959,7 @@ function ParseClockOnDate([string]$dateKey,[string]$hhmm){
  }catch{return $null}
 }
 function FindScheduleConflicts([datetime]$startLocal,[int]$mins,[string]$excludeTaskId='',$tasksOverride=$null){
- $dur=[Math]::Max(5,[Math]::Min(480,$mins))
+ $dur=[Math]::Max(1,[Math]::Min(1440,$mins))
  $endLocal=$startLocal.AddMinutes($dur)
  $conflicts=@()
  $reportedTaskIds=@{}
@@ -924,7 +970,7 @@ function FindScheduleConflicts([datetime]$startLocal,[int]$mins,[string]$exclude
   if(!(HasTaskDeadline $t)){continue}
   try{
    $tEnd=[datetime]::new([long]$t.end,[DateTimeKind]::Utc).ToLocalTime()
-   $tDur=[Math]::Max(5,[Math]::Min(480,(PlanMinutes $t)))
+   $tDur=[Math]::Max(1,(PlanMinutes $t))
    $tStart=$tEnd.AddMinutes(-$tDur)
    $ovStart=if($startLocal -gt $tStart){$startLocal}else{$tStart}
    $ovEnd=if($endLocal -lt $tEnd){$endLocal}else{$tEnd}
@@ -935,15 +981,19 @@ function FindScheduleConflicts([datetime]$startLocal,[int]$mins,[string]$exclude
    }
   }catch{}
  }
- $scanDays=@($startLocal.Date.AddDays(-1),$startLocal.Date,$endLocal.Date)|Select-Object -Unique
- foreach($dObj in $scanDays){
+ $days=@($startLocal.Date,$endLocal.Date)|Select-Object -Unique
+ $pending=@{}
+ foreach($t in $tasks){if($t.id){$pending[[string]$t.id]=!$t.done}}
+ $plans=@(LoadDailyPlans)
+ foreach($dObj in $days){
   $dk=$dObj.ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
-  $dp=GetDailyPlan $dk
+  $dp=$plans|Where-Object {$_.date -eq $dk}|Select-Object -First 1
+  if(!$dp){continue}
   foreach($b in @($dp.blocks)){
    if($null -eq $b -or $b.done){continue}
    $btid=if($b.PSObject.Properties['taskId'] -and $b.taskId){[string]$b.taskId}else{''}
    if($excludeTaskId -and $btid -ceq $excludeTaskId){continue}
-   if($btid -and $reportedTaskIds.ContainsKey($btid)){continue}
+   if($btid -and ($reportedTaskIds.ContainsKey($btid) -or ($pending.ContainsKey($btid) -and !$pending[$btid]))){continue}
    $bStart=ParseClockOnDate $dk ([string]$b.start)
    $bEnd=ParseClockOnDate $dk ([string]$b.end)
    if($null -eq $bStart -or $null -eq $bEnd -or $bEnd -le $bStart){continue}
@@ -957,16 +1007,15 @@ function FindScheduleConflicts([datetime]$startLocal,[int]$mins,[string]$exclude
  }
  return @($conflicts|Sort-Object start)
 }
-function FindNextFreeSlot([datetime]$baseLocal,[int]$mins,[string]$excludeTaskId='',$tasksOverride=$null){
- $dur=[Math]::Max(5,[Math]::Min(480,$mins))
+function FindNextFreeSlot([datetime]$baseLocal,[int]$mins,[string]$excludeTaskId='',$tasksOverride=$null,[switch]$SameDay){
+ $dur=[Math]::Max(1,[Math]::Min(1440,$mins))
+ if($dur -gt 930){return $null}
  $now=Get-Date
  $seed=if($baseLocal -gt $now){$baseLocal}else{$now}
- $cand=Get-Date -Date $seed -Second 0 -Millisecond 0
- $rem=$cand.Minute % 5
- if($rem -ne 0){$cand=$cand.AddMinutes(5-$rem)}
+ $cand=$seed.Date.AddMinutes([Math]::Ceiling($seed.TimeOfDay.TotalMinutes/5)*5)
  $limit=$cand.AddDays(7)
  for($i=0;$i -lt 168;$i++){
-  if($cand -gt $limit){break}
+  if($cand -gt $limit -or ($SameDay -and $cand.Date -ne $baseLocal.Date)){break}
   $dayStart=$cand.Date.AddHours(7).AddMinutes(30)
   $dayEnd=$cand.Date.AddHours(23)
   if($cand -lt $dayStart){$cand=$dayStart}
@@ -975,10 +1024,9 @@ function FindNextFreeSlot([datetime]$baseLocal,[int]$mins,[string]$excludeTaskId
   if($ov.Count -eq 0){return $cand}
   $maxEnd=$cand
   foreach($c in $ov){if($c.end -gt $maxEnd){$maxEnd=$c.end}}
-  $cand=$maxEnd.AddMinutes(5)
-  $r2=$cand.Minute % 5;if($r2 -ne 0){$cand=$cand.AddMinutes(5-$r2)}
+  $cand=$maxEnd.Date.AddMinutes([Math]::Ceiling($maxEnd.TimeOfDay.TotalMinutes/5)*5)
  }
- return $cand
+ return $null
 }
 # Topmost reminder window. Its own process logs what the user's desktop actually showed.
 function ShowReminder([string]$heading,[string]$detail,[string]$tag,[bool]$late=$false){
@@ -1050,6 +1098,7 @@ try{
  function PlanName($r,$n){'GrowPersonal-'+$r.id+'-'+$r.end+'-'+$n}
  function ClearPlan($r){foreach($n in @($r.leads)){Unregister-ScheduledTask -TaskName (PlanName $r $n) -Confirm:$false -ErrorAction SilentlyContinue}}
  function Plan($r){
+  if(!(HasTaskDeadline $r)){return}
   $added=@()
   try{foreach($n in $r.leads){
    $when=[datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime().AddMinutes(-$n)
@@ -2279,6 +2328,7 @@ try{
   }
   $tb=AddCtrl $w TextBox (($initialText -replace '\r\n?|\n',"`r`n")) 28 $bodyTop 764 (602-$bodyTop-$promptBarH)
   $tb.Multiline=$true;$tb.AcceptsReturn=$true;$tb.WordWrap=$true;$tb.ScrollBars='Vertical';$tb.BorderStyle='None';$tb.MaxLength=0
+  $tb.SetBounds(28,$bodyTop,764,(602-$bodyTop-$promptBarH))
   $tb.BackColor=$C_CANVAS;$tb.ForeColor=$C_INK;$tb.Font=New-Object Drawing.Font('Microsoft YaHei UI',12);$tb.Anchor='Top,Bottom,Left,Right'
   $ws=@{sp=12;orig=($tb.Text);saved=$false}
   function SyncWStat{
@@ -2302,7 +2352,7 @@ try{
   })
   $w.Add_Shown({$tb.Select($tb.TextLength,0);[void]$tb.Focus()})
   $res=if($owner){$w.ShowDialog($owner)}else{$w.ShowDialog($form)}
-  $out=if($res -eq [Windows.Forms.DialogResult]::OK){$tb.Text.Trim()}else{$null}
+  $out=if($res -eq [Windows.Forms.DialogResult]::OK){$tb.Text}else{$null}
   $w.Dispose()
   return $out
  }
@@ -2326,7 +2376,7 @@ try{
   $tbFocusMins=AddCtrl $d TextBox $(if($old){[string](PlanMinutes $old)}else{'25'}) 320 98 160 26;$tbFocusMins.BorderStyle='FixedSingle';$tbFocusMins.BackColor=$C_CARD;$tbFocusMins.ForeColor=$C_INK
   $l3=AddCtrl $d Label '截止时间（本地）' 20 134 200 20;$l3.ForeColor=$C_SUB;$l3.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
   $dtp=AddCtrl $d DateTimePicker '' 20 156 210 28;$dtp.Format='Custom';$dtp.CustomFormat='yyyy-MM-dd HH:mm'
-  $dtp.Value=if($old){[datetime]::new([long]$old.end,[DateTimeKind]::Utc).ToLocalTime()}else{(Get-Date).AddHours(2)}
+  $dtp.Value=if($old -and (HasTaskDeadline $old)){[datetime]::new([long]$old.end,[DateTimeKind]::Utc).ToLocalTime()}else{(Get-Date).AddHours(2)}
   $l4=AddCtrl $d Label '提前提醒（分钟，逗号分隔）' 246 134 220 20;$l4.ForeColor=$C_SUB;$l4.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
   $tbLeads=AddCtrl $d TextBox $(if($old){$old.leads -join ', '}else{'60, 10'}) 246 156 234 28;$tbLeads.BorderStyle='FixedSingle';$tbLeads.BackColor=$C_CARD;$tbLeads.ForeColor=$C_INK
   $deadlineBox=AddCtrl $d CheckBox '设置截止时间' 20 230 150 26
@@ -2414,7 +2464,7 @@ try{
    $sfd=New-Object Windows.Forms.SaveFileDialog;$sfd.Filter='向内生长备份 (*.json)|*.json';$sfd.FileName=('grow-personal-backup-'+(Get-Date -Format 'yyyyMMdd-HHmm')+'.json')
    if($sfd.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){
     $st=ExportBackupToFile $sfd.FileName
-    SetStatus ("已导出备份：任务 $($st.tasks) 条 · 手记 $($st.experiences) 条 · 照片 $($st.photos) 张。")
+    SetStatus ("备份已导出 · 任务 $($st.tasks) · 手记 $($st.experiences) · 每日计划 $($st.dailyPlans) · 目标 $($st.longGoals) · 照片 $($st.photos)")
    }
   }catch{Message $_.Exception.Message}
  })
@@ -2427,7 +2477,7 @@ try{
    if($ans -ne [Windows.Forms.DialogResult]::Yes){SetStatus '已取消导入。';return}
    $remCnt=CommitBackupImport $plan
    RefreshToday;RefreshPool;RefreshJournal
-   SetStatus ("导入完成：新增任务 $($plan.newTasks.Count) · 手记 $($plan.newExps.Count) · 照片 $($plan.photoBytes.Count)，登记提醒 $remCnt 次。")
+   SetStatus ("已导入 · 任务 $($plan.newTasks.Count) · 手记 $($plan.newExps.Count) · 每日计划 $($plan.newPlans.Count) · 目标 $($plan.newGoals.Count) · 提醒 $remCnt")
   }catch{Message $_.Exception.Message}
  })
  $capRest.Add_Click({SetCaptureOpen $true});$capRestLbl.Add_Click({SetCaptureOpen $true});$capRangeBadge.Add_Click({SetCaptureOpen $true})
@@ -3109,8 +3159,16 @@ try{
   $btnClaim=AddCtrl $d Button '✓ 确认领取' 372 492 136 36;StyleBtn $btnClaim $C_ACCENT $C_ON_ACCENT $null;$btnClaim.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Bold)
   $state=@{freeSlot=$initStart;hasConflict=$false}
   function RefreshClaimConflicts{
-   $mins=20;if($tbMins.Text.Trim() -match '^[1-9][0-9]{0,2}$'){$mins=[Math]::Max(5,[Math]::Min(480,[int]$tbMins.Text.Trim()))}
    $st=Get-Date -Date $dtpStart.Value -Second 0 -Millisecond 0
+   $mins=0
+   $valid=[int]::TryParse($tbMins.Text.Trim(),[ref]$mins) -and $mins -ge 5 -and $mins -le 480
+   $btnClaim.Enabled=$valid -and $st -ge (Get-Date).AddMinutes(-1)
+   if(!$btnClaim.Enabled){
+    $confPanel.BackColor=$C_AMBER_BG;$confTitle.ForeColor=$C_AMBER;$btnFree.Visible=$false
+    $confTitle.Text=if(!$valid){'请输入 5 到 480 分钟的整数'}else{'开始时间已过'}
+    $confBody.Text='调整时间后会自动重新检查日程。'
+    return
+   }
    $ov=@(FindScheduleConflicts $st $mins '' $script:rows)
    $en=$st.AddMinutes($mins)
    if($ov.Count -eq 0){
@@ -3126,27 +3184,29 @@ try{
     foreach($c in ($ov|Select-Object -First 3)){$lines+=("• [{0}] {1}（{2:HH:mm}-{3:HH:mm}，重叠 {4} 分）" -f $c.source,$c.title,$c.start,$c.end,$c.overlapMins)}
     $free=FindNextFreeSlot $st $mins '' $script:rows
     $state.freeSlot=$free
-    $lines+=("建议空闲时段：{0:MM-dd HH:mm}-{1:HH:mm}" -f $free,$free.AddMinutes($mins))
+    if($free){$lines+=("建议空闲时段：{0:MM-dd HH:mm}-{1:HH:mm}" -f $free,$free.AddMinutes($mins))}
+    else{$lines+='未来七天没有足够的连续空档。'}
     $confBody.Text=($lines -join [Environment]::NewLine)
-    $btnFree.Visible=$true;$btnClaim.Text='仍按此时段领取'
+    $btnFree.Visible=($null -ne $free);$btnClaim.Text='仍按此时段领取'
     StyleBtn $btnClaim $C_AMBER_BG $C_AMBER $C_AMBER
    }
   }
   $dtpStart.Add_ValueChanged({RefreshClaimConflicts})
   $tbMins.Add_TextChanged({RefreshClaimConflicts})
-  $btnFree.Add_Click({$dtpStart.Value=$state.freeSlot;$cbSlot.SelectedIndex=if($state.freeSlot.Hour -ge 19){1}else{0};RefreshClaimConflicts})
+  $btnFree.Add_Click({$slot=$state.freeSlot;if(!$slot){return};$dtpStart.Value=$slot;$cbSlot.SelectedIndex=if($slot.Hour -ge 19){1}else{0};RefreshClaimConflicts})
   $btnClaim.Add_Click({
    try{
-    $mins=20;if($tbMins.Text.Trim() -match '^[1-9][0-9]{0,2}$'){$mins=[Math]::Max(5,[Math]::Min(480,[int]$tbMins.Text.Trim()))}
+    RefreshClaimConflicts
+    if(!$btnClaim.Enabled){return}
+    $mins=[int]$tbMins.Text.Trim()
     $nowC=Get-Date
     $st=Get-Date -Date $dtpStart.Value -Second 0 -Millisecond 0
-    if($st -lt $nowC){$st=Get-Date -Date $nowC -Second 0 -Millisecond 0}
     $dt=$st.AddMinutes($mins)
     $slotChoice=if($cbSlot.SelectedIndex -eq 1){'evening'}else{'day'}
     $ns=@()
     if($chkRem.Checked){
      $ns=@($p.leads|ForEach-Object {[int]$_}|Where-Object {$dt.AddMinutes(-$_) -gt $nowC})
-     if($ns.Count -eq 0 -and $dt.AddMinutes(-5) -gt $nowC){$ns=@(5)}
+     if(!$ns.Count){$ns=@([Math]::Min(5,$mins-1))}
     }
     $newId=[guid]::NewGuid().ToString('N')
     $r=[pscustomobject]@{id=$newId;poolId=[string]$p.id;title=$p.title;topic=$p.topic;slot=$slotChoice;plannedDate=($st.ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture));focusMins=$mins;focused=$false;note=$tbNote.Text.Trim();end=$dt.ToUniversalTime().Ticks.ToString();hasDeadline=$true;leads=$ns;done=$false}
@@ -3160,12 +3220,12 @@ try{
       $blk=[pscustomobject]@{id='b_'+[guid]::NewGuid().ToString('N').Substring(0,8);start=(MinToClock $sMin);end=(MinToClock $rawEnd);title=[string]$p.title;category=[string]$p.topic;note=$tbNote.Text.Trim();done=$false;taskId=$newId;goalId=''}
       $dp.blocks=@($dp.blocks)+@($blk);SaveDailyPlan $dp
      }else{
-      if($sMin -lt 1435){
+      if($sMin -lt 1440){
        $blk1=[pscustomobject]@{id='b_'+[guid]::NewGuid().ToString('N').Substring(0,8);start=(MinToClock $sMin);end='24:00';title=[string]$p.title;category=[string]$p.topic;note=$tbNote.Text.Trim();done=$false;taskId=$newId;goalId=''}
        $dp.blocks=@($dp.blocks)+@($blk1);SaveDailyPlan $dp
       }
       $ovM=$rawEnd-1440
-      if($ovM -ge 5){
+      if($ovM -gt 0){
        $nextDk=NextPlanDay $dk;$dp2=GetDailyPlan $nextDk
        $blk2=[pscustomobject]@{id='b_'+[guid]::NewGuid().ToString('N').Substring(0,8);start='00:00';end=(MinToClock $ovM);title=[string]$p.title;category=[string]$p.topic;note=$tbNote.Text.Trim();done=$false;taskId=$newId;goalId=''}
        $dp2.blocks=@($dp2.blocks)+@($blk2);SaveDailyPlan $dp2
@@ -3196,8 +3256,8 @@ try{
   $bToday=AddCtrl $pDaily Button '今天' 70 0 64 30;StyleBtn $bToday $C_ACCENT_SOFT $C_ACCENT $null
   $bNext=AddCtrl $pDaily Button '明天' 140 0 64 30;StyleBtn $bNext $C_REC $C_SUB $null
   $lblDay=AddCtrl $pDaily Label '' 220 5 260 22;$lblDay.Font=New-Object Drawing.Font('Microsoft YaHei UI',10.5,[Drawing.FontStyle]::Bold);$lblDay.ForeColor=$C_ACCENT
-  $bAddBlk=AddCtrl $pDaily Button '＋ 添加时间块' 580 0 116 30;StyleBtn $bAddBlk $C_ACCENT_SOFT $C_ACCENT $null;$bAddBlk.Anchor='Top,Right'
-  $bSaveDay=AddCtrl $pDaily Button '保存今日计划' 704 0 112 30;StyleBtn $bSaveDay $C_ACCENT $C_ON_ACCENT $null;$bSaveDay.Anchor='Top,Right'
+  $bAddBlk=AddCtrl $pDaily Button '＋ 添加时间块' 552 0 116 30;StyleBtn $bAddBlk $C_ACCENT_SOFT $C_ACCENT $null;$bAddBlk.Anchor='Top,Right'
+  $bSaveDay=AddCtrl $pDaily Button '保存当日计划' 680 0 136 30;StyleBtn $bSaveDay $C_ACCENT $C_ON_ACCENT $null;$bSaveDay.Anchor='Top,Right'
   $null=AddCtrl $pDaily Label '今日核心意图（最重要的一两件事）' 0 40 320 20
   $bFocusFull=AddCtrl $pDaily Button '⤢ 全屏书写' 724 36 92 22;StyleBtn $bFocusFull $C_ACCENT_SOFT $C_ACCENT $null;$bFocusFull.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold);$bFocusFull.Anchor='Top,Right'
   $tbFocus=AddCtrl $pDaily TextBox '' 0 62 816 58;$tbFocus.Multiline=$true;$tbFocus.AcceptsReturn=$true;$tbFocus.ScrollBars='Vertical';$tbFocus.BorderStyle='FixedSingle';$tbFocus.BackColor=$C_CARD;$tbFocus.ForeColor=$C_INK;$tbFocus.Anchor='Top,Left,Right'
@@ -3206,7 +3266,7 @@ try{
   $bToggleBlk=AddCtrl $pDaily Button '切换完成' 632 124 88 26;StyleBtn $bToggleBlk $C_CARD $C_ACCENT $C_LINE;$bToggleBlk.Anchor='Top,Right'
   $bDelBlk=AddCtrl $pDaily Button '删除时间块' 726 124 90 26;StyleBtn $bDelBlk $C_CARD $C_URGENT $C_LINE;$bDelBlk.Anchor='Top,Right'
   $lbBlocks=AddCtrl $pDaily ListBox '' 0 154 816 238;$lbBlocks.BorderStyle='FixedSingle';$lbBlocks.BackColor=$C_CARD;$lbBlocks.ForeColor=$C_INK;$lbBlocks.Anchor='Top,Bottom,Left,Right';$lbBlocks.Font=New-Object Drawing.Font('Microsoft YaHei UI',10)
-  $null=AddCtrl $pDaily Label '晚间复盘与收获（舒展记录）' 0 400 280 20
+  $reflLabel=AddCtrl $pDaily Label '晚间复盘与收获（舒展记录）' 0 400 280 20;$reflLabel.Anchor='Bottom,Left'
   $bPlanToJournal=AddCtrl $pDaily Button '写入经历手记 ›' 608 396 110 22;StyleBtn $bPlanToJournal $C_REC $C_ACCENT $null;$bPlanToJournal.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold);$bPlanToJournal.Anchor='Bottom,Right'
   $bReflFull=AddCtrl $pDaily Button '⤢ 全屏书写' 724 396 92 22;StyleBtn $bReflFull $C_ACCENT_SOFT $C_ACCENT $null;$bReflFull.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold);$bReflFull.Anchor='Bottom,Right'
   $tbRefl=AddCtrl $pDaily TextBox '' 0 422 816 112;$tbRefl.Multiline=$true;$tbRefl.AcceptsReturn=$true;$tbRefl.ScrollBars='Vertical';$tbRefl.BorderStyle='FixedSingle';$tbRefl.BackColor=$C_CARD;$tbRefl.ForeColor=$C_INK;$tbRefl.Anchor='Bottom,Left,Right'
@@ -3252,14 +3312,17 @@ try{
     $gTag=if($b.goalId -and $gMap.ContainsKey([string]$b.goalId)){"  ◎ $($gMap[[string]$b.goalId])"}else{''}
     [void]$lbBlocks.Items.Add(("{0}  {1}-{2}   {3}   #{4}{5}" -f $mark,$b.start,$b.end,$b.title,$b.category,$gTag))
    }
+   $st.cleanFocus=$tbFocus.Text;$st.cleanReflection=$tbRefl.Text
   }
   function SaveCurrentDaily([switch]$OnlyIfNonEmpty){
-   $plan=[pscustomobject]@{date=$st.dayKey;focus=$tbFocus.Text.Trim();reflection=$tbRefl.Text.Trim();blocks=@($st.blocks)}
+   if($OnlyIfNonEmpty -and $tbFocus.Text -ceq $st.cleanFocus -and $tbRefl.Text -ceq $st.cleanReflection){return}
+   $plan=[pscustomobject]@{date=$st.dayKey;focus=$tbFocus.Text;reflection=$tbRefl.Text;blocks=@($st.blocks);updatedAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()}
    if($OnlyIfNonEmpty -and (IsEmptyDailyPlan $plan)){
     $exists=@(LoadDailyPlans|Where-Object {[string]$_.date -eq $st.dayKey}).Count -gt 0
     if(!$exists){return}
    }
    SaveDailyPlan $plan
+   $st.cleanFocus=$tbFocus.Text;$st.cleanReflection=$tbRefl.Text
    SetStatus ("已保存 $($st.dayKey) 每日计划（$($st.blocks.Count) 个时间块）。")
   }
   function RenderGoals{
@@ -3287,17 +3350,28 @@ try{
    if($st.mode -eq 0){StyleBtn $btnTabDaily $C_ACCENT $C_ON_ACCENT $null;StyleBtn $btnTabGoals $C_REC $C_SUB $null;RenderDaily}
    else{StyleBtn $btnTabDaily $C_REC $C_SUB $null;StyleBtn $btnTabGoals $C_ACCENT $C_ON_ACCENT $null;RenderGoals}
   }
-  $btnTabDaily.Add_Click({$st.mode=0;SyncPcTab})
-  $btnTabGoals.Add_Click({$st.mode=1;SyncPcTab})
+  $btnTabDaily.Add_Click({if($st.mode -ne 0){$st.mode=0;SyncPcTab}})
+  $btnTabGoals.Add_Click({
+   if($st.mode -eq 0){
+    try{SaveCurrentDaily -OnlyIfNonEmpty}catch{Message $_.Exception.Message;return}
+    $st.mode=1;SyncPcTab
+   }
+  })
+  $d.Add_FormClosing({
+   param($sender,$ev)
+   if($st.mode -eq 0){try{SaveCurrentDaily -OnlyIfNonEmpty}catch{$ev.Cancel=$true;Message $_.Exception.Message}}
+  })
   $bPrev.Add_Click({SaveCurrentDaily -OnlyIfNonEmpty;$st.dayKey=[datetime]::ParseExact($st.dayKey,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture).AddDays(-1).ToString('yyyy-MM-dd');RenderDaily})
   $bToday.Add_Click({SaveCurrentDaily -OnlyIfNonEmpty;$st.dayKey=(TodayKey);RenderDaily})
   $bNext.Add_Click({SaveCurrentDaily -OnlyIfNonEmpty;$st.dayKey=[datetime]::ParseExact($st.dayKey,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture).AddDays(1).ToString('yyyy-MM-dd');RenderDaily})
-  $bSaveDay.Add_Click({SaveCurrentDaily;Message '今日计划已保存。'})
+  $bSaveDay.Add_Click({SaveCurrentDaily;Message ("已保存 "+$st.dayKey+" 的计划。")})
   $bAddBlk.Add_Click({
    $bd=New-Object Windows.Forms.Form;$bd.Text='添加每日时间块 · 自动冲突检测';$bd.ClientSize=New-Object Drawing.Size(480,390);$bd.StartPosition='CenterParent';$bd.FormBorderStyle='FixedDialog';$bd.MaximizeBox=$false;$bd.MinimizeBox=$false;$bd.BackColor=$C_CANVAS;$bd.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
    $null=AddCtrl $bd Label '计划事项' 18 14 140 20;$tbBt=AddCtrl $bd TextBox '' 18 36 444 26;$tbBt.BorderStyle='FixedSingle'
-   $null=AddCtrl $bd Label '开始时间 (HH:mm)' 18 72 130 20;$tbBs=AddCtrl $bd TextBox (Get-Date -Format 'HH:mm') 18 94 126 26;$tbBs.BorderStyle='FixedSingle'
-   $null=AddCtrl $bd Label '结束时间 (HH:mm)' 160 72 130 20;$tbBe=AddCtrl $bd TextBox ((Get-Date).AddMinutes(45).ToString('HH:mm')) 160 94 126 26;$tbBe.BorderStyle='FixedSingle'
+   $initial=(Get-Date)
+   $sMin=[Math]::Min(1395,$initial.Hour*60+$initial.Minute)
+   $null=AddCtrl $bd Label '开始时间 (HH:mm)' 18 72 130 20;$tbBs=AddCtrl $bd TextBox (MinToClock $sMin) 18 94 126 26;$tbBs.BorderStyle='FixedSingle'
+   $null=AddCtrl $bd Label '结束时间 (HH:mm)' 160 72 130 20;$tbBe=AddCtrl $bd TextBox (MinToClock ($sMin+45)) 160 94 126 26;$tbBe.BorderStyle='FixedSingle'
    $null=AddCtrl $bd Label '分类' 302 72 120 20;$cbBc=AddCtrl $bd ComboBox '' 302 94 160 26;$cbBc.DropDownStyle='DropDownList';foreach($tp in @('行动','阅读','觉察','身体','节律')){[void]$cbBc.Items.Add($tp)};$cbBc.SelectedIndex=0
    $null=AddCtrl $bd Label '关联长期目标（可选）' 18 128 180 20;$cbBg=AddCtrl $bd ComboBox '' 18 150 326 26;$cbBg.DropDownStyle='DropDownList';[void]$cbBg.Items.Add('（不关联）')
    $gAll=@(LoadLongGoals);foreach($gg in $gAll){[void]$cbBg.Items.Add("[$($gg.horizon)] $($gg.title)")};$cbBg.SelectedIndex=0
@@ -3311,11 +3385,13 @@ try{
    function CheckBlkConf{
     $sDt=ParseClockOnDate $st.dayKey $tbBs.Text.Trim();$eDt=ParseClockOnDate $st.dayKey $tbBe.Text.Trim()
     if($null -eq $sDt -or $null -eq $eDt -or $eDt -le $sDt){$lblConf.ForeColor=$C_MUTED;$lblConf.Text='请输入有效的开始与结束时间（例如 09:00 和 10:00）。';$btnFreeBlk.Visible=$false;return}
-    $mins=[int][Math]::Max(5,($eDt-$sDt).TotalMinutes)
+    $mins=[int]($eDt-$sDt).TotalMinutes
+    if($mins -lt 5){$lblConf.Text='时间块至少需要 5 分钟。';$btnFreeBlk.Visible=$false;return}
     $ov=@(FindScheduleConflicts $sDt $mins '' $script:rows)
     if($ov.Count -eq 0){$lblConf.ForeColor=$C_ACCENT;$lblConf.Text='✓ 该时间段空闲，无日程冲突。';$btnFreeBlk.Visible=$false}
     else{
-     $free=FindNextFreeSlot $sDt $mins '' $script:rows;$bState.free=$free
+     $free=FindNextFreeSlot $sDt $mins '' $script:rows -SameDay;$bState.free=$free
+     if(!$free){$lblConf.ForeColor=$C_AMBER;$lblConf.Text="与「$($ov[0].title)」重叠。当日暂无足够空档，请调整计划。";$btnFreeBlk.Visible=$false;return}
      $lblConf.ForeColor=$C_AMBER;$lblConf.Text=("与「$($ov[0].title)」等 $($ov.Count) 项日程重叠。`r`n建议空闲时段：$($free.ToString('MM-dd HH:mm'))-$($free.AddMinutes($mins).ToString('HH:mm'))")
      $btnFreeBlk.Visible=$true
     }
@@ -3325,13 +3401,15 @@ try{
     if($bState.free){
      $sDt=ParseClockOnDate $st.dayKey $tbBs.Text.Trim();$eDt=ParseClockOnDate $st.dayKey $tbBe.Text.Trim()
      $mins=if($sDt -and $eDt -and $eDt -gt $sDt){[int]($eDt-$sDt).TotalMinutes}else{45}
-     $tbBs.Text=$bState.free.ToString('HH:mm');$tbBe.Text=$bState.free.AddMinutes($mins).ToString('HH:mm')
+     $slot=$bState.free
+     $tbBs.Text=$slot.ToString('HH:mm');$tbBe.Text=$slot.AddMinutes($mins).ToString('HH:mm')
     }
    })
    $btnSaveBlk.Add_Click({
     if(!$tbBt.Text.Trim()){Message '请输入计划事项';return}
     $sDt=ParseClockOnDate $st.dayKey $tbBs.Text.Trim();$eDt=ParseClockOnDate $st.dayKey $tbBe.Text.Trim()
     if($null -eq $sDt -or $null -eq $eDt -or $eDt -le $sDt){Message '结束时间必须晚于开始时间（格式 HH:mm）';return}
+    if(($eDt-$sDt).TotalMinutes -lt 5){Message '时间块至少需要 5 分钟。';return}
     $sMin=ClockToMin $tbBs.Text.Trim() 540;$eMin=ClockToMin $tbBe.Text.Trim() ($sMin+45)
     $linkedGid=if($cbBg.SelectedIndex -gt 0 -and ($cbBg.SelectedIndex-1) -lt $gAll.Count){[string]$gAll[$cbBg.SelectedIndex-1].id}else{''}
     $blk=[pscustomobject]@{id='b_'+[guid]::NewGuid().ToString('N').Substring(0,8);start=(MinToClock $sMin);end=(MinToClock $eMin);title=$tbBt.Text.Trim();category=[string]$cbBc.SelectedItem;note=$bNoteState.note;done=$false;taskId='';goalId=$linkedGid}
@@ -3375,11 +3453,26 @@ try{
      $dn=$false
      if($t -match '^\[[xX✓]\]\s*(.+)$'){$dn=$true;$t=$Matches[1].Trim()}
      elseif($t -match '^\[\s*\]\s*(.+)$'){$t=$Matches[1].Trim()}
-     if($t){$ms+=[pscustomobject]@{id='m_'+[guid]::NewGuid().ToString('N').Substring(0,6);title=$t;done=$dn}}
+     if($t){
+      $mid='m_'+[guid]::NewGuid().ToString('N').Substring(0,8)
+      if($oldGoal -and $ms.Count -lt $oldGoal.milestones.Count){
+       $previous=$oldGoal.milestones[$ms.Count]
+       if($previous.id -and $previous.title -ceq $t){$mid=[string]$previous.id}
+      }
+      $ms+=[pscustomobject]@{id=$mid;title=$t;done=$dn}
+     }
     }
     $gid=if($oldGoal -and $oldGoal.id){[string]$oldGoal.id}else{'g_'+[guid]::NewGuid().ToString('N').Substring(0,8)}
     $stKey=if($cbGs.SelectedIndex -eq 1){'paused'}elseif($cbGs.SelectedIndex -eq 2){'achieved'}else{'active'}
     $gObj=[pscustomobject]@{id=$gid;title=$tbGt.Text.Trim();horizon=[string]$cbGh.SelectedItem;category=[string]$cbGc.SelectedItem;targetDate=$tbGd.Text.Trim();vision=$tbGv.Text.Trim();progress=0;status=$stKey;milestones=$ms}
+    if($oldGoal){
+     $gObj|Add-Member -NotePropertyName createdAt -NotePropertyValue ([long]$oldGoal.createdAt)
+     if((($gObj.vision -replace '\r\n?',"`n").Trim()) -ceq (((CombineAndroidVision $oldGoal) -replace '\r\n?',"`n").Trim())){
+      $gObj|Add-Member -NotePropertyName why -NotePropertyValue ([string]$oldGoal.why)
+      $gObj|Add-Member -NotePropertyName note -NotePropertyValue ([string]$oldGoal.note)
+     }
+     if(!$ms.Count -and !$oldGoal.milestones){$gObj.progress=[int]$oldGoal.progress}
+    }
     $gObj.progress=ComputeGoalProgress $gObj
     $all=@(LoadLongGoals|Where-Object {$_.id -ne $gid})
     WriteLongGoals (@($gObj)+$all)
@@ -3397,12 +3490,14 @@ try{
    $nextStep=$g.title
    if($g.milestones){$undone=@($g.milestones|Where-Object {!$_.done -and !$_.d}|Select-Object -First 1);if($undone.Count -gt 0){$mt=if($undone[0].title){$undone[0].title}else{$undone[0].t};$nextStep="$($g.title) · $mt"}}
    $free=FindNextFreeSlot ((Get-Date).AddMinutes(10)) 45 '' $script:rows
+   if(!$free){Message '未来七天暂时没有 45 分钟的连续空档。';return}
+   if($free.Date -ne (Get-Date).Date -and [Windows.Forms.MessageBox]::Show($d,("今天没有足够空档，改为 {0:MM-dd HH:mm} 吗？" -f $free),'选择时间','YesNo','Question') -ne 'Yes'){return}
    $dk=$free.ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
    $dp=GetDailyPlan $dk
    $blk=[pscustomobject]@{id='b_'+[guid]::NewGuid().ToString('N').Substring(0,8);start=$free.ToString('HH:mm');end=$free.AddMinutes(45).ToString('HH:mm');title=$nextStep;category=[string]$g.category;note='';done=$false;taskId='';goalId=[string]$g.id}
    $dp.blocks=@($dp.blocks)+@($blk);SaveDailyPlan $dp
    $st.dayKey=$dk;$st.mode=0;SyncPcTab
-   SetStatus ("已将长期目标拆解到今日空闲时段（{0:HH:mm}-{1:HH:mm}）。" -f $free,$free.AddMinutes(45))
+   SetStatus ("已安排在 {0:MM-dd HH:mm}-{1:HH:mm}。" -f $free,$free.AddMinutes(45))
   })
   $bBreakTodo.Add_Click({
    if($lbGoals.SelectedIndex -lt 0 -or $lbGoals.SelectedIndex -ge $st.goals.Count){Message '请先选择一个长期目标。';return}

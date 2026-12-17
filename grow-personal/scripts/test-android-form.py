@@ -23,6 +23,18 @@ def device(*args):
     return command("shell", *args).decode("utf-8").strip()
 
 
+def prefs(name):
+    # SharedPreferences can be between renaming and rewriting its XML.
+    for attempt in range(12):
+        try:
+            raw = command("exec-out", "run-as", PACKAGE, "cat", f"shared_prefs/{name}.xml")
+            return ElementTree.fromstring(raw)
+        except (ElementTree.ParseError, subprocess.CalledProcessError):
+            if attempt == 11:
+                raise
+            time.sleep(0.15)
+
+
 def screen():
     deadline = time.monotonic() + 30
     diagnostic = ""
@@ -394,8 +406,7 @@ def test_form(apk):
     locate(**row("任务操作 " + first_task))
     screenshot("todo-priority.png")
     def task_values():
-        raw = command("exec-out", "run-as", PACKAGE, "cat", "shared_prefs/tasks.xml")
-        return {x.get("name"): json.loads(x.text) for x in ElementTree.fromstring(raw).findall("string")}
+        return {x.get("name"): json.loads(x.text) for x in prefs("tasks").findall("string")}
     baseline = task_values()
     press(text="排计划")
     press(**row("安排今天 " + first_task))
@@ -420,6 +431,7 @@ def test_form(apk):
     press(**row("只看明天计划"))
     assert find(screen(), **row("安排今天 " + second_task)) is None
     press(text="保存计划")
+    locate(**row("任务操作 " + first_task))
     moved = task_values()
     tomorrow = (datetime.date.fromisoformat(device("date", "+%F")) + datetime.timedelta(days=1)).isoformat()
     for key, item in moved.items():

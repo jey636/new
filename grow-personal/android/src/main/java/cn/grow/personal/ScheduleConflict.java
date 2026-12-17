@@ -155,7 +155,7 @@ public class ScheduleConflict {
                 JSONObject t = new JSONObject(raw.toString());
                 if (t.optBoolean("done", false)) continue;
                 String tid = t.optString("id");
-                if (ignoreTaskId != null && !ignoreTaskId.isEmpty() && ignoreTaskId.equals(tid)) continue;
+                boolean ownTask = ignoreTaskId != null && !ignoreTaskId.isEmpty() && ignoreTaskId.equals(tid);
                 JSONArray leads = t.optJSONArray("leads");
                 boolean hasDl = t.optBoolean("hasDeadline", leads != null && leads.length() > 0);
                 long end = t.optLong("end", 0L);
@@ -163,8 +163,14 @@ public class ScheduleConflict {
                 int mins = safeDurationMins(t, "focusMins", 25);
                 long start = end - mins * 60000L;
                 if (end > day0 && start < day1) {
-                    busy.add(new BusySlot("待办", t.optString("title", "未命名待办"), Math.max(day0, start), Math.min(day1, end), tid));
-                    if (!tid.isEmpty()) taskWindows.put(tid, busy.get(busy.size() - 1));
+                    BusySlot taskSlot = new BusySlot("待办", t.optString("title", "未命名待办"),
+                        Math.max(day0, start), Math.min(day1, end), tid);
+                    if (!ownTask) busy.add(taskSlot);
+                    // A split overnight claim has one matching block on each side of midnight.
+                    // Suppress just its own clipped windows, not other sessions of the same task.
+                    if (!tid.isEmpty() && (!ownTask || (ignoreBlockId == null && (start < day0 || end > day1)))) {
+                        taskWindows.put(tid, taskSlot);
+                    }
                 }
             } catch (Exception ignored) {}
         }
@@ -320,6 +326,12 @@ public class ScheduleConflict {
             }
         }
         return r;
+    }
+
+    static boolean hasSplitBlock(Context c, String taskId, Report report) {
+        long midnight = dayTimeMs(Store.dateOf(report.startMs), 1440);
+        return report.endMs > midnight && (matchingBlock(c, taskId, report.startMs, midnight) != null
+            || matchingBlock(c, taskId, midnight, report.endMs) != null);
     }
 
     static JSONObject matchingBlock(Context c, String taskId, long start, long end) {

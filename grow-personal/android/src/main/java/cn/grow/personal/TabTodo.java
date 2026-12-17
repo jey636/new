@@ -1092,7 +1092,8 @@ public class TabTodo {
         if (taskConflict != null) {
             LinearLayout conflictWrap = new LinearLayout(m);
             conflictWrap.setOrientation(LinearLayout.VERTICAL);
-            PlanCenter.renderConflictBanner(m, conflictWrap, taskConflict, freeStartMs -> {
+            boolean splitPlan = taskConflict.hasConflicts() && ScheduleConflict.hasSplitBlock(m, t.optString("id"), taskConflict);
+            PlanCenter.renderConflictBanner(m, conflictWrap, taskConflict, splitPlan ? null : freeStartMs -> {
                 try {
                     long nowMs = System.currentTimeMillis();
                     String tid = t.getString("id");
@@ -1142,6 +1143,7 @@ public class TabTodo {
                     m.home();
                 } catch (Exception e) { m.note("调整失败，请重新打开任务"); }
             });
+            if (splitPlan) conflictWrap.addView(m.text("此任务跨两天，调整时请在每日计划中分别核对两个时间块。", 12f, m.SUB, false));
             body.addView(conflictWrap, m.vParams(0, 10));
         }
 

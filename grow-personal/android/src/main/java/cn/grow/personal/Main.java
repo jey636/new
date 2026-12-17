@@ -1978,9 +1978,9 @@ public class Main extends Activity {
                     os.write(json.getBytes("UTF-8"));
                 }
                 if (missing.isEmpty()) note("备份已成功导出");
-                else new AlertDialog.Builder(this).setTitle("备份已导出，部分照片未包含")
-                    .setMessage(missing.size() + " 张照片超过 2 MiB 或文件不可读。请保留原应用，另存照片并核对备份后再迁移。")
-                    .setPositiveButton("知道了", null).show();
+                else CraftViews.createGlassMenu(this, th, liquidGlass,
+                    "已导出备份，但有 " + missing.size() + " 张照片超过 2 MiB 或不可读。请保留原应用并另存照片。",
+                    new String[]{"知道了"}, -1, choice -> {}).show();
             } catch (Exception e) { note("导出失败：" + e.getMessage()); }
             return;
         }

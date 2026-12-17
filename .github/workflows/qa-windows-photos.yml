@@ -10,6 +10,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e90148b91daf9df2a02315fc975db8bc8ef5434a
+          persist-credentials: false
       - name: Verify the two Windows files from the proposed Git tree
         shell: powershell
         env:

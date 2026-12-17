@@ -151,6 +151,9 @@ if __name__ == "__main__":
         plan()
         claim()
     except Exception:
+        print(ui.device("logcat", "-d", "-b", "crash")[-3900:])
+        print(ui.device("logcat", "-d", "-s", "AndroidRuntime:E", "Grow:E")[-2500:])
+        print(ui.device("ls", "/data/local/tmp/")[:128])
         ui.screenshot("planner-failure.png")
         print("PLANNER_VISIBLE", [n.get("text") or n.get("content-desc") for n in ui.screen().iter("node")
                                   if n.get("text") or n.get("content-desc")])

@@ -439,7 +439,7 @@ public class PlanCenter {
             SpaciousWriter.open(m, m.th, m.fontScale, cfg, (tOut, bOut) -> {
                 try {
                     dp.put("intention", bOut);
-                    Store.saveDailyPlan(m, dp);
+                    if (!Store.saveDailyPlan(m, dp)) { m.note("未能保存每日计划"); return; }
                     m.note("已保存每日意图");
                     onRefresh.run();
                 } catch (Exception ignored) {}
@@ -513,11 +513,14 @@ public class PlanCenter {
                     long prefMs = ScheduleConflict.dayTimeMs(selDate[0], prefMin);
                     long startSeed = today.equals(selDate[0]) ? Math.max(System.currentTimeMillis(), prefMs) : prefMs;
                     long free = ScheduleConflict.findNextFreeSlot(m, startSeed, dur, null, null);
+                    if (free <= 0) { m.note(ScheduleConflict.NO_SLOT); return; }
                     Calendar fc = Calendar.getInstance();
                     fc.setTimeInMillis(free);
                     String dstYmd = Store.dateOf(free);
                     int sM = fc.get(Calendar.HOUR_OF_DAY) * 60 + fc.get(Calendar.MINUTE);
-                    Store.addDailyPlanBlock(m, dstYmd, sM, Math.min(1440, sM + dur), qb[0], "", "", "");
+                    if (!Store.addDailyPlanBlock(m, dstYmd, sM, sM + dur, qb[0], "", "", "")) {
+                        m.note("未能保存时间块，请检查存储空间"); return;
+                    }
                     m.note("已按空闲时段排入「" + qb[0] + "」" + ScheduleConflict.formatDayLabel(dstYmd) + " " + ScheduleConflict.formatMinOfDay(sM));
                     selDate[0] = dstYmd;
                     onRefresh.run();
@@ -549,6 +552,7 @@ public class PlanCenter {
             int nowMin = nowCal.get(Calendar.HOUR_OF_DAY) * 60 + nowCal.get(Calendar.MINUTE);
             int lastDaypart = -1; // 0=上午(<720), 1=下午(720..1079), 2=晚间(>=1080)
             String[] dpLabels = {"上午", "下午", "晚间"};
+            ScheduleConflict.Timeline timeline = new ScheduleConflict.Timeline(m, selDate[0]);
 
             for (int i = 0; i < blocks.length(); i++) {
                 final JSONObject blk = blocks.optJSONObject(i);
@@ -570,13 +574,10 @@ public class PlanCenter {
                     container.addView(dpHead, m.vParams(i == 0 ? 8 : 14, 4));
                 }
 
-                long blkStartMs = ScheduleConflict.dayTimeMs(selDate[0], sMin);
-                long blkEndMs = ScheduleConflict.dayTimeMs(selDate[0], eMin);
-                ScheduleConflict.Report rep = done ? null : ScheduleConflict.check(m,
-                    blkStartMs, blkEndMs, blk.optString("taskId"), blk.optString("id"));
+                ScheduleConflict.Item first = done ? null : timeline.firstOverlap(blk);
                 boolean isNowActive = isToday && !done && nowMin >= sMin && nowMin < eMin;
                 boolean isSoon = isToday && !done && sMin > nowMin && (sMin - nowMin) <= 30;
-                boolean hasConf = rep != null && rep.hasConflicts();
+                boolean hasConf = first != null;
 
                 // Borderless paper timeline: lift ONLY active or conflicting blocks into a card!
                 LinearLayout row = new LinearLayout(m);
@@ -636,7 +637,6 @@ public class PlanCenter {
                 }
 
                 if (hasConf) {
-                    ScheduleConflict.Item first = rep.conflicts.get(0);
                     TextView cWarn = m.text("与「" + first.title + "」重叠 " + first.overlapMins + " 分钟 · 点此调整", 11.5f, m.AMBER_INK, true);
                     cWarn.setFontFeatureSettings("tnum");
                     cWarn.setBackground(m.round(m.AMBER_BG, 0, 8));
@@ -658,7 +658,7 @@ public class PlanCenter {
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     try {
                         blk.put("done", !done);
-                        Store.saveDailyPlan(m, dp);
+                        if (!Store.saveDailyPlan(m, dp)) { m.note("未能保存每日计划"); return; }
                         onRefresh.run();
                     } catch (Exception ignored) {}
                 });
@@ -693,6 +693,7 @@ public class PlanCenter {
         refHead.addView(m.text("晚间复盘与留白", 12f, m.SUB, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView toJournal = m.text("写入经历手记 ›", 11.5f, m.ACCENT, true);
         toJournal.setPadding(m.dp(8), m.dp(2), m.dp(2), m.dp(2));
+        final int reviewMinutes = totalMins;
         toJournal.setOnClickListener(v -> {
             try {
                 StringBuilder sb = new StringBuilder();
@@ -715,7 +716,7 @@ public class PlanCenter {
                     .put("id", "")
                     .put("taskId", "plan_" + selDate[0])
                     .put("date", selDate[0])
-                    .put("range", Store.formatRange(Math.max(15, totalMins)))
+                    .put("range", Store.formatRange(Math.max(15, reviewMinutes)))
                     .put("topic", "节律")
                     .put("mood", "平和")
                     .put("title", "每日计划复盘 · " + shortD)
@@ -741,7 +742,7 @@ public class PlanCenter {
             SpaciousWriter.open(m, m.th, m.fontScale, cfg, (tOut, bOut) -> {
                 try {
                     dp.put("reflection", bOut);
-                    Store.saveDailyPlan(m, dp);
+                    if (!Store.saveDailyPlan(m, dp)) { m.note("未能保存每日计划"); return; }
                     m.note("已保存晚间复盘");
                     onRefresh.run();
                 } catch (Exception ignored) {}
@@ -904,7 +905,7 @@ public class PlanCenter {
                         try {
                             mItem.put("d", true);
                             mItem.put("done", true);
-                            Store.saveLongGoal(m, g);
+                            if (!Store.saveLongGoal(m, g)) { m.note("未能保存长期规划"); return; }
                             m.note("已完成里程碑「" + msTitle(mItem) + "」");
                             onRefresh.run();
                         } catch (Exception ignored) {}
@@ -972,7 +973,9 @@ public class PlanCenter {
                             .put("createdAt", now)
                             .put("sortOrder", 0)
                             .put("plannedDate", Store.todayDate());
-                        Alarms.db(m).edit().putString(id, row.toString()).commit();
+                        if (!Alarms.db(m).edit().putString(id, row.toString()).commit()) {
+                            m.note("未能保存待办，请检查存储空间"); return;
+                        }
                         GrowWidget.refreshAll(m);
                         m.note("已将「" + actionTitle + "」加入今日待办");
                         m.home();
@@ -983,20 +986,45 @@ public class PlanCenter {
         menu.show();
     }
 
+    // Keep the original block identity, linked goal, notes and completed state when a time slot changes.
+    static boolean replaceBlock(Main m, String from, String to, JSONObject replacement) throws org.json.JSONException {
+        String id = replacement.getString("id");
+        if (id.isEmpty()) return false;
+        JSONObject source = Store.loadDailyPlan(m, from);
+        JSONArray blocks = source.getJSONArray("blocks");
+        for (int i = 0; i < blocks.length(); i++) {
+            if (!id.equals(blocks.getJSONObject(i).optString("id"))) continue;
+            if (from.equals(to)) {
+                blocks.put(i, replacement);
+                return Store.saveDailyPlan(m, source);
+            }
+            JSONObject target = Store.loadDailyPlan(m, to);
+            JSONArray dest = target.getJSONArray("blocks");
+            for (int j = 0; j < dest.length(); j++) {
+                if (id.equals(dest.getJSONObject(j).optString("id"))) return false;
+            }
+            blocks.remove(i);
+            dest.put(replacement);
+            return Store.saveDailyPlans(m, source, target);
+        }
+        return false;
+    }
+
     /** Add or Edit a Daily Plan Time Block with live ScheduleConflict detection */
     static void showBlockEditor(Main m, String ymd, JSONObject oldBlock, JSONObject prefillGoal, Runnable onSaved) {
         if (m.isFinishing() || m.isDestroyed()) return;
         final String blockId = oldBlock == null ? "" : oldBlock.optString("id", "");
         long now = System.currentTimeMillis();
-        long freeStart = ScheduleConflict.findNextFreeSlot(m, Math.max(now, ScheduleConflict.dayStartMs(ymd) + 9L * 3600000L), 45, null, blockId);
+        long freeStart = oldBlock == null ? ScheduleConflict.findNextFreeSlot(m,
+            Math.max(now, ScheduleConflict.dayTimeMs(ymd, 9 * 60)), 45, null, blockId) : -1L;
         Calendar freeCal = Calendar.getInstance();
         freeCal.setTimeInMillis(freeStart);
-        int defaultStart = Store.dateOf(freeStart).equals(ymd)
+        int defaultStart = freeStart > 0 && (Store.dateOf(freeStart).equals(ymd) || prefillGoal != null)
             ? (freeCal.get(Calendar.HOUR_OF_DAY) * 60 + freeCal.get(Calendar.MINUTE))
             : 9 * 60;
 
         final int[] startMin = {oldBlock == null ? defaultStart : oldBlock.optInt("startMin", defaultStart)};
-        final int[] durMins = {oldBlock == null ? 45 : Math.max(15, oldBlock.optInt("endMin", startMin[0] + 45) - startMin[0])};
+        final int[] durMins = {oldBlock == null ? 45 : Math.max(5, oldBlock.optInt("endMin", startMin[0] + 45) - startMin[0])};
         final String[] noteHolder = {oldBlock == null ? "" : oldBlock.optString("note", "")};
         final String[] goalId = {oldBlock != null ? oldBlock.optString("goalId", "") : (prefillGoal != null ? prefillGoal.optString("id", "") : "")};
         final String taskId = oldBlock == null ? "" : oldBlock.optString("taskId", "");
@@ -1046,14 +1074,18 @@ public class PlanCenter {
         conflictBox.setOrientation(LinearLayout.VERTICAL);
         form.addView(conflictBox, m.vParams(0, 10));
 
-        final String[] targetYmd = {ymd};
+        final String[] targetYmd = {prefillGoal != null && freeStart > 0 ? Store.dateOf(freeStart) : ymd};
         final Runnable[] refreshCheck = new Runnable[1];
         refreshCheck[0] = () -> {
-            int endM = Math.min(24 * 60, startMin[0] + durMins[0]);
+            int endM = startMin[0] + durMins[0];
             String dayPrefix = targetYmd[0].equals(ymd) ? "" : (targetYmd[0].length() >= 10 ? targetYmd[0].substring(5) + " " : "");
             btnStart.setText("开始  " + dayPrefix + ScheduleConflict.formatMinOfDay(startMin[0]) + " ▾");
             btnDur.setText("时长  " + durMins[0] + " 分钟 ▾");
             conflictBox.removeAllViews();
+            if (endM > 1440) {
+                conflictBox.addView(m.text("此时间块跨越午夜，请提前开始或缩短时长。", 13f, m.AMBER_INK, true));
+                return;
+            }
             long blkStartMs = ScheduleConflict.dayTimeMs(targetYmd[0], startMin[0]);
             long blkEndMs = ScheduleConflict.dayTimeMs(targetYmd[0], endM);
             ScheduleConflict.Report rep = ScheduleConflict.check(m, blkStartMs, blkEndMs, taskId, blockId);
@@ -1061,14 +1093,14 @@ public class PlanCenter {
                 Calendar fc = Calendar.getInstance();
                 fc.setTimeInMillis(freeMs);
                 targetYmd[0] = Store.dateOf(freeMs);
-                startMin[0] = Math.min(23 * 60 + 50, fc.get(Calendar.HOUR_OF_DAY) * 60 + fc.get(Calendar.MINUTE));
+                startMin[0] = Math.min(23 * 60 + 55, fc.get(Calendar.HOUR_OF_DAY) * 60 + fc.get(Calendar.MINUTE));
                 refreshCheck[0].run();
             });
         };
 
         btnStart.setOnClickListener(v -> {
             new TimePickerDialog(m, (tp, h, min) -> {
-                startMin[0] = Math.min(23 * 60 + 50, h * 60 + min);
+                startMin[0] = h * 60 + min;
                 refreshCheck[0].run();
             }, startMin[0] / 60, startMin[0] % 60, true).show();
         });
@@ -1151,7 +1183,8 @@ public class PlanCenter {
                         if (item != null && !blockId.equals(item.optString("id"))) next.put(item);
                     }
                 }
-                try { dp.put("blocks", next); Store.saveDailyPlan(m, dp); } catch (Exception ignored) {}
+                try { dp.put("blocks", next); } catch (Exception e) { m.note("删除失败"); return; }
+                if (!Store.saveDailyPlan(m, dp)) { m.note("未能删除时间块"); return; }
                 d.dismiss();
                 if (onSaved != null) onSaved.run();
             });
@@ -1172,44 +1205,24 @@ public class PlanCenter {
         save.setOnClickListener(v -> {
             String title = etTitle.getText().toString().trim();
             if (title.isEmpty()) { m.note("请填写时间块标题"); return; }
-            int eMin = Math.min(24 * 60, startMin[0] + durMins[0]);
-            if (oldBlock == null) {
-                Store.addDailyPlanBlock(m, targetYmd[0], startMin[0], eMin, title, noteHolder[0], goalId[0], taskId);
-            } else if (!targetYmd[0].equals(ymd)) {
-                // Moved across date boundary: remove from old day and add to targetYmd
-                JSONObject oldDp = Store.loadDailyPlan(m, ymd);
-                JSONArray oldArr = oldDp.optJSONArray("blocks");
-                JSONArray kept = new JSONArray();
-                if (oldArr != null) {
-                    for (int i = 0; i < oldArr.length(); i++) {
-                        JSONObject item = oldArr.optJSONObject(i);
-                        if (item != null && !blockId.equals(item.optString("id"))) kept.put(item);
-                    }
-                }
-                try { oldDp.put("blocks", kept); Store.saveDailyPlan(m, oldDp); } catch (Exception ignored) {}
-                Store.addDailyPlanBlock(m, targetYmd[0], startMin[0], eMin, title, noteHolder[0], goalId[0], taskId);
-            } else {
-                JSONObject dp = Store.loadDailyPlan(m, ymd);
-                JSONArray arr = dp.optJSONArray("blocks");
-                if (arr != null) {
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject item = arr.optJSONObject(i);
-                        if (item != null && blockId.equals(item.optString("id"))) {
-                            try {
-                                item.put("startMin", startMin[0]);
-                                item.put("endMin", eMin);
-                                item.put("title", title);
-                                item.put("note", noteHolder[0]);
-                                item.put("goalId", goalId[0]);
-                            } catch (Exception ignored) {}
-                            break;
-                        }
-                    }
-                }
-                Store.saveDailyPlan(m, dp);
+            int eMin = startMin[0] + durMins[0];
+            if (eMin > 1440) {
+                m.note("此时间块跨越午夜，请提前开始或缩短时长"); return;
             }
+            try {
+                boolean saved;
+                if (oldBlock == null) {
+                    saved = Store.addDailyPlanBlock(m, targetYmd[0], startMin[0], eMin, title, noteHolder[0], goalId[0], taskId);
+                } else {
+                    JSONObject changed = new JSONObject(oldBlock.toString())
+                        .put("startMin", startMin[0]).put("endMin", eMin).put("title", title)
+                        .put("note", noteHolder[0]).put("goalId", goalId[0]);
+                    saved = replaceBlock(m, ymd, targetYmd[0], changed);
+                }
+                if (!saved) { m.note("未能保存时间块，请检查存储空间"); return; }
+            } catch (Exception e) { m.note("时间块保存失败，请重试"); return; }
             d.dismiss();
-            m.note("已更新每日计划");
+            m.note("已更新" + ScheduleConflict.formatDayLabel(targetYmd[0]) + "的每日计划");
             if (onSaved != null) onSaved.run();
         });
         foot.addView(save, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f));
@@ -1231,35 +1244,24 @@ public class PlanCenter {
         }
         android.app.AlertDialog pickMenu = CraftViews.createGlassMenu(m, m.th, m.liquidGlass, "选择待办排入时间块", titles, -1, idx -> {
             JSONObject t = active.get(idx);
-            try {
-                int dur = Math.max(15, Math.min(180, t.optInt("focusMins", 25)));
-                long free = ScheduleConflict.findNextFreeSlot(m, Math.max(System.currentTimeMillis(), ScheduleConflict.dayStartMs(ymd) + 9L * 3600000L), dur, t.optString("id"), null);
-                Calendar fc = Calendar.getInstance();
-                fc.setTimeInMillis(free);
-                String destYmd = Store.dateOf(free);
-                int sMin = fc.get(Calendar.HOUR_OF_DAY) * 60 + fc.get(Calendar.MINUTE);
-                JSONObject seed = new JSONObject()
-                    .put("id", "")
-                    .put("startMin", sMin)
-                    .put("endMin", Math.min(24 * 60, sMin + dur))
-                    .put("title", t.optString("title"))
-                    .put("note", t.optString("note", ""))
-                    .put("goalId", "")
-                    .put("taskId", t.optString("id"));
-                // Open block editor prefilled with this task (id empty -> treated as new block on save)
-                showBlockEditorPrefilledTask(m, destYmd, seed, onRefresh);
-            } catch (Exception ignored) {}
+            int dur = ScheduleConflict.safeDurationMins(t, "focusMins", 25);
+            long free = ScheduleConflict.findNextFreeSlot(m, ScheduleConflict.dayTimeMs(ymd, 9 * 60),
+                dur, t.optString("id"), "");
+            if (free <= 0L) { m.note(ScheduleConflict.NO_SLOT); return; }
+            Calendar fc = Calendar.getInstance();
+            fc.setTimeInMillis(free);
+            String date = Store.dateOf(free);
+            int sMin = fc.get(Calendar.HOUR_OF_DAY) * 60 + fc.get(Calendar.MINUTE);
+            if (!Store.addDailyPlanBlock(m, date, sMin, sMin + dur, t.optString("title"),
+                    t.optString("note", ""), t.optString("goalId", ""), t.optString("id"))) {
+                m.note("未能保存时间块，请检查存储空间"); return;
+            }
+            m.note("已排入" + ScheduleConflict.formatDayLabel(date) + " " + ScheduleConflict.formatMinOfDay(sMin)
+                + "–" + ScheduleConflict.formatMinOfDay(sMin + dur));
+            if (onRefresh != null) onRefresh.run();
         });
         m.registerDialog(pickMenu);
         pickMenu.show();
-    }
-
-    private static void showBlockEditorPrefilledTask(Main m, String ymd, JSONObject seed, Runnable onRefresh) {
-        int sMin = seed.optInt("startMin", 540);
-        int eMin = seed.optInt("endMin", sMin + 30);
-        Store.addDailyPlanBlock(m, ymd, sMin, eMin, seed.optString("title"), seed.optString("note"), "", seed.optString("taskId"));
-        m.note("已自动排入空闲时段 " + ScheduleConflict.formatMinOfDay(sMin) + "–" + ScheduleConflict.formatMinOfDay(eMin));
-        if (onRefresh != null) onRefresh.run();
     }
 
     /** Detail sheet for a Long-Term Goal with status lifecycle, invested-time tally & borderless milestones */
@@ -1343,7 +1345,7 @@ public class PlanCenter {
                     try {
                         goal.put("status", so[0]);
                         goal.put("archived", "achieved".equals(so[0]));
-                        Store.saveLongGoal(m, goal);
+                        if (!Store.saveLongGoal(m, goal)) { m.note("未能保存长期规划"); return; }
                         renderGoal[0].run();
                     } catch (Exception ignored) {}
                 });
@@ -1414,7 +1416,7 @@ public class PlanCenter {
                     try {
                         goal.put("why", tOut);
                         goal.put("note", bOut);
-                        Store.saveLongGoal(m, goal);
+                        if (!Store.saveLongGoal(m, goal)) { m.note("未能保存长期规划"); return; }
                         renderGoal[0].run();
                     } catch (Exception ignored) {}
                 }, null);
@@ -1449,24 +1451,25 @@ public class PlanCenter {
                 cfg.draftKey = "goal_ms_" + gid;
                 SpaciousWriter.open(m, m.th, m.fontScale, cfg, (tOut, bOut) -> {
                     try {
-                        HashMap<String, Boolean> prevDone = new HashMap<>();
+                        HashMap<String, ArrayDeque<Boolean>> prevDone = new HashMap<>();
                         JSONArray oldArr = goal.optJSONArray("milestones");
                         if (oldArr != null) {
                             for (int i = 0; i < oldArr.length(); i++) {
                                 JSONObject it = oldArr.optJSONObject(i);
-                                if (it != null) prevDone.put(msTitle(it), msDone(it));
+                                if (it != null) prevDone.computeIfAbsent(msTitle(it), key -> new ArrayDeque<>()).addLast(msDone(it));
                             }
                         }
                         JSONArray next = new JSONArray();
                         for (String line : bOut.split("\\r?\\n")) {
                             String s = line.trim();
                             if (!s.isEmpty()) {
-                                boolean wasDone = Boolean.TRUE.equals(prevDone.get(s));
+                                ArrayDeque<Boolean> states = prevDone.get(s);
+                                boolean wasDone = states != null && Boolean.TRUE.equals(states.pollFirst());
                                 next.put(new JSONObject().put("t", s).put("d", wasDone).put("title", s).put("done", wasDone));
                             }
                         }
                         goal.put("milestones", next);
-                        Store.saveLongGoal(m, goal);
+                        if (!Store.saveLongGoal(m, goal)) { m.note("未能保存长期规划"); return; }
                         renderGoal[0].run();
                     } catch (Exception ignored) {}
                 }, null);
@@ -1507,7 +1510,7 @@ public class PlanCenter {
                         try {
                             item.put("d", !done);
                             item.put("done", !done);
-                            Store.saveLongGoal(m, goal);
+                            if (!Store.saveLongGoal(m, goal)) { m.note("未能保存长期规划"); return; }
                             renderGoal[0].run();
                         } catch (Exception ignored) {}
                     });
@@ -1527,7 +1530,6 @@ public class PlanCenter {
             Button toToday = m.styledButton("拆解到今日计划 / 待办", m.ACCENT, m.ON_ACCENT, 0, 14, 14f, true);
             toToday.setPadding(m.dp(14), m.dp(11), m.dp(14), m.dp(11));
             toToday.setOnClickListener(v -> showGoalBreakdownMenu(m, goal, () -> {
-                m.note("已加入今日每日计划");
                 renderGoal[0].run();
             }));
             LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f);
@@ -1541,7 +1543,7 @@ public class PlanCenter {
                     "确认删除长期规划「" + goal.optString("title") + "」？",
                     new String[]{"确认删除", "取消"}, -1, idx -> {
                         if (idx != 0) return;
-                        Store.deleteLongGoal(m, gid);
+                        if (!Store.deleteLongGoal(m, gid)) { m.note("删除失败，请重试"); return; }
                         dlg.dismiss();
                         m.note("已删除该长期规划");
                     });
@@ -1681,7 +1683,7 @@ public class PlanCenter {
                 g.put("note", noteHolder[0].trim());
                 if (g.optJSONArray("milestones") == null) g.put("milestones", new JSONArray());
                 if (!g.has("createdAt")) g.put("createdAt", System.currentTimeMillis());
-                Store.saveLongGoal(m, g);
+                if (!Store.saveLongGoal(m, g)) { m.note("未能保存长期规划"); return; }
                 d.dismiss();
                 m.note("已保存长期规划");
                 if (onSaved != null) onSaved.run();
@@ -1738,6 +1740,8 @@ public class PlanCenter {
                 fixBtn.setPadding(m.dp(12), m.dp(8), m.dp(12), m.dp(8));
                 fixBtn.setOnClickListener(v -> onPickFree.onPick(rep.suggestedFreeStartMs));
                 box.addView(fixBtn, m.vParams(8, 0));
+            } else if (onPickFree != null) {
+                box.addView(m.text(ScheduleConflict.NO_SLOT, 12f, m.AMBER_INK, false), m.vParams(6, 0));
             }
         }
         parent.addView(box);

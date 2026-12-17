@@ -14,6 +14,7 @@ import java.util.*;
  */
 public class ScheduleConflict {
 
+    static final String NO_SLOT = "未来 7 天没有足够的连续空闲时间，请缩短时长或自选时段。";
     static final int WAKE_START_MIN = 7 * 60 + 30;  // 07:30
     static final int WAKE_END_MIN = 23 * 60;         // 23:00
 
@@ -75,8 +76,14 @@ public class ScheduleConflict {
         final long startMs;
         final long endMs;
         final String linkedTaskId;
+        final String blockId;
 
         BusySlot(String source, String title, long startMs, long endMs, String linkedTaskId) {
+            this(source, title, startMs, endMs, linkedTaskId, "");
+        }
+
+        BusySlot(String source, String title, long startMs, long endMs, String linkedTaskId, String blockId) {
+            this.blockId = blockId;
             this.source = source;
             this.title = title;
             this.startMs = startMs;
@@ -121,7 +128,11 @@ public class ScheduleConflict {
     static long dayTimeMs(String ymd, int minOfDay) {
         Calendar cal = Calendar.getInstance();
         cal.setTimeInMillis(dayStartMs(ymd));
-        cal.add(Calendar.MINUTE, Math.max(0, minOfDay));
+        // A plan records wall-clock minutes, even when the local day has 23 or 25 hours.
+        int minute = Math.max(0, minOfDay);
+        cal.add(Calendar.DATE, minute / 1440);
+        cal.set(Calendar.HOUR_OF_DAY, minute % 1440 / 60);
+        cal.set(Calendar.MINUTE, minute % 60);
         return cal.getTimeInMillis();
     }
 
@@ -135,7 +146,7 @@ public class ScheduleConflict {
         ArrayList<BusySlot> busy = new ArrayList<>();
         long day0 = dayStartMs(ymd);
         long day1 = dayTimeMs(ymd, 24 * 60);
-        HashSet<String> taskIdsWithWindow = new HashSet<>();
+        HashMap<String, BusySlot> taskWindows = new HashMap<>();
 
         // 1. Active tasks with explicit deadline windows intersecting this day
         for (Object raw : Alarms.db(c).getAll().values()) {
@@ -153,7 +164,7 @@ public class ScheduleConflict {
                 long start = end - mins * 60000L;
                 if (end > day0 && start < day1) {
                     busy.add(new BusySlot("待办", t.optString("title", "未命名待办"), Math.max(day0, start), Math.min(day1, end), tid));
-                    if (!tid.isEmpty()) taskIdsWithWindow.add(tid);
+                    if (!tid.isEmpty()) taskWindows.put(tid, busy.get(busy.size() - 1));
                 }
             } catch (Exception ignored) {}
         }
@@ -168,17 +179,15 @@ public class ScheduleConflict {
                 String bid = b.optString("id");
                 if (ignoreBlockId != null && !ignoreBlockId.isEmpty() && ignoreBlockId.equals(bid)) continue;
                 String bTaskId = b.optString("taskId");
-                if (ignoreTaskId != null && !ignoreTaskId.isEmpty() && ignoreTaskId.equals(bTaskId)) continue;
                 if (outBlockTaskIds != null && !bTaskId.isEmpty()) outBlockTaskIds.add(bTaskId);
                 int sMin = Math.max(0, Math.min(24 * 60, b.optInt("startMin", 0)));
                 int eMin = Math.max(sMin + 5, Math.min(24 * 60, b.optInt("endMin", sMin + 30)));
                 long bStart = dayTimeMs(ymd, sMin);
                 long bEnd = dayTimeMs(ymd, eMin);
-                if (!bTaskId.isEmpty() && taskIdsWithWindow.contains(bTaskId)) {
-                    // Already represented by the linked Task slot; skip duplicate conflict & double-counted load
-                    continue;
-                }
-                busy.add(new BusySlot("每日计划", b.optString("title", "计划块"), bStart, bEnd, bTaskId));
+                BusySlot linked = taskWindows.get(bTaskId);
+                if (linked != null && linked.startMs / 60000L == bStart / 60000L
+                        && linked.endMs / 60000L == bEnd / 60000L) continue;
+                busy.add(new BusySlot("每日计划", b.optString("title", "计划块"), bStart, bEnd, bTaskId, bid));
             }
         }
 
@@ -188,7 +197,8 @@ public class ScheduleConflict {
         int dow = dayCal.get(Calendar.DAY_OF_WEEK);
         boolean isWeekday = dow != Calendar.SATURDAY && dow != Calendar.SUNDAY;
         long nowMs = System.currentTimeMillis();
-        for (JSONObject wa : WorkSchedule.loadAll(c)) {
+        List<JSONObject> work = WorkSchedule.loadAll(c);
+        for (JSONObject wa : work) {
             if (wa == null || !wa.optBoolean("enabled", true)) continue;
             String rep = wa.optString("repeat", "weekdays");
             if ("weekdays".equals(rep) && !isWeekday) continue;
@@ -210,7 +220,7 @@ public class ScheduleConflict {
         prevCal.setTimeInMillis(dayStartMs(prevYmd));
         int prevDow = prevCal.get(Calendar.DAY_OF_WEEK);
         boolean prevWeekday = prevDow != Calendar.SATURDAY && prevDow != Calendar.SUNDAY;
-        for (JSONObject wa : WorkSchedule.loadAll(c)) {
+        for (JSONObject wa : work) {
             if (wa == null || !wa.optBoolean("enabled", true)) continue;
             String rep = wa.optString("repeat", "weekdays");
             if ("weekdays".equals(rep) && !prevWeekday) continue;
@@ -230,6 +240,32 @@ public class ScheduleConflict {
 
         Collections.sort(busy, (a, b) -> Long.compare(a.startMs, b.startMs));
         return busy;
+    }
+
+    // The daily timeline only needs the first overlap per row. Snapshot once, without
+    // searching the next seven days or reparsing every task for every visible block.
+    static final class Timeline {
+        private final List<BusySlot> busy;
+        private final String day;
+        Timeline(Context c, String ymd) {
+            day = ymd;
+            busy = collectBusySlotsForDay(c, ymd, null, null, null);
+        }
+
+        Item firstOverlap(JSONObject block) {
+            long start = dayTimeMs(day, block.optInt("startMin"));
+            long end = dayTimeMs(day, block.optInt("endMin"));
+            String taskId = block.optString("taskId");
+            for (BusySlot slot : busy) {
+                if (slot.startMs >= end) break;
+                if ("每日计划".equals(slot.source) && slot.blockId.equals(block.optString("id"))) continue;
+                if ("待办".equals(slot.source) && !taskId.isEmpty() && taskId.equals(slot.linkedTaskId)) continue;
+                long overlap = Math.min(slot.endMs, end) - Math.max(slot.startMs, start);
+                if (overlap > 0L) return new Item(slot.source, slot.title, slot.startMs, slot.endMs,
+                    Math.max(1, (int) Math.round(overlap / 60000.0)));
+            }
+            return null;
+        }
     }
 
     /** Check conflicts for a candidate time window [startMs, endMs] and suggest the next verified waking-hour free slot */
@@ -269,7 +305,11 @@ public class ScheduleConflict {
         }
 
         int durMins = Math.max(5, (int) Math.round((safeEnd - safeStart) / 60000.0));
-        long nextFree = findNextFreeSlot(c, Math.max(safeStart, System.currentTimeMillis()), durMins, ignoreTaskId, ignoreBlockId);
+        boolean blocked = false;
+        for (BusySlot slot : scanBusy) {
+            if (slot.endMs > safeStart && slot.startMs < safeEnd) { blocked = true; break; }
+        }
+        long nextFree = blocked ? findNextFreeSlot(c, safeStart, durMins, ignoreTaskId, ignoreBlockId) : -1L;
         Report r = new Report(safeStart, safeEnd, totalDayMins, nextFree);
         for (BusySlot s : scanBusy) {
             long ovStart = Math.max(safeStart, s.startMs);
@@ -282,6 +322,20 @@ public class ScheduleConflict {
         return r;
     }
 
+    static JSONObject matchingBlock(Context c, String taskId, long start, long end) {
+        if (taskId == null || taskId.isEmpty()) return null;
+        String day = Store.dateOf(start);
+        JSONArray blocks = Store.loadDailyPlan(c, day).optJSONArray("blocks");
+        if (blocks == null) return null;
+        for (int i = 0; i < blocks.length(); i++) {
+            JSONObject b = blocks.optJSONObject(i);
+            if (b == null || b.optBoolean("done") || !taskId.equals(b.optString("taskId"))) continue;
+            if (dayTimeMs(day, b.optInt("startMin")) / 60000L == start / 60000L
+                    && dayTimeMs(day, b.optInt("endMin")) / 60000L == end / 60000L) return b;
+        }
+        return null;
+    }
+
     /** Convenience method to check an existing saved task's active deadline window (or linked Daily Plan block) */
     static Report checkExistingTask(Context c, JSONObject task) {
         if (task == null || task.optBoolean("done", false)) return null;
@@ -291,7 +345,9 @@ public class ScheduleConflict {
         long end = task.optLong("end", 0L);
         if (hasDl && end > 0L) {
             int mins = safeDurationMins(task, "focusMins", 25);
-            return check(c, end - mins * 60000L, end, tid, null);
+            long start = end - mins * 60000L;
+            JSONObject exact = matchingBlock(c, tid, start, end);
+            return check(c, start, end, tid, exact == null ? null : exact.optString("id"));
         }
         // Fallback: check linked unfinished Daily Plan time block if task has no deadline
         if (!tid.isEmpty()) {
@@ -319,7 +375,7 @@ public class ScheduleConflict {
      * (07:30–23:00), scanning up to 7 consecutive days (always checking each target day's real busy slots).
      */
     static long findNextFreeSlot(Context c, long searchFromMs, int durationMins, String ignoreTaskId, String ignoreBlockId) {
-        long durMs = Math.max(5, Math.min(480, durationMins)) * 60000L;
+        long durMs = Math.max(5, durationMins) * 60000L;
         long step = 5L * 60000L;
         long base = Math.max(searchFromMs, System.currentTimeMillis());
         long cand = ((base + step - 1) / step) * step;
@@ -342,10 +398,10 @@ public class ScheduleConflict {
                     }
                 }
                 if (blockerEnd < 0L) return cand;
-                // Add 5-minute breathing buffer after conflicting commitment
-                cand = ((blockerEnd + 5L * 60000L + step - 1) / step) * step;
+                // Adjacent appointments do not overlap. Keep exact-fit gaps available.
+                cand = ((blockerEnd + step - 1) / step) * step;
             }
         }
-        return dayTimeMs(Store.shiftDate(startYmd, 1), 9 * 60);
+        return -1L;
     }
 }

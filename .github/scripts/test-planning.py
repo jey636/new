@@ -1,0 +1,157 @@
+"""Run the v1.5 planner against a fresh preview APK on an isolated API 34 emulator."""
+import importlib.util
+import json
+import re
+import sys
+import time
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("grow_form", Path("grow-personal/scripts/test-android-form.py"))
+ui = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ui)
+ui.PACKAGE = "cn.grow.personal.focus.studio"
+component = ui.PACKAGE + "/cn.grow.personal.Main"
+ui.ARTIFACTS.mkdir(exist_ok=True)
+
+
+def records(file):
+    return [json.loads(n.text) for n in ui.prefs(file).findall("string")]
+
+
+def tap(node):
+    x, y, r, b = map(int, re.findall(r"-?\d+", node.get("bounds")))
+    assert node.get("enabled") == "true" and r > x and b > y
+    ui.device("input", "tap", (x+r)//2, (y+b)//2)
+
+
+def scroll_to(prefix):
+    for _ in range(4):
+        root = ui.screen()
+        for n in root.iter("node"):
+            if n.get("text", "").startswith(prefix):
+                return n
+        ui.device("input", "swipe", 460, 1820, 460, 1080, 400)
+    raise AssertionError("Missing control " + prefix)
+
+
+def start():
+    ui.device("am", "start", "-W", "-n", component)
+    ui.locate(**ui.row("新建待办"))
+
+
+def write(text):
+    ui.locate(**ui.row("书写正文"))
+    for i, line in enumerate(text.split("\n")):
+        if i:
+            ui.device("input", "keyevent", "KEYCODE_ENTER")
+        ui.device("input", "text", line)
+    ui.dismiss_keyboard()
+
+
+def plan():
+    ui.press(text="每日计划 · 长期规划")
+    ui.press(text="⤢ 全屏书写 ›")
+    body = "StartWithReading\nOutlineThreeIdeas"
+    write(body)
+    ui.press(text="＋ 留白提醒")
+    ui.press(text="撤销")
+    assert ui.locate(**ui.row("书写正文")).get("text") == body
+    ui.screenshot("writing.png")
+    ui.press(text="‹ 返回")
+    ui.press(text="暂存草稿离开")
+    ui.locate(text="每日计划")
+    ui.device("am", "force-stop", ui.PACKAGE)
+    start()
+    ui.press(text="每日计划 · 长期规划")
+    ui.press(text="⤢ 全屏书写 ›")
+    ui.locate(text="已恢复上次未保存草稿")
+    assert ui.locate(**ui.row("书写正文")).get("text") == body
+    ui.press(text="保存意图")
+    ui.locate(text=body)
+    assert any(p["intention"] == body for p in records("daily_plans"))
+    assert not any(n.get("name", "").startswith("sw_draft_plan_intent_")
+                   for n in ui.prefs("settings").findall("string"))
+    print("INTENTION_OK undo=ok draft_restart=ok committed=ok", flush=True)
+    ui.screenshot("daily-plan.png")
+    ui.press(text="长期规划")
+    ui.press(text="＋ 新建规划")
+    ui.press(**{"class": "android.widget.EditText"})
+    ui.device("input", "text", "ReadAndWrite")
+    ui.dismiss_keyboard()
+    ui.press(text="本周")
+    ui.press(text="创建长期规划")
+    ui.press(text="ReadAndWrite")
+    tap(scroll_to("⤢ 编辑里程碑"))
+    write("ChapterOne\nChapterTwo")
+    ui.press(text="保存里程碑")
+    tap(scroll_to("ChapterOne"))
+    ui.locate(text="ChapterTwo")
+    goal, = records("long_goals")
+    assert goal["title"] == "ReadAndWrite" and goal["horizon"] == "week"
+    assert [(m["t"], m["d"]) for m in goal["milestones"]] == [("ChapterOne", True), ("ChapterTwo", False)]
+    ui.screenshot("goal.png")
+    ui.press(text="‹ 返回")
+    ui.locate(text="长期规划")
+    ui.press(text="‹ 返回")
+    ui.locate(**ui.row("新建待办"))
+    print("MILESTONE_OK first=done second=open", flush=True)
+
+
+def pick_slot():
+    ui.press(text="整理今日阅读批注与三张核心卡片")
+    slot = ui.locate(text="现在开始")
+    _, y, _, b = map(int, re.findall(r"-?\d+", slot.get("bounds")))
+    ui.device("input", "swipe", 900, (y+b)//2, 165, (y+b)//2, 380)
+    ui.press(text="明早 09:00")
+
+
+def claim():
+    before = records("tasks")
+    ui.press(text="待办集")
+    ui.press(text="灵感待领池")
+    pick_slot()
+    tap(scroll_to("暂不领取"))
+    ui.locate(text="灵感待领池")
+    assert records("tasks") == before
+    pick_slot()
+    tap(scroll_to("✓ 确认领取到计划"))
+    ui.locate(**ui.row("新建待办"))
+    ui.press(text="待办集")
+    ui.press(text="灵感待领池")
+    pick_slot()
+    warning = scroll_to("⚠ 检测到")
+    assert "1 项日程重叠" in warning.get("text"), warning.get("text")
+    ui.screenshot("claim-conflict.png")
+    tap(scroll_to("一键改至空闲时段"))
+    tap(scroll_to("✓ 确认领取到计划"))
+    ui.locate(**ui.row("新建待办"))
+    ui.device("am", "force-stop", ui.PACKAGE)
+    start()
+    added = [t for t in records("tasks") if t.get("poolId") == "p_read"]
+    assert len(added) == 2 and all(t["leads"] and t["hasDeadline"] for t in added)
+    pairs = sorted((b["startMin"], b["endMin"], b["taskId"]) for p in records("daily_plans")
+                   for b in p["blocks"] if b["taskId"] in {t["id"] for t in added})
+    assert len(pairs) == 2 and pairs[0][:2] == (540, 570) and pairs[1][:2] == (570, 600), pairs
+    assert {b[2] for b in pairs} == {t["id"] for t in added}
+    print("CLAIM_OK cancel=unchanged overlap=1 alternative=09:30 linked=2 restart=ok", flush=True)
+
+
+if __name__ == "__main__":
+    assert ui.device("getprop", "ro.kernel.qemu") == "1" and ui.device("getprop", "ro.build.version.sdk") == "34"
+    assert "package:" + ui.PACKAGE not in ui.device("pm", "list", "packages", ui.PACKAGE).splitlines()
+    ui.command("install", "-t", sys.argv[1])
+    ui.device("pm", "grant", ui.PACKAGE, "android.permission.POST_NOTIFICATIONS")
+    ui.device("cmd", "appops", "set", ui.PACKAGE, "SCHEDULE_EXACT_ALARM", "allow")
+    ui.device("wm", "size", "1080x2400")
+    ui.device("wm", "density", "280")
+    ui.device("input", "keyevent", "KEYCODE_WAKEUP")
+    ui.device("wm", "dismiss-keyguard")
+    try:
+        start()
+        plan()
+        claim()
+    except Exception:
+        ui.screenshot("planner-failure.png")
+        print("PLANNER_VISIBLE", [n.get("text") or n.get("content-desc") for n in ui.screen().iter("node")
+                                  if n.get("text") or n.get("content-desc")])
+        raise

@@ -1,0 +1,45 @@
+name: Android planning and preview migration
+on:
+  push:
+    branches: ['qa/preview-150']
+    paths: ['.github/workflows/planning.yml', '.github/scripts/test-planning.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  planner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inspect both preview certificates and version codes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 50164375759 -n Grow-Android-preview -D candidate
+          cp candidate/*.apk current.apk
+          gh release download android-141-preview -p Grow-Android-preview.apk -O previous.apk
+          echo "08f14184c16708d6e90af6370e59d388e15b589ccf2399fa99345a1403e6b260  previous.apk" | sha256sum -c -
+          for f in previous.apk current.apk; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$f" | grep 'certificate SHA-256 digest:'
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$f" > "$f.info"
+            grep -F "package: name='cn.grow.personal.focus.studio'" "$f.info"
+          done
+          sha256sum current.apk
+          sudo setfacl -m u:"$(id -un)":rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: python3 .github/scripts/test-planning.py current.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Planner-evidence
+          path: form-evidence/
+          if-no-files-found: ignore

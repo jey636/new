@@ -19,10 +19,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for i in {1..25}; do
-            if gh api "repos/$GH_REPO/actions/runs/50210841198/artifacts" --jq '.artifacts[].name' | grep -qx Grow-Android-preview; then break; fi
-            sleep 8
-          done
           gh run download 50210841198 -n Grow-Android-preview -D candidate
           cp candidate/*.apk current.apk
           gh release download android-141-preview -p Grow-Android-preview.apk -O previous.apk

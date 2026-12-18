@@ -34,8 +34,12 @@ def scroll_to(prefix):
     raise AssertionError("Missing control " + prefix)
 
 
-def start():
+def start(expect_recovery=False):
     ui.device("am", "start", "-W", "-n", component)
+    if expect_recovery:
+        ui.locate(text="提醒已恢复")
+        ui.locate(text="有 4 个未到期提醒不在系统中，已自动重新登记。")
+        ui.press(text="知道了")
     ui.locate(**ui.row("新建待办"))
 
 
@@ -126,7 +130,7 @@ def claim():
     tap(scroll_to("✓ 确认领取到计划"))
     ui.locate(**ui.row("新建待办"))
     ui.device("am", "force-stop", ui.PACKAGE)
-    start()
+    start(expect_recovery=True)
     added = [t for t in records("tasks") if t.get("poolId") == "p_read"]
     assert len(added) == 2 and all(t["leads"] and t["hasDeadline"] for t in added)
     pairs = sorted((b["startMin"], b["endMin"], b["taskId"]) for p in records("daily_plans")
@@ -159,7 +163,6 @@ if __name__ == "__main__":
     except Exception:
         print(ui.device("logcat", "-d", "-b", "crash")[-3900:])
         print(ui.device("logcat", "-d", "-s", "AndroidRuntime:E", "Grow:E")[-2500:])
-        print(ui.device("ls", "/data/local/tmp/")[:128])
         ui.screenshot("planner-failure.png")
         print("PLANNER_VISIBLE", [n.get("text") or n.get("content-desc") for n in ui.screen().iter("node")
                                   if n.get("text") or n.get("content-desc")])

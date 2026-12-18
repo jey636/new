@@ -1,0 +1,54 @@
+name: Deliver Windows 1.5.0
+on:
+  push:
+    branches: ['delivery/windows-150']
+    paths: ['.github/workflows/ship-win150.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: '1455ad6d184b1babbbf287d13e6bd486ddb9af87'
+    steps:
+      - name: Verify tested source, Windows archive and stable Android feed
+        run: |
+          set -euo pipefail
+          for run in 50214090441 50214090420; do
+            gh api "repos/$GH_REPO/actions/runs/$run" | jq -e --arg head "$SOURCE" '.conclusion == "success" and .head_sha == $head and .head_branch == "main"'
+          done
+          gh api "repos/$GH_REPO/git/trees/$SOURCE?recursive=1" > tree.json
+          gh release download v1.5.0-preview -p Grow-Windows.zip
+          echo '47c931ae0943ccb6303df286cf9e63083088233518e451ae234fa71cdeb5c5e5  Grow-Windows.zip' | sha256sum -c -
+          unzip -tq Grow-Windows.zip
+          test "$(unzip -Z1 Grow-Windows.zip | wc -l)" = 7
+          unzip -q Grow-Windows.zip -d win
+          check() {
+            test -f "$1" && test ! -L "$1"
+            test "$(git hash-object --no-filters "$1")" = "$(jq -er --arg p "$2" '.tree[] | select(.type=="blob" and .path==$p) | .sha' tree.json)"
+          }
+          check win/Grow.cmd grow-personal/windows/Grow.cmd
+          test "$(find win/Music -type f -name '*.mp3' | wc -l)" -eq 6
+          for f in win/Music/*.mp3; do
+            check "$f" "grow-personal/android/src/main/res/raw/$(basename "$f")"
+          done
+          sha256sum Grow-Windows.zip > SHA256SUMS.txt
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v1.3.0
+          cat > notes.md <<'NOTES'
+          **Windows 正式版** · 下载 Grow-Windows.zip，先导出备份并关闭旧窗口。解压到新文件夹后双击 Grow.cmd。新旧版共用本机记录。已使用 1.5 预览版 Windows 包的用户无需重复安装，文件相同。
+
+          - Ctrl+G 打开规划工作台，安排每日时间块和长期目标，查看时间冲突。
+          - Ctrl+R 写今日复盘，Ctrl+N 新建待办。大窗书写和切换页面时保留编辑内容。
+          - 修复同名目标与照片恢复问题，支持安卓规划备份往返。定时工作计划在电脑上仅保留供导回安卓。
+
+          此下载只适用于 Windows。安卓用户请保留原版与备份。
+          NOTES
+          gh release create windows-v1.5.0 --target "$SOURCE" --latest=false --title '向内生长 v1.5.0 · Windows 正式版' --notes-file notes.md Grow-Windows.zip SHA256SUMS.txt
+          gh release download windows-v1.5.0 --dir verified
+          cmp SHA256SUMS.txt verified/SHA256SUMS.txt
+          (cd verified && sha256sum -c SHA256SUMS.txt)
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v1.3.0

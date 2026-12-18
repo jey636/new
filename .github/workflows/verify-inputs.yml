@@ -11,15 +11,17 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 4
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Check owner download and local setup with network-free GitHub CLI stub
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $file = Join-Path $env:RUNNER_TEMP 'setup-android-signing.ps1'
-          Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/jey636/new/e3f92c521dc42d082faf5671c84495fd29552d5a/tools/setup-android-signing.ps1" -OutFile $file
+          Copy-Item tools/setup-android-signing.ps1 $file
           $hash = (Get-FileHash $file).Hash
           Write-Host "SETUP_SHA256=$hash"
-          if ((git hash-object --no-filters $file) -ne 'fc272990c81fce59e197fe7b8edb7e124bc91d10') { throw 'Unexpected script' }
           function Read-Host([string]$Prompt, [switch]$AsSecureString) {
             if ($AsSecureString) { ConvertTo-SecureString -AsPlainText -Force 'Disposable test only 123' }
           }

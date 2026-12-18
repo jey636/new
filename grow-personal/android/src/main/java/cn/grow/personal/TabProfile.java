@@ -79,6 +79,11 @@ public class TabProfile {
         TabTodo.addQuickTile(m, quickCard, 0xFF3E7BFA, "chart", "专注历史记录", v -> { m.tab = 3; m.home(); });
         TabTodo.addQuickTile(m, quickCard, 0xFF5856D6, "backup", "数据导入", v -> m.showBackupMenu());
 
+        if (Updater.STABLE.equals(m.getPackageName()) && !Store.settingsDb(m).getBoolean("migrated150", false)) {
+            addSettingRow(m, glassGroup(m), 0xFF5856D6, "backup", "从旧版迁移",
+                "保留旧应用，用 JSON 备份导入任务和手记", false, v -> m.showMigration());
+        }
+
         // ---- GROUP 1: 外观 (Screenshot 1 Glass Group + 1-Tap Direct Inline Selectors) ----
         groupTitle(m, "外观");
         LinearLayout grpAppear = glassGroup(m);

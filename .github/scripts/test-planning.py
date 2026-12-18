@@ -1,4 +1,4 @@
-"""Run the v1.5 planner against a fresh preview APK on an isolated API 34 emulator."""
+"""Run the v1.5 planner against a fresh test-signed release APK on an isolated API 34 emulator."""
 import importlib.util
 import json
 import re
@@ -9,7 +9,7 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location("grow_form", Path("grow-personal/scripts/test-android-form.py"))
 ui = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ui)
-ui.PACKAGE = "cn.grow.personal.focus.studio15"
+ui.PACKAGE = "cn.grow.personal.focus.stable"
 component = ui.PACKAGE + "/cn.grow.personal.Main"
 ui.ARTIFACTS.mkdir(exist_ok=True)
 
@@ -74,7 +74,11 @@ def migrate():
     exported = next(t for t in json.loads(raw)["tasks"] if t["title"] == "FromStable130")
     start()
     before = backup.rows()
-    backup.choose(name, "导入完整备份（JSON）")
+    ui.press(text="我的")
+    ui.press(text="从旧版迁移")
+    ui.press(text="选择 JSON 备份")
+    backup.pick_backup_file(name)
+    assert "此备份不含定时工作计划" in backup.preview_text()
     ui.press(text="确认导入")
     after = backup.wait_rows(lambda tasks: exported["id"] in tasks)
     assert after[exported["id"]]["title"] == "FromStable130"
@@ -179,13 +183,13 @@ def claim():
 if __name__ == "__main__":
     assert ui.device("getprop", "ro.kernel.qemu") == "1" and ui.device("getprop", "ro.build.version.sdk") == "34"
     assert "package:" + ui.PACKAGE not in ui.device("pm", "list", "packages", ui.PACKAGE).splitlines()
-    for legacy in ("stable.apk", "previous.apk"):
+    for legacy in ("stable.apk", "previous.apk", "preview.apk"):
         ui.command("install", "-t", legacy)
     ui.command("install", "-t", sys.argv[1])
     packages = ui.device("pm", "list", "packages", "cn.grow.personal.focus").splitlines()
-    for suffix in ("", ".studio", ".studio15"):
+    for suffix in ("", ".studio", ".studio15", ".stable"):
         assert "package:cn.grow.personal.focus" + suffix in packages
-    print("COEXIST_OK stable=1.3 preview=1.4.1 candidate=1.5", flush=True)
+    print("COEXIST_OK legacy=1.3 previews=1.4.1,1.5 candidate=stable", flush=True)
     ui.device("pm", "grant", ui.PACKAGE, "android.permission.POST_NOTIFICATIONS")
     ui.device("cmd", "appops", "set", ui.PACKAGE, "SCHEDULE_EXACT_ALARM", "allow")
     ui.device("wm", "size", "1080x2400")

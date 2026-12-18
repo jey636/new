@@ -1530,6 +1530,7 @@ public class Store {
         sb.append("• 照片附件：恢复 ").append(plan.photoBytes.size()).append(" 张");
         int missingPhotos = needPhotos.size() - photoNames.size();
         if (missingPhotos > 0) sb.append("（备份未包含 ").append(missingPhotos).append(" 张，请从原设备另存）");
+        if (!doc.has("workAlarms")) sb.append("\n此备份不含定时工作计划。如有设置，请在新版重新添加，核对后再停用旧版提醒。");
         plan.summary = sb.toString();
         return plan;
     }

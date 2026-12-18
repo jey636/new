@@ -1,4 +1,4 @@
-name: Android planning and preview migration
+name: Android planning and stable migration
 on:
   workflow_dispatch:
   push:
@@ -31,14 +31,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle --no-daemon assemblePreview
-        working-directory: grow-personal/android
+      - name: Enable run-as for the migration test only
+        run: |
+          sed -i 's/debuggable false/debuggable true/' grow-personal/android/build.gradle
+          gradle --no-daemon -p grow-personal/android assembleRelease
+          keytool -genkeypair -alias fixture -keyalg RSA -keystore "$RUNNER_TEMP/fixture.p12" -dname 'CN=Migration Test' -storepass fixture -validity 30
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/fixture.p12" --ks-pass pass:fixture --out current.apk grow-personal/android/build/outputs/apk/release/*-unsigned.apk
       - name: Verify preview identity and check legacy fixtures
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          cp grow-personal/android/build/outputs/apk/preview/*.apk current.apk
+          gh release download v1.5.0-preview -p Grow-Android-preview.apk -O preview.apk
+          echo "e627be6fcd93674d06d92dfd08eb8c6bf635e238c3ae194cb69d18cd9647bba0  preview.apk" | sha256sum -c -
           gh release download android-141-preview -p Grow-Android-preview.apk -O previous.apk
           echo "08f14184c16708d6e90af6370e59d388e15b589ccf2399fa99345a1403e6b260  previous.apk" | sha256sum -c -
           for f in previous.apk current.apk; do
@@ -46,8 +51,8 @@ jobs:
             "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$f" > "$f.info"
             grep "^package:" "$f.info"
           done
-          grep -F "package: name='cn.grow.personal.focus.studio15'" current.apk.info
-          grep -F "versionName='1.5.0-studio'" current.apk.info
+          grep -F "package: name='cn.grow.personal.focus.stable'" current.apk.info
+          grep -F "application-debuggable" current.apk.info
           gh release download v1.3.0 -p grow-android.apk -O stable.apk
           echo "0afe8e711fdeba23c5330decf7cef39289b92647f1adfd952a50640e8f24362a  stable.apk" | sha256sum -c -
           sha256sum current.apk

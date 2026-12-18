@@ -48,6 +48,10 @@ def choose(name, menu="导入任务表格（CSV）"):
     ui.press(text="我的")
     ui.press(text="数据导入")
     ui.press(text=menu)
+    pick_backup_file(name)
+
+
+def pick_backup_file(name):
     tree = ui.screen()
     if ui.find(tree, text=name) is None:
         folders = next((n for n in tree.iter("node")

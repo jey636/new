@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class Updater {
     static final String DEFAULT_REPO = "jey636/new";
     static final String RELEASE_TAG = "latest";
-    static final String STABLE = "cn.grow.personal.focus";
+    static final String STABLE = "cn.grow.personal.focus.stable";
     static final String PREFS = "grow_updater";
 
     static SharedPreferences prefs(Context c) {
@@ -151,6 +151,7 @@ public class Updater {
         String notes;
         String updatedAt;
         String apkApiUrl;
+        String packageId;
         long apkSize;
         String htmlUrl;
     }
@@ -223,6 +224,7 @@ public class Updater {
                 if (dCode >= 200 && dCode < 300) {
                     JSONObject meta = new JSONObject(readAllUtf8(dc.getInputStream()));
                     ReleaseInfo info = new ReleaseInfo();
+                    info.packageId = meta.optString("packageId", "");
                     info.versionCode = meta.optLong("versionCode", 0L);
                     info.versionName = meta.optString("versionName", "最新版");
                     info.notes = meta.optString("notes", "");
@@ -281,6 +283,7 @@ public class Updater {
                 try {
                     if (mc.getResponseCode() >= 200 && mc.getResponseCode() < 300) {
                         JSONObject meta = new JSONObject(readAllUtf8(mc.getInputStream()));
+                        info.packageId = meta.optString("packageId", "");
                         info.versionCode = meta.optLong("versionCode", 0L);
                         if (!meta.optString("versionName").isEmpty()) info.versionName = meta.optString("versionName");
                         if (!meta.optString("notes").isEmpty()) info.notes = meta.optString("notes");
@@ -320,6 +323,9 @@ public class Updater {
         long code = Build.VERSION.SDK_INT >= 28 ? apk.getLongVersionCode() : apk.versionCode;
         if (code != expected.versionCode || !expected.versionName.equals(apk.versionName) || code <= currentVersionCode(context))
             throw new IOException("安装包版本不符或未高于本机版本，请重新检查更新。");
+        if (apk.applicationInfo == null ||
+                (apk.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+            throw new IOException("不能安装调试版本。");
         Signature[] before = signers(installed), after = signers(apk);
         if (before == null || after == null || before.length != 1 || after.length != 1 || !before[0].equals(after[0]))
             throw new IOException("签名不同，无法覆盖安装。请保留当前应用并导出备份，等待兼容版本。");
@@ -472,6 +478,8 @@ public class Updater {
                     ReleaseInfo info = fetchLatestRelease(repo, tok);
                     if (info.versionCode <= 0 || info.apkSize <= 0 || info.versionName.isEmpty())
                         throw new IOException("发布信息不完整，请稍后再试。");
+                    if (!STABLE.equals(info.packageId))
+                        throw new IOException("此版本不适用于当前应用，已停止更新。");
                     ui.post(() -> {
                         if (cancelled.get() || m.isFinishing() || m.isDestroyed()) return;
                         busy[0] = false;

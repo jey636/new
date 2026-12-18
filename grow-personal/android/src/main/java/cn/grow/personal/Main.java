@@ -1841,6 +1841,34 @@ public class Main extends Activity {
     }
 
     // ---- Backup & Permissions ----
+    void showMigration() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(12), dp(20), dp(18));
+        scroll.addView(box);
+        text(box, "把旧记录带过来", 19, INK, true);
+        text(box, "1   打开旧版或预览版，保存手记草稿。在「我的 → 数据导入」导出完整备份（JSON）到下载目录。超过 2 MiB 的照片请另存。", 14, SUB, false)
+            .setPadding(0, dp(14), 0, dp(12));
+        text(box, "2   回到这里选择备份，预览后再确认。已有计划的日期会跳过。旧应用和备份都会保留。", 14, SUB, false)
+            .setPadding(0, 0, 0, dp(12));
+        text(box, "3   核对任务、手记和照片，检查通知及闹钟权限。1.3 的定时工作需重新添加，确认后再停用旧版提醒。", 14, SUB, false)
+            .setPadding(0, 0, 0, dp(18));
+        AlertDialog dialog = CraftViews.createGlassSheet(this, th, liquidGlass, scroll, true, true);
+        styledButton(box, "选择 JSON 备份", ACCENT, ON_ACCENT, 0, 14, 14, 10, v -> {
+            dialog.dismiss();
+            startImport(REQ_IMPORT_BACKUP);
+        }).setLayoutParams(vParams(0, 8));
+        styledButton(box, "无需迁移，隐藏入口", RECESSED, SUB, 0, 14, 14, 10, v -> {
+            dialog.dismiss();
+            Store.settingsDb(this).edit().putBoolean("migrated150", true).apply();
+            home();
+            note("以后仍可从「数据导入」恢复备份");
+        }).setLayoutParams(vParams(0, 0));
+        trackDialog(dialog);
+        dialog.show();
+    }
+
     void showBackupMenu() {
         if (isFinishing() || isDestroyed()) return;
         String[] opts = {"导入任务表格（CSV）", "导入完整备份（JSON）", "导出完整备份（JSON）"};
@@ -2000,6 +2028,7 @@ public class Main extends Activity {
                 showImportPreview(plan.summary, () -> {
                     try {
                         int count = Store.commitBackupImport(this, plan);
+                        Store.settingsDb(this).edit().putBoolean("migrated150", true).apply();
                         note("已导入 " + plan.newTasks.size() + " 项待办、" + plan.newExps.size() + " 篇手记、"
                             + plan.newDailyPlans.size() + " 天计划、" + plan.newLongGoals.size() + " 项目标，登记 " + count + " 次提醒");
                         home();

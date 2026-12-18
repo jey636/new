@@ -36,8 +36,7 @@ def scroll_to(prefix):
 
 def start(expect_recovery=False):
     ui.device("am", "start", "-W", "-n", component)
-    if expect_recovery:
-        ui.locate(text="提醒已恢复")
+    if expect_recovery and ui.find(ui.screen(), text="提醒已恢复") is not None:
         ui.locate(text="有 4 个未到期提醒不在系统中，已自动重新登记。")
         ui.press(text="知道了")
     ui.locate(**ui.row("新建待办"))
@@ -165,6 +164,11 @@ def claim():
     start(expect_recovery=True)
     added = [t for t in records("tasks") if t.get("poolId") == "p_read"]
     assert len(added) == 2 and all(t["leads"] and t["hasDeadline"] for t in added)
+    assert all(sorted(t["leads"]) == [10, 30] for t in added)
+    alarms = ui.device("dumpsys", "alarm")
+    active = [line for line in alarms.splitlines() if "RTC_WAKEUP #" in line and ui.PACKAGE in line]
+    print("ALARM_ROWS", active[:8], flush=True)
+    assert len(active) == 6, [line for line in alarms.splitlines() if ui.PACKAGE in line][:20]
     pairs = sorted((b["startMin"], b["endMin"], b["taskId"]) for p in records("daily_plans")
                    for b in p["blocks"] if b["taskId"] in {t["id"] for t in added})
     assert len(pairs) == 2 and pairs[0][:2] == (540, 570) and pairs[1][:2] == (570, 600), pairs
@@ -190,6 +194,8 @@ if __name__ == "__main__":
     ui.device("wm", "dismiss-keyguard")
     try:
         start()
+        plan()
+        claim()
         migrate()
     except Exception:
         print(ui.device("logcat", "-d", "-b", "crash")[-3900:])

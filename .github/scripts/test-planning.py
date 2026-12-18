@@ -9,7 +9,7 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location("grow_form", Path("grow-personal/scripts/test-android-form.py"))
 ui = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ui)
-ui.PACKAGE = "cn.grow.personal.focus.studio"
+ui.PACKAGE = "cn.grow.personal.focus.studio15"
 component = ui.PACKAGE + "/cn.grow.personal.Main"
 ui.ARTIFACTS.mkdir(exist_ok=True)
 
@@ -139,7 +139,13 @@ def claim():
 if __name__ == "__main__":
     assert ui.device("getprop", "ro.kernel.qemu") == "1" and ui.device("getprop", "ro.build.version.sdk") == "34"
     assert "package:" + ui.PACKAGE not in ui.device("pm", "list", "packages", ui.PACKAGE).splitlines()
+    for legacy in ("stable.apk", "previous.apk"):
+        ui.command("install", "-t", legacy)
     ui.command("install", "-t", sys.argv[1])
+    packages = ui.device("pm", "list", "packages", "cn.grow.personal.focus").splitlines()
+    for suffix in ("", ".studio", ".studio15"):
+        assert "package:cn.grow.personal.focus" + suffix in packages
+    print("COEXIST_OK stable=1.3 preview=1.4.1 candidate=1.5", flush=True)
     ui.device("pm", "grant", ui.PACKAGE, "android.permission.POST_NOTIFICATIONS")
     ui.device("cmd", "appops", "set", ui.PACKAGE, "SCHEDULE_EXACT_ALARM", "allow")
     ui.device("wm", "size", "1080x2400")

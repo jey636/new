@@ -19,15 +19,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh run download 50164375759 -n Grow-Android-preview -D candidate
+          for i in {1..25}; do
+            if gh api "repos/$GH_REPO/actions/runs/50210841198/artifacts" --jq '.artifacts[].name' | grep -qx Grow-Android-preview; then break; fi
+            sleep 8
+          done
+          gh run download 50210841198 -n Grow-Android-preview -D candidate
           cp candidate/*.apk current.apk
           gh release download android-141-preview -p Grow-Android-preview.apk -O previous.apk
           echo "08f14184c16708d6e90af6370e59d388e15b589ccf2399fa99345a1403e6b260  previous.apk" | sha256sum -c -
           for f in previous.apk current.apk; do
             "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$f" | grep 'certificate SHA-256 digest:'
             "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$f" > "$f.info"
-            grep -F "package: name='cn.grow.personal.focus.studio'" "$f.info"
+            grep "^package:" "$f.info"
           done
+          grep -F "package: name='cn.grow.personal.focus.studio15'" current.apk.info
+          grep -F "versionName='1.5.0-studio'" current.apk.info
+          gh release download v1.3.0 -p grow-android.apk -O stable.apk
+          echo "0afe8e711fdeba23c5330decf7cef39289b92647f1adfd952a50640e8f24362a  stable.apk" | sha256sum -c -
           sha256sum current.apk
           sudo setfacl -m u:"$(id -un)":rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2

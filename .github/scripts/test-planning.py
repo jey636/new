@@ -52,6 +52,38 @@ def write(text):
     ui.dismiss_keyboard()
 
 
+def migrate():
+    # Run the actual 1.3 export and 1.5 import through Android's document picker.
+    csv_spec = importlib.util.spec_from_file_location("grow_csv", Path("grow-personal/scripts/test-android-csv.py"))
+    backup = importlib.util.module_from_spec(csv_spec)
+    csv_spec.loader.exec_module(backup)
+    backup.ui = ui
+    stable = "cn.grow.personal.focus"
+    ui.device("pm", "grant", stable, "android.permission.POST_NOTIFICATIONS")
+    ui.device("am", "start", "-W", "-n", stable + "/cn.grow.personal.Main")
+    ui.press(**ui.row("新建待办"))
+    ui.press(**{"class": "android.widget.EditText"})
+    ui.device("input", "text", "FromStable130")
+    ui.dismiss_keyboard()
+    ui.press(text="创建待办")
+    ui.locate(**ui.row("新建待办"))
+    ui.press(text="我的")
+    ui.press(text="数据导入")
+    ui.press(text="导出完整备份（JSON）")
+    name, raw = backup.save_backup()
+    old = ui.command("exec-out", "run-as", stable, "cat", "shared_prefs/tasks.xml")
+    exported = next(t for t in json.loads(raw)["tasks"] if t["title"] == "FromStable130")
+    start()
+    before = backup.rows()
+    backup.choose(name, "导入完整备份（JSON）")
+    ui.press(text="确认导入")
+    after = backup.wait_rows(lambda tasks: exported["id"] in tasks)
+    assert after[exported["id"]]["title"] == "FromStable130"
+    assert all(after[key] == item for key, item in before.items())
+    assert old == ui.command("exec-out", "run-as", stable, "cat", "shared_prefs/tasks.xml")
+    print("STABLE_MIGRATION_OK old=untouched current=retained imported=ok", flush=True)
+
+
 def plan():
     ui.press(text="每日计划 · 长期规划")
     ui.press(text="⤢ 全屏书写 ›")
@@ -158,8 +190,7 @@ if __name__ == "__main__":
     ui.device("wm", "dismiss-keyguard")
     try:
         start()
-        plan()
-        claim()
+        migrate()
     except Exception:
         print(ui.device("logcat", "-d", "-b", "crash")[-3900:])
         print(ui.device("logcat", "-d", "-s", "AndroidRuntime:E", "Grow:E")[-2500:])

@@ -1,0 +1,51 @@
+name: Signing backup on Windows
+on:
+  push:
+    paths:
+      - 'tools/setup-android-signing.ps1'
+      - '.github/workflows/check-signing.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Round-trip disposable backup without network or clipboard access
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'GrowSigning'
+          if (Test-Path $dir) { throw 'Not an empty runner' }
+          function Read-Host([string]$Prompt, [switch]$AsSecureString) {
+              if ($AsSecureString) { ConvertTo-SecureString -AsPlainText -Force 'Disposable test only 123' }
+          }
+          function Set-Clipboard([string]$Value) {
+              $global:clip = $Value
+              if ($Value.Trim()) { $global:fixture = $Value }
+          }
+          function Get-Clipboard([switch]$Raw) { $global:clip }
+          $hash = $null
+          foreach ($attempt in 1, 2) {
+              $global:fixture = $null
+              & ./tools/setup-android-signing.ps1 -CopyForGitHub
+              if ($global:clip.Trim() -or !$global:fixture) { throw 'Clipboard handling failed' }
+              $current = (Get-FileHash (Join-Path $dir 'grow-release.pfx')).Hash
+              if ($hash -and ($hash -ne $current)) { throw 'Key overwritten' }
+              $hash = $current
+              $env:TRANSPORT, $pfx = $global:fixture.Split('.')
+              $path = Join-Path $env:RUNNER_TEMP 'test.p12'
+              [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($pfx))
+              & keytool -list -keystore $path -storetype PKCS12 -storepass:env TRANSPORT
+              if ($LASTEXITCODE -ne 0) { throw 'Java PKCS12 import failed' }
+              'test' | Out-File fixture.txt
+              & jar cf fixture.jar fixture.txt
+              $entry = & keytool -list -keystore $path -storetype PKCS12 -storepass:env TRANSPORT | Where-Object { $_ -match 'PrivateKeyEntry' }
+              if (!$entry) { throw 'Certificate has no private key' }
+              $name = $entry.Split(',')[0]
+              & jarsigner -keystore $path -storetype PKCS12 -storepass:env TRANSPORT fixture.jar $name
+              if ($LASTEXITCODE -ne 0) { throw 'Signing failed' }
+          }

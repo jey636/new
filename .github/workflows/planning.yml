@@ -1,0 +1,67 @@
+name: Android planning and preview migration
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'grow-personal/android/**'
+      - 'grow-personal/scripts/test-android-form.py'
+      - '.github/scripts/test-planning.py'
+      - '.github/workflows/planning.yml'
+permissions:
+  contents: read
+jobs:
+  planner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK 35
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle --no-daemon assemblePreview
+        working-directory: grow-personal/android
+      - name: Verify preview identity and check legacy fixtures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp grow-personal/android/build/outputs/apk/preview/*.apk current.apk
+          gh release download android-141-preview -p Grow-Android-preview.apk -O previous.apk
+          echo "08f14184c16708d6e90af6370e59d388e15b589ccf2399fa99345a1403e6b260  previous.apk" | sha256sum -c -
+          for f in previous.apk current.apk; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$f" | grep 'certificate SHA-256 digest:'
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$f" > "$f.info"
+            grep "^package:" "$f.info"
+          done
+          grep -F "package: name='cn.grow.personal.focus.studio15'" current.apk.info
+          grep -F "versionName='1.5.0-studio'" current.apk.info
+          gh release download v1.3.0 -p grow-android.apk -O stable.apk
+          echo "0afe8e711fdeba23c5330decf7cef39289b92647f1adfd952a50640e8f24362a  stable.apk" | sha256sum -c -
+          sha256sum current.apk
+          sudo setfacl -m u:"$(id -un)":rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: python3 .github/scripts/test-planning.py current.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Planner-evidence
+          path: form-evidence/
+          if-no-files-found: ignore

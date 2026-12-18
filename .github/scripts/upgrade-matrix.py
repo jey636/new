@@ -133,7 +133,13 @@ def test():
         assert check in result, check
     adb("install", "-r", "-t", "next.apk")
     assert "versionCode=15 " in adb("shell", "dumpsys", "package", pkg)
-    assert "same.apk" in adb("shell", "run-as", pkg, "ls", "files")
+    # The upgraded build must block run-as. Verify the original private file as
+    # the disposable emulator owner, without weakening the release manifest.
+    assert subprocess.run(["adb", "shell", "run-as", pkg, "id"], timeout=10).returncode != 0
+    adb("root")
+    adb("wait-for-device")
+    assert adb("shell", "id", "-u") == "0"
+    assert "same.apk" in adb("shell", "ls", "/data/user/0/" + pkg + "/files")
     assert "package:" + legacy + ".studio15" in adb("shell", "pm", "list", "packages", legacy).splitlines()
     print("UPGRADE_MATRIX_OK different_signer=rejected non_newer=rejected same_signer=installed data=retained preview=retained")
 

@@ -40,14 +40,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Find passing tests for this main commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          tested="$GITHUB_SHA"
+          # A packaging-only revision may reuse an identical already-tested client tree.
+          if [[ "$(git rev-parse HEAD:grow-personal)" == "$(git rev-parse HEAD^:grow-personal)" ]] &&
+             git diff --quiet HEAD^ HEAD -- .github/scripts .github/workflows/grow-clients.yml .github/workflows/planning.yml .github/workflows/upgrade-matrix.yml; then
+            tested=$(git rev-parse HEAD^)
+          fi
+          echo "Verifying $tested"
           for file in grow-clients planning upgrade-matrix; do
             for attempt in {1..10}; do
-              id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$file.yml/runs?branch=main&head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].id')
+              id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$file.yml/runs?branch=main&head_sha=$tested&per_page=1" --jq '.workflow_runs[0].id')
               if [[ "$id" =~ ^[0-9]+$ ]]; then break; fi
               sleep 6
             done
@@ -56,7 +64,7 @@ jobs:
               echo "Waiting for $file $id"
               sleep 30
             done
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg head "$GITHUB_SHA" --arg file ".github/workflows/$file.yml" '.head_branch=="main" and .head_sha==$head and .path==$file and .conclusion=="success"'
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg head "$tested" --arg file ".github/workflows/$file.yml" '.head_branch=="main" and .head_sha==$head and .path==$file and .conclusion=="success"'
             if [[ "$file" == grow-clients ]]; then build=$id; fi
           done
           gh run download "$build" --name Grow-Android-unsigned --dir android

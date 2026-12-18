@@ -54,7 +54,7 @@ try {
         try { [void](Read-Host '保存 Secret 后按回车清空剪贴板') }
         finally { if ((Get-Clipboard -Raw).Trim() -ceq $payload) { Set-Clipboard -Value ' ' } }
     } else {
-        $gh = (Get-Command gh.exe -CommandType Application -ErrorAction Stop).Source
+        $gh = (Get-Command gh.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
         $names = & $gh secret list --repo $repo --json name --jq '.[].name'
         if ($LASTEXITCODE -ne 0) { throw '请先用 gh auth login 登录仓库管理员账号' }
         if ($names -contains $secret) { throw '仓库已有签名，停止以免覆盖' }

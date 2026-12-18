@@ -1,0 +1,74 @@
+name: Check Android stable signing rules
+on:
+  push:
+    branches: ['release/stable-150']
+    paths: ['.github/workflows/check-stable.yml', '.github/scripts/*stable*.sh']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Test key continuity and migration boundaries with disposable keys
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download v1.3.0 -p grow-android.apk -O previous.apk
+          gradle --no-daemon -p grow-personal/android assembleRelease
+          cp grow-personal/android/build/outputs/apk/release/*-unsigned.apk unsigned.apk
+          function fixture() {
+            local pass
+            pass=$(openssl rand -hex 32 | tr 'a-f' 'A-F')
+            keytool -genkeypair -alias fixture -keyalg RSA -keystore "$RUNNER_TEMP/$1.p12" -storetype PKCS12 -dname "CN=Release Pipeline Fixture" -storepass "$pass" -validity 30
+            export GROW_SIGNING="$pass.$(base64 -w 0 "$RUNNER_TEMP/$1.p12")"
+          }
+          function reject() {
+            if bash .github/scripts/check-stable.sh "$@"; then echo 'Accepted an invalid upgrade'; exit 1; fi
+          }
+          ! GROW_SIGNING='' bash .github/scripts/sign-stable.sh unsigned.apk empty.apk
+          test ! -f empty.apk
+          fixture first
+          bash .github/scripts/sign-stable.sh unsigned.apk candidate.apk
+          bash .github/scripts/check-stable.sh previous.apk candidate.apk v1.3.0
+          jq -e '.versionCode == 17 and .versionName == "1.5.0" and .packageId == "cn.grow.personal.focus.stable"' version.json
+          reject candidate.apk candidate.apk v1.5.0
+          sed -i "s/versionCode 17; versionName '1.5.0'/versionCode 18; versionName '1.5.1'/" grow-personal/android/build.gradle
+          gradle --no-daemon -p grow-personal/android assembleRelease
+          cp grow-personal/android/build/outputs/apk/release/*-unsigned.apk next-unsigned.apk
+          bash .github/scripts/sign-stable.sh next-unsigned.apk next.apk
+          bash .github/scripts/check-stable.sh candidate.apk next.apk v1.5.0
+          reject previous.apk next.apk v1.3.0
+          fixture second
+          bash .github/scripts/sign-stable.sh next-unsigned.apk other.apk
+          reject candidate.apk other.apk v1.5.0
+          echo 'STABLE_CHECK_OK legacy=migrated same=upgrade different=rejected empty=rejected repeat=rejected'
+          sudo setfacl -m u:"$(id -un)":rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install previous.apk
+            adb install candidate.apk
+            adb shell am start -W -n cn.grow.personal.focus.stable/cn.grow.personal.Main
+            adb shell pidof cn.grow.personal.focus.stable
+            adb install -r next.apk
+            adb shell am start -W -n cn.grow.personal.focus.stable/cn.grow.personal.Main
+            adb shell dumpsys package cn.grow.personal.focus.stable | grep 'versionName=1.5.1'
+            adb shell pm list packages cn.grow.personal.focus | grep -Fx 'package:cn.grow.personal.focus'

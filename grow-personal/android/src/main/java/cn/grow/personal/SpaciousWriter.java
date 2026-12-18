@@ -117,13 +117,6 @@ public class SpaciousWriter {
                 w.setStatusBarColor(th.canvas);
                 w.setNavigationBarColor(th.canvas);
             }
-            if (Build.VERSION.SDK_INT >= 30) {
-                WindowInsetsController wic = w.getInsetsController();
-                if (wic != null) {
-                    int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                    wic.setSystemBarsAppearance(th.dark ? 0 : light, light);
-                }
-            }
         }
 
         final LinearLayout root = new LinearLayout(act);
@@ -611,6 +604,13 @@ public class SpaciousWriter {
         dlg.setContentView(root);
         if (act instanceof Main) ((Main) act).registerDialog(dlg);
         dlg.show();
+        if (w != null && Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController wic = w.getInsetsController();
+            if (wic != null) {
+                int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                wic.setSystemBarsAppearance(th.dark ? 0 : light, light);
+            }
+        }
         if (w != null) w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         root.requestApplyInsets();
         etBody.post(() -> {

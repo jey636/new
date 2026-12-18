@@ -6,9 +6,9 @@ android {
  buildTypes {
      preview {
          initWith debug
-         applicationIdSuffix '.studio'
+         applicationIdSuffix '.studio15'
          versionNameSuffix '-studio'
-         manifestPlaceholders = [appTitle: '向内生长·预览']
+         manifestPlaceholders = [appTitle: '向内生长·1.5 预览']
      }
  }
  defaultConfig.manifestPlaceholders = [appTitle: '向内生长·专注']

@@ -75,7 +75,7 @@ def test():
     adb("install", "-r", "-t", "next.apk")
     assert "versionCode=15 " in adb("shell", "dumpsys", "package", pkg)
     assert "same.apk" in adb("shell", "run-as", pkg, "ls", "files")
-    assert "package:" + pkg + ".studio" in adb("shell", "pm", "list", "packages", pkg).splitlines()
+    assert "package:" + pkg + ".studio15" in adb("shell", "pm", "list", "packages", pkg).splitlines()
     print("UPGRADE_MATRIX_OK different_signer=rejected non_newer=rejected same_signer=installed data=retained preview=retained")
 
 

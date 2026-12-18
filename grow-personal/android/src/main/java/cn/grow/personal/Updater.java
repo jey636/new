@@ -444,7 +444,7 @@ public class Updater {
 
         if (!STABLE.equals(m.getPackageName())) {
             tvStatus.setText("这是独立体验版，不能用正式版覆盖");
-            tvNotes.setText("请先保存草稿并导出备份，再到「向内生长·专注」中导入。核对记录前请保留体验版。");
+            tvNotes.setText("1.5 预览版与旧版分开保存。请先保存手记草稿，再到「我的 → 数据导入」导出备份。旧版可能无法读取每日计划和长期目标，核对前请保留原应用。");
             credLinkRow.setVisibility(View.GONE);
             primaryBtn.setVisibility(View.GONE);
             m.trackDialog(d);

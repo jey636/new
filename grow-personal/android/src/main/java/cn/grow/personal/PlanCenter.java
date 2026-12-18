@@ -205,13 +205,6 @@ public class PlanCenter {
                 w.setStatusBarColor(m.CANVAS);
                 w.setNavigationBarColor(m.CANVAS);
             }
-            if (Build.VERSION.SDK_INT >= 30) {
-                WindowInsetsController wic = w.getInsetsController();
-                if (wic != null) {
-                    int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                    wic.setSystemBarsAppearance(m.th.dark ? 0 : light, light);
-                }
-            }
         }
 
         final int[] mode = {initialMode == 1 ? 1 : 0};
@@ -307,6 +300,13 @@ public class PlanCenter {
         });
         m.trackDialog(dlg);
         dlg.show();
+        if (w != null && Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController wic = w.getInsetsController();
+            if (wic != null) {
+                int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                wic.setSystemBarsAppearance(m.th.dark ? 0 : light, light);
+            }
+        }
         if (w != null) w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
     }
 
@@ -1276,13 +1276,6 @@ public class PlanCenter {
                 w.setStatusBarColor(m.CANVAS);
                 w.setNavigationBarColor(m.CANVAS);
             }
-            if (Build.VERSION.SDK_INT >= 30) {
-                WindowInsetsController wic = w.getInsetsController();
-                if (wic != null) {
-                    int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                    wic.setSystemBarsAppearance(m.th.dark ? 0 : light, light);
-                }
-            }
         }
 
         final int pH = m.dp(18), pTop = m.dp(10), pBot = m.dp(16);
@@ -1562,6 +1555,13 @@ public class PlanCenter {
         });
         m.registerDialog(dlg);
         dlg.show();
+        if (w != null && Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController wic = w.getInsetsController();
+            if (wic != null) {
+                int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                wic.setSystemBarsAppearance(m.th.dark ? 0 : light, light);
+            }
+        }
         if (w != null) w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
     }
 

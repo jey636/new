@@ -1,0 +1,115 @@
+name: Publish stable clients
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-stable.yml']
+permissions:
+  contents: read
+concurrency:
+  group: grow-client-release
+  cancel-in-progress: false
+jobs:
+  ready:
+    if: github.ref == 'refs/heads/main' && github.repository == 'jey636/new'
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+    steps:
+      - name: Check signing availability without accessing key contents
+        id: check
+        env:
+          READY: ${{ secrets.GROW_ANDROID_SIGNING_V1 != '' }}
+        run: |
+          echo "configured=$READY" >> "$GITHUB_OUTPUT"
+          if [[ "$READY" != true ]]; then
+            echo '::warning::No production key configured. Android publishing is disabled.'
+            echo '安卓尚未发布。在 Windows 本机运行 tools/setup-android-signing.ps1，保管好备份及口令。' >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then exit 1; fi
+          fi
+  publish:
+    needs: ready
+    if: needs.ready.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Find passing tests for this main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for file in grow-clients planning upgrade-matrix; do
+            for attempt in {1..10}; do
+              id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$file.yml/runs?branch=main&head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].id')
+              if [[ "$id" =~ ^[0-9]+$ ]]; then break; fi
+              sleep 6
+            done
+            [[ "$id" =~ ^[0-9]+$ ]]
+            while [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .status)" != completed ]]; do
+              echo "Waiting for $file $id"
+              sleep 30
+            done
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg head "$GITHUB_SHA" --arg file ".github/workflows/$file.yml" '.head_branch=="main" and .head_sha==$head and .path==$file and .conclusion=="success"'
+            if [[ "$file" == grow-clients ]]; then build=$id; fi
+          done
+          gh run download "$build" --name Grow-Android-unsigned --dir android
+          gh run download "$build" --name Grow-Windows --dir win
+          test -f win/Grow.cmd
+          cmp win/Grow.cmd grow-personal/windows/Grow.cmd
+          test "$(find win/Music -name '*.mp3' | wc -l)" = 6
+          for file in win/Music/*.mp3; do cmp "$file" "grow-personal/android/src/main/res/raw/$(basename "$file")"; done
+          (cd win && zip -q ../Grow-Windows.zip Grow.cmd Music/*.mp3)
+          unzip -tq Grow-Windows.zip
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "$previous" -p grow-android.apk -O previous.apk
+          echo "PREVIOUS=$previous" >> "$GITHUB_ENV"
+      - name: Sign non-debuggable APK with owner-provided identity
+        env:
+          GROW_SIGNING: ${{ secrets.GROW_ANDROID_SIGNING_V1 }}
+        run: bash .github/scripts/sign-stable.sh android/*-unsigned.apk grow-android.apk
+      - name: Enforce release identity and increasing versions
+        run: |
+          bash .github/scripts/check-stable.sh previous.apk grow-android.apk "$PREVIOUS"
+          sha256sum grow-android.apk Grow-Windows.zip version.json > SHA256SUMS.txt
+      - name: Verify draft assets before changing latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$(jq -er .versionName version.json)"
+          current() {
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+            test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$PREVIOUS"
+          }
+          current
+          jq -r .notes version.json > notes.md
+          cat >> notes.md <<'NOTES'
+
+          **安卓** 下载 grow-android.apk。旧版不会被覆盖。单张超过 2 MiB 的照片请另存，已有计划的日期会跳过。请核对照片、任务与通知权限后再停用旧版提醒。后续同签名新版本可在「我的 → 检查更新」安装。
+          **Windows** 请先备份，关闭旧窗口，将 Grow-Windows.zip 完整解压到新文件夹，双击 Grow.cmd。按 Ctrl+G 打开规划工作台，Ctrl+R 写复盘。
+          NOTES
+          assets=(grow-android.apk Grow-Windows.zip version.json SHA256SUMS.txt)
+          ! gh release view "$tag" >/dev/null 2>&1 || { echo 'Tag already released'; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" | jq -e --arg tag "refs/tags/$tag" 'all(.[]; .ref != $tag)'
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "向内生长 $tag · Android 与 Windows 正式版" --notes-file notes.md "${assets[@]}"
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -er --arg tag "$tag" '.[]|select(.draft and .tag_name==$tag)|.id')
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          mkdir verified
+          for file in "${assets[@]}"; do
+            asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" | jq -er --arg name "$file" '.assets[]|select(.name==$name)|.url')
+            gh api "$asset" -H 'Accept: application/octet-stream' > "verified/$file"
+          done
+          for file in "${assets[@]}"; do cmp "$file" "verified/$file"; done
+          current
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -F draft=false -f make_latest=true --jq .html_url
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$tag"
+          gh release download "$tag" --dir published
+          (cd published && sha256sum -c ../SHA256SUMS.txt)

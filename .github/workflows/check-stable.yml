@@ -1,8 +1,5 @@
 name: Check Android stable signing rules
 on:
-  push:
-    branches: ['release/stable-150']
-    paths: ['.github/workflows/check-stable.yml', '.github/scripts/*stable*.sh']
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,7 +36,7 @@ jobs:
           function reject() {
             if bash .github/scripts/check-stable.sh "$@"; then echo 'Accepted an invalid upgrade'; exit 1; fi
           }
-          ! GROW_SIGNING='' bash .github/scripts/sign-stable.sh unsigned.apk empty.apk
+          ! GROW_SIGNING='' bash .github/scripts/sign-stable.sh unsigned.apk empty.apk > "$RUNNER_TEMP/missing.log"
           test ! -f empty.apk
           fixture first
           bash .github/scripts/sign-stable.sh unsigned.apk candidate.apk

@@ -1,0 +1,82 @@
+name: Deliver verified Android and Windows 1.5 preview
+on:
+  push:
+    branches: ['delivery/v150-preview']
+    paths: ['.github/workflows/ship-preview-150.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: '1455ad6d184b1babbbf287d13e6bd486ddb9af87'
+      TAG: 'v1.5.0-preview'
+      BUILD: '50210841198'
+    steps:
+      - name: Check provenance and preserve stable release
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$SOURCE"
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v1.3.0
+          verify() {
+            gh api "repos/$GH_REPO/actions/runs/$1" | jq -e --arg head "$2" --arg file ".github/workflows/$3.yml" '.conclusion == "success" and .head_sha == $head and .path == $file'
+          }
+          verify "$BUILD" '5667ca6048db9071aaa7e54590825ef911aaee77' grow-clients
+          verify 50210841169 '5667ca6048db9071aaa7e54590825ef911aaee77' windows-ui
+          verify 50211067548 '304710bca7060230ac97048d9de2993743f32dbe' upgrade-matrix
+          verify 50213140165 '2991f3b2b3f084d4da36f8b6ed0de348f568a7f2' planning
+          verify 50212723903 '0f159299aec2cf9c195f321d4282f85eda684df1' planning
+          gh api "repos/$GH_REPO/git/trees/$SOURCE?recursive=1" > files.json
+          gh api "repos/$GH_REPO/git/trees/5667ca6048db9071aaa7e54590825ef911aaee77?recursive=1" > build.json
+          diff <(jq -r '.tree[]|select(.path=="grow-personal")|.sha' build.json) <(jq -r '.tree[]|select(.path=="grow-personal")|.sha' files.json)
+      - name: Confirm tested APK digest, package and Windows source blobs
+        run: |
+          set -euo pipefail
+          gh run download "$BUILD" --name Grow-Android-preview --dir android
+          gh run download "$BUILD" --name Grow-Windows --dir win
+          cp android/*.apk Grow-Android-preview.apk
+          echo 'e627be6fcd93674d06d92dfd08eb8c6bf635e238c3ae194cb69d18cd9647bba0  Grow-Android-preview.apk' | sha256sum -c -
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --print-certs Grow-Android-preview.apk
+          "$tools/aapt" dump badging Grow-Android-preview.apk > app.info
+          grep -F "package: name='cn.grow.personal.focus.studio15'" app.info
+          grep -F "versionCode='17'" app.info
+          grep -F "versionName='1.5.0-studio'" app.info
+          check_blob() {
+            test -f "$1" && test ! -L "$1"
+            test "$(git hash-object --no-filters "$1")" = "$(jq -er --arg p "$2" '.tree[] | select(.type=="blob" and .path==$p) | .sha' files.json)"
+          }
+          check_blob win/Grow.cmd grow-personal/windows/Grow.cmd
+          test "$(find win/Music -name '*.mp3' | wc -l)" -eq 6
+          for f in win/Music/*.mp3; do
+            check_blob "$f" "grow-personal/android/src/main/res/raw/$(basename "$f")"
+          done
+          (cd win && zip -q ../Grow-Windows.zip Grow.cmd Music/*.mp3)
+          unzip -tq Grow-Windows.zip
+          sha256sum Grow-Android-preview.apk Grow-Windows.zip > SHA256SUMS.txt
+      - name: Publish and download for independent verification
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$SOURCE"
+          cat > release.md <<'NOTES'
+          ## 开始使用
+          - 安卓下载 **Grow-Android-preview.apk**，打开「向内生长·1.5 预览」。点「每日计划 · 长期规划」安排时间块和里程碑。在「待办集 → 灵感待领池」选一个任务，确认领取前可以查看日程重叠并调整时段。
+          - Windows 下载 **Grow-Windows.zip**。先导出备份、关闭原窗口，完整解压到新文件夹后双击 Grow.cmd。按 Ctrl+G 打开规划工作台。新旧版共用本机记录。
+          - 长文编辑支持草稿和撤销。此版修复了安卓打开规划页闪退、Windows 切换规划页面时编辑丢失、同名目标和同名照片恢复错误。
+
+          ## 安卓迁移前请先备份
+          这是独立测试包，使用测试签名，可与 1.3 正式版、1.4.1 预览版共存，数据分开保存。请保留旧应用。正式更新仍停留在 1.3，预览版不保证后续覆盖升级。
+
+          1. 在旧版保存手记草稿。通过「我的 → 数据导入 → 导出完整备份（JSON）」存到应用外。单张超过 2 MiB 的照片要另存，1.3 的定时工作计划也请另记。
+          2. 在 1.5 同一菜单选「导入完整备份（JSON）」，查看预览后确认。已存在计划的日期会跳过。
+          3. 核对待办、手记、照片、计划和通知权限，确认新版能提醒后再停用旧版提醒。Windows 可保留安卓定时工作计划供导回，电脑不会执行这些闹钟。
+          NOTES
+          gh release create "$TAG" --prerelease --latest=false --title "向内生长 1.5.0 预览版 · Android 与 Windows" --target "$SOURCE" --notes-file release.md Grow-Android-preview.apk Grow-Windows.zip SHA256SUMS.txt
+          gh release download "$TAG" --dir verified
+          cmp SHA256SUMS.txt verified/SHA256SUMS.txt
+          (cd verified && sha256sum -c SHA256SUMS.txt)
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v1.3.0

@@ -1,0 +1,93 @@
+name: Verify release inputs and offline setup
+on:
+  push:
+    branches: [qa/release-150]
+    paths: ['.github/workflows/verify-inputs.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check owner download and local setup with network-free GitHub CLI stub
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = Join-Path $env:RUNNER_TEMP 'setup-android-signing.ps1'
+          Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/jey636/new/e3f92c521dc42d082faf5671c84495fd29552d5a/tools/setup-android-signing.ps1" -OutFile $file
+          $hash = (Get-FileHash $file).Hash
+          Write-Host "SETUP_SHA256=$hash"
+          if ((git hash-object --no-filters $file) -ne 'fc272990c81fce59e197fe7b8edb7e124bc91d10') { throw 'Unexpected script' }
+          function Read-Host([string]$Prompt, [switch]$AsSecureString) {
+            if ($AsSecureString) { ConvertTo-SecureString -AsPlainText -Force 'Disposable test only 123' }
+          }
+          $dir = Join-Path $env:RUNNER_TEMP "stub"
+          [void][IO.Directory]::CreateDirectory($dir)
+          Add-Type -OutputAssembly (Join-Path $dir 'gh.exe') -OutputType ConsoleApplication -TypeDefinition @'
+          using System;
+          using System.IO;
+          public class Stub {
+              public static int Main(string[] args) {
+                  string cmd = string.Join(" ", args);
+                  if (cmd == "secret list --repo jey636/new --json name --jq .[].name") return 0;
+                  if (cmd == "secret set GROW_ANDROID_SIGNING_V1 --repo jey636/new") {
+                      string[] parts = Console.ReadToEnd().Trim().Split('.');
+                      if (parts.Length != 2 || parts[0].Length != 64 || Convert.FromBase64String(parts[1]).Length < 1000) return 1;
+                      File.WriteAllText("set.ok", "ok");
+                      return 0;
+                  }
+                  if (cmd == "workflow run publish-stable.yml --ref main --repo jey636/new" && File.Exists("set.ok")) {
+                      File.WriteAllText("workflow.ok", "ok");
+                      return 0;
+                  }
+                  return 1;
+              }
+          }
+          '@
+          $env:Path = "$dir;$env:Path"
+          if ((Get-Command gh.exe).Source -ne (Join-Path $dir 'gh.exe')) { throw 'Missing offline stub' }
+          & $file
+          if (!(Test-Path workflow.ok)) { throw 'Workflow not started' }
+          Write-Host 'OFFLINE_SETUP_OK'
+  inputs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: e3f92c521dc42d082faf5671c84495fd29552d5a
+      - name: Find passing tests for this main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for file in grow-clients planning upgrade-matrix; do
+            for attempt in {1..10}; do
+              id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$file.yml/runs?branch=main&head_sha=e3f92c521dc42d082faf5671c84495fd29552d5a&per_page=1" --jq '.workflow_runs[0].id')
+              if [[ "$id" =~ ^[0-9]+$ ]]; then break; fi
+              sleep 6
+            done
+            [[ "$id" =~ ^[0-9]+$ ]]
+            while [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .status)" != completed ]]; do
+              echo "Waiting for $file $id"
+              sleep 30
+            done
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg head "e3f92c521dc42d082faf5671c84495fd29552d5a" --arg file ".github/workflows/$file.yml" '.head_branch=="main" and .head_sha==$head and .path==$file and .conclusion=="success"'
+            if [[ "$file" == grow-clients ]]; then build=$id; fi
+          done
+          gh run download "$build" --name Grow-Android-unsigned --dir android
+          gh run download "$build" --name Grow-Windows --dir win
+          test -f win/Grow.cmd
+          cmp win/Grow.cmd grow-personal/windows/Grow.cmd
+          test "$(find win/Music -name '*.mp3' | wc -l)" = 6
+          for file in win/Music/*.mp3; do cmp "$file" "grow-personal/android/src/main/res/raw/$(basename "$file")"; done
+          (cd win && zip -q ../Grow-Windows.zip Grow.cmd Music/*.mp3)
+          unzip -tq Grow-Windows.zip
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "$previous" -p grow-android.apk -O previous.apk
+          echo "PREVIOUS=$previous" >> "$GITHUB_ENV"
+          echo 'INPUTS_OK'

@@ -33,7 +33,7 @@ jobs:
                   string cmd = string.Join(" ", args);
                   if (cmd == "secret list --repo jey636/new --json name --jq .[].name") return 0;
                   if (cmd == "secret set GROW_ANDROID_SIGNING_V1 --repo jey636/new") {
-                      string[] parts = Console.ReadToEnd().Trim().Split('.');
+                      string[] parts = Console.In.ReadToEnd().Trim().Split('.');
                       if (parts.Length != 2 || parts[0].Length != 64 || Convert.FromBase64String(parts[1]).Length < 1000) return 1;
                       File.WriteAllText("set.ok", "ok");
                       return 0;
@@ -51,43 +51,3 @@ jobs:
           & $file
           if (!(Test-Path workflow.ok)) { throw 'Workflow not started' }
           Write-Host 'OFFLINE_SETUP_OK'
-  inputs:
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: e3f92c521dc42d082faf5671c84495fd29552d5a
-      - name: Find passing tests for this main commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for file in grow-clients planning upgrade-matrix; do
-            for attempt in {1..10}; do
-              id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$file.yml/runs?branch=main&head_sha=e3f92c521dc42d082faf5671c84495fd29552d5a&per_page=1" --jq '.workflow_runs[0].id')
-              if [[ "$id" =~ ^[0-9]+$ ]]; then break; fi
-              sleep 6
-            done
-            [[ "$id" =~ ^[0-9]+$ ]]
-            while [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .status)" != completed ]]; do
-              echo "Waiting for $file $id"
-              sleep 30
-            done
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg head "e3f92c521dc42d082faf5671c84495fd29552d5a" --arg file ".github/workflows/$file.yml" '.head_branch=="main" and .head_sha==$head and .path==$file and .conclusion=="success"'
-            if [[ "$file" == grow-clients ]]; then build=$id; fi
-          done
-          gh run download "$build" --name Grow-Android-unsigned --dir android
-          gh run download "$build" --name Grow-Windows --dir win
-          test -f win/Grow.cmd
-          cmp win/Grow.cmd grow-personal/windows/Grow.cmd
-          test "$(find win/Music -name '*.mp3' | wc -l)" = 6
-          for file in win/Music/*.mp3; do cmp "$file" "grow-personal/android/src/main/res/raw/$(basename "$file")"; done
-          (cd win && zip -q ../Grow-Windows.zip Grow.cmd Music/*.mp3)
-          unzip -tq Grow-Windows.zip
-          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release download "$previous" -p grow-android.apk -O previous.apk
-          echo "PREVIOUS=$previous" >> "$GITHUB_ENV"
-          echo 'INPUTS_OK'

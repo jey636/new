@@ -49,6 +49,10 @@ Android 8.0 及以上可安装。Windows 用户请完整解压后双击 `Grow.cm
 - 安卓全屏编辑器支持草稿、撤销和字数统计。Windows 可以从首页快记进入大窗编辑。
 - 专注时可选 6 首离线音乐。安卓还支持本地音频、自然环境音、联网音乐和呼吸引导。
 
+## Windows 开发验收
+
+在仓库根目录用 PowerShell 运行 `.\tools\review-windows.ps1 -Preview`，本地完成单元和界面检查，预览问题。去掉 `-Preview` 后会调用一次已配置的 DSH，脚本只把两项检查的通过状态和固定功能说明写入问题。模型建议不会被执行，测试失败仍会报错。
+
 ## 音乐来源
 
 - 两端都可以离线循环播放肖邦的《a 小调圆舞曲》和《A 大调前奏曲》。[录音由 craftonautJP 以 CC0 公开](https://github.com/craftonautJP/imperfect-piano-performances/tree/39477ee7dd2fe256c0c5547ff95f8083717b52ee)。

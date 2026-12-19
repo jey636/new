@@ -1,7 +1,7 @@
 name: Windows DSH adapter test
 on:
   push:
-    paths: ['tools/ask-deepseek.ps1', 'tools/test-ask-deepseek.ps1', '.github/workflows/dsh-adapter.yml']
+    paths: ['tools/ask-deepseek.ps1', 'tools/test-ask-deepseek.ps1', 'tools/review-windows.ps1', 'tools/test-review-windows.ps1', '.github/workflows/dsh-adapter.yml']
 permissions:
   contents: read
 jobs:
@@ -13,3 +13,10 @@ jobs:
           persist-credentials: false
       - run: powershell -NoProfile -File tools/test-ask-deepseek.ps1
       - run: pwsh -NoProfile -File tools/test-ask-deepseek.ps1
+      - run: powershell -NoProfile -File tools/test-review-windows.ps1
+      - run: pwsh -NoProfile -File tools/test-review-windows.ps1
+      - name: Preview with actual Windows tests and no model calls
+        shell: powershell
+        run: |
+          $text = & .\tools\review-windows.ps1 -Preview
+          if ($text -notmatch 'UNIT=PASS UI=PASS') { throw 'Missing results' }

@@ -93,6 +93,30 @@ def deck():
     first, second = "深度阅读与批注整理", "安静伸展与十分钟深呼吸"
     before = snapshot()
     ui.press(**ui.row("切换到清单视图"))
+    def swipe_title(title, start, end, vertical=0):
+        node = ui.locate(text=title)
+        _, y, _, b = map(int, re.findall(r"-?\d+", node.get("bounds")))
+        ui.device("input", "swipe", start, (y+b)//2, end, (y+b)//2+vertical, 320)
+    swipe_title(second, 310, 358)
+    swipe_title(second, 300, 350, -130)
+    ui.locate(**ui.row("当前清单视图"))
+    assert snapshot() == before
+    swipe_title(second, 530, 120)
+    ui.locate(text="排期 · " + second)
+    ui.press(text="明天")
+    ui.locate(**ui.row("当前清单视图"))
+    dated = snapshot()
+    assert dated["seed_focus_2"].pop("plannedDate") and dated == before
+    swipe_title(second, 530, 120)
+    ui.press(text="不排期")
+    ui.locate(**ui.row("当前清单视图"))
+    assert snapshot() == before
+    swipe_title(second, 225, 865)
+    ui.press(text="撤销")
+    ui.locate(**ui.row("标记完成 " + second))
+    restored = snapshot()
+    assert restored["seed_focus_2"].pop("completedAt") == 0 and restored == before
+    before = snapshot()
     ui.press(text=second)
     ui.locate(text="‹ 返回清单")
     ui.locate(**ui.row("开始专注 " + second))
@@ -131,7 +155,29 @@ def deck():
     ui.locate(**ui.row("当前单项视图"))
     ui.press(**ui.row("切换到重点视图"))
     ui.locate(**ui.row("开始专注 " + first))
-    print("DECK_OK swipe buttons plan unchanged-order complete undo restart", flush=True)
+    swipe_title(first, 250, 870)
+    ui.press(text="撤销")
+    ui.locate(**ui.row("开始专注 " + first))
+    ui.press(text="排计划")
+    ui.press(text=second)
+    assert ui.locate(**ui.row("安排今天 " + second)).get("selected") == "true"
+    ui.press(text=second)
+    assert ui.locate(**ui.row("安排明天 " + second)).get("selected") == "true"
+    ui.press(text="取消")
+    ui.press(text="手记")
+    ui.press(text="月历")
+    month = ui.locate(**ui.row("手记月份")).get("text")
+    swipe_title(month, 720, 250)
+    after = ui.locate(**ui.row("手记月份")).get("text")
+    assert after != month
+    swipe_title(after, 300, 815)
+    ui.locate(text=month)
+    ui.press(text="统计")
+    node = next(n for n in ui.screen().iter("node") if "连续 " in n.get("text", "") and "投入 " in n.get("text", ""))
+    swipe_title(node.get("text"), 720, 200)
+    assert ui.locate(text="近 7 天").get("selected") == "true"
+    ui.press(text="待办")
+    print("DECK_OK swipe buttons plan unchanged-order complete undo restart list calendar stats", flush=True)
 
 
 def plan():

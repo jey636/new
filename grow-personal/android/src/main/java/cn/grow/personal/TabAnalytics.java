@@ -51,7 +51,7 @@ public class TabAnalytics {
                 b.setBackground(m.ripple(on ? m.ACCENT : Color.TRANSPARENT, 0, 14, 0x18000000));
             }
             report.removeAllViews();
-            renderReport(m, report, data);
+            renderReport(m, report, data, seg);
         };
         for (int i = 0; i < ranges.length; i++) {
             final int idx = i;
@@ -78,8 +78,13 @@ public class TabAnalytics {
         c5.addView(curve, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m.dp(174)));
     }
 
-    private static void renderReport(Main m, LinearLayout report, Store.GlobalStats g) {
-        LinearLayout hero = frostedCard(m, report);
+    private static void renderReport(Main m, LinearLayout report, Store.GlobalStats g, LinearLayout seg) {
+        SwipeSurface hero = swipeCard(m, report);
+        hero.gestures(null, null, direction -> {
+            int range = m.statsRangeMode - direction;
+            if (range < 0 || range > 2) return;
+            seg.getChildAt(range).performClick();
+        });
         int delta = g.rangeMins - g.previousMins;
         String comparison = g.rangeLength == 1 ? "比昨天" : "比前 " + g.rangeLength + " 天";
         String diff = delta == 0 ? "持平" : (delta > 0 ? "多 " : "少 ") + formatHmCompact(Math.abs(delta));
@@ -211,7 +216,16 @@ public class TabAnalytics {
     }
 
     static LinearLayout frostedCard(Main m, LinearLayout container) {
-        LinearLayout c = new LinearLayout(m);
+        return styleCard(m, container, new LinearLayout(m));
+    }
+
+    static SwipeSurface swipeCard(Main m, LinearLayout container) {
+        SwipeSurface surface = new SwipeSurface(m);
+        styleCard(m, container, surface);
+        return surface;
+    }
+
+    private static LinearLayout styleCard(Main m, LinearLayout container, LinearLayout c) {
         c.setOrientation(LinearLayout.VERTICAL);
         c.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
         c.setPadding(m.dp(16), m.dp(14), m.dp(16), m.dp(14));
@@ -812,6 +826,9 @@ public class TabAnalytics {
             v -> m.showExpDialog(ex));
         edit.setMinimumHeight(m.dp(40));
         card.setOnClickListener(open);
+        View.OnLongClickListener editEntry = v -> { m.showExpDialog(ex); return true; };
+        card.setOnLongClickListener(editEntry);
+        paragraph.setOnLongClickListener(v -> !paragraph.isTextSelectable() && editEntry.onLongClick(v));
     }
 
     /** Spacious full-screen reflection editor for any Focus Session row */
@@ -839,7 +856,11 @@ public class TabAnalytics {
 
     /** Interactive Monthly Calendar Card (Video 00:59) */
     static void renderCalendarCard(Main m, HashSet<String> activeDates) {
-        LinearLayout card = frostedCard(m);
+        SwipeSurface card = swipeCard(m, m.page);
+        card.gestures(null, null, direction -> {
+            m.calMonthOffset -= direction;
+            m.home();
+        });
 
         // Month Header (< 2026年12月 >)
         LinearLayout mh = new LinearLayout(m);
@@ -869,6 +890,7 @@ public class TabAnalytics {
 
         TextView mLabel = m.text(centerBox, year + "年" + (month + 1) + "月", 15.5f, m.INK, true);
         mLabel.setFontFeatureSettings("tnum");
+        mLabel.setContentDescription("手记月份");
 
         if (m.calMonthOffset != 0 || (!m.calSelectedDate.isEmpty() && !today.equals(m.calSelectedDate))) {
             TextView backToday = m.text(centerBox, "回今天", 11, m.ACCENT, true);
@@ -894,6 +916,11 @@ public class TabAnalytics {
             m.home();
         });
         CraftViews.attachPressScale(next);
+        for (TextView arrow : new TextView[]{prev, next}) {
+            arrow.setMinWidth(m.dp(44));
+            arrow.setMinHeight(m.dp(44));
+            arrow.setGravity(Gravity.CENTER);
+        }
 
         // Weekday headers
         LinearLayout wkRow = new LinearLayout(m);

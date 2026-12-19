@@ -27,6 +27,25 @@ final class DayPlan {
         return day.compareTo(today) < 0 ? "之前未完成 · " : day + " · ";
     }
 
+    static void pick(Main m, JSONObject task) {
+        String day = Store.todayDate();
+        String[] dates = {day, tomorrow(day), ""};
+        String[] choices = {"今天", "明天", "不排期"};
+        int selected = Arrays.asList(dates).indexOf(task.optString("plannedDate"));
+        AlertDialog dialog = CraftViews.createGlassMenu(m, m.th, m.liquidGlass, "排期 · " + task.optString("title"),
+            choices, selected, index -> {
+                if (index == selected) return;
+                try {
+                    TaskQueue.applyPlan(m, day, Collections.singletonList(task),
+                        Collections.singletonMap(task.getString("id"), dates[index]));
+                    m.note(index == 2 ? "已取消排期" : "已安排到" + choices[index]);
+                    m.home();
+                } catch (JSONException e) { m.note(e.getMessage()); m.home(); }
+            });
+        m.trackDialog(dialog);
+        dialog.show();
+    }
+
     static void open(Main m) {
         String day = Store.todayDate(), next = tomorrow(day);
         ArrayList<JSONObject> tasks = TaskQueue.load(m, false);
@@ -124,7 +143,7 @@ final class DayPlan {
                     stat.setContentDescription((i == filter ? "显示全部" : "只看") + labels[i] + "计划");
                 }
                 help.setTextColor(conflicts > 0 ? m.URGENT : m.SUB);
-                help.setText(conflicts > 0 ? conflicts + " 项安排在截止日之后，原提醒不变。" : "点日期安排，再点取消。截止时间和提醒不变。");
+                help.setText(conflicts > 0 ? conflicts + " 项安排在截止日之后，原提醒不变。" : "点任务切换今天、明天或不排期。截止和提醒不变。");
                 empty.setText(filter < 0 ? "没有匹配的待办" : "暂无匹配项，再点上方日期查看全部");
                 notifyDataSetChanged();
             }
@@ -160,6 +179,10 @@ final class DayPlan {
                 }
                 LinearLayout info = (LinearLayout)row.getChildAt(0);
                 ((TextView)info.getChildAt(0)).setText(name);
+                row.setOnClickListener(v -> {
+                    draft.put(id, day.equals(target) ? next : next.equals(target) ? "" : day);
+                    refresh();
+                });
                 TextView detail = (TextView)info.getChildAt(1);
                 String hint = minutes(t) + " 分钟";
                 if (dated(t)) hint += " · " + Main.shortTime(t.optLong("end")) + " 截止";

@@ -71,5 +71,5 @@ jobs:
             adb shell pidof cn.grow.personal.focus.stable
             adb install -r next.apk
             adb shell am start -W -n cn.grow.personal.focus.stable/cn.grow.personal.Main
-            adb shell dumpsys package cn.grow.personal.focus.stable | grep 'versionName=1.6.0'
+            adb shell dumpsys package cn.grow.personal.focus.stable | grep 'versionName=1.6.1'
             adb shell pm list packages cn.grow.personal.focus | grep -Fx 'package:cn.grow.personal.focus'

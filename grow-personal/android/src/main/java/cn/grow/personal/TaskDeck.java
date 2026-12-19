@@ -3,8 +3,6 @@ package cn.grow.personal;
 import android.animation.ValueAnimator;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
-import android.view.MotionEvent;
-import android.view.ViewConfiguration;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -14,20 +12,17 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-final class TaskDeck extends LinearLayout {
+final class TaskDeck extends SwipeSurface {
     private final Main m;
     private final List<JSONObject> tasks;
     private final Map<String, Integer> minutes;
-    private final int slop;
-    private float x, y;
-    private boolean dragging, ignore;
 
     TaskDeck(Main m, List<JSONObject> tasks, Map<String, Integer> minutes) {
         super(m);
         this.m = m;
         this.tasks = tasks;
         this.minutes = minutes;
-        slop = ViewConfiguration.get(m).getScaledTouchSlop();
+        if (tasks.size() > 1) gestures(null, null, direction -> move(-direction));
         setOrientation(VERTICAL);
         int index = Math.min(m.deckIndex, tasks.size() - 1);
         for (int i = 0; i < tasks.size(); i++) {
@@ -97,7 +92,6 @@ final class TaskDeck extends LinearLayout {
     private void move(int delta) {
         animate().cancel();
         if (delta != 0 && valid(m.deckIndex + delta)) {
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             show(m.deckIndex + delta);
             announceForAccessibility((m.deckIndex + 1) + " / " + tasks.size() + "  " + tasks.get(m.deckIndex).optString("title"));
             setTranslationX(delta * m.dp(18));
@@ -105,39 +99,5 @@ final class TaskDeck extends LinearLayout {
         if (ValueAnimator.areAnimatorsEnabled())
             animate().translationX(0).setDuration(160).setInterpolator(CraftViews.CALM_EASE).start();
         else setTranslationX(0);
-    }
-
-    @Override public boolean onInterceptTouchEvent(MotionEvent e) {
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            x = e.getRawX();
-            y = e.getRawY();
-            ignore = tasks.size() < 2;
-            dragging = false;
-        } else if (e.getPointerCount() != 1) ignore = true;
-        else if (!ignore && e.getActionMasked() == MotionEvent.ACTION_MOVE) {
-            float dx = Math.abs(e.getRawX() - x), dy = Math.abs(e.getRawY() - y);
-            if (dx > slop && dx > dy * 1.5f) {
-                dragging = true;
-                animate().cancel();
-                getParent().requestDisallowInterceptTouchEvent(true);
-            } else if (dy > slop) ignore = true;
-        }
-        return dragging;
-    }
-
-    @Override public boolean onTouchEvent(MotionEvent e) {
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) return true;
-        if (!dragging && !ignore) onInterceptTouchEvent(e);
-        if (e.getPointerCount() > 1) ignore = true;
-        float dx = e.getRawX() - x;
-        int action = e.getActionMasked();
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            if (dragging) move(!ignore && action == MotionEvent.ACTION_UP && Math.abs(dx) >= m.dp(44)
-                && Math.abs(dx) > Math.abs(e.getRawY() - y) * 1.5f ? (dx < 0 ? 1 : -1) : 0);
-            dragging = false;
-        } else if (dragging && !ignore && ValueAnimator.areAnimatorsEnabled()) {
-            setTranslationX(Math.signum(dx) * Math.min(m.dp(40), Math.abs(dx) * .2f));
-        }
-        return true;
     }
 }

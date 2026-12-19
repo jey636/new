@@ -74,7 +74,7 @@ public class TabTodo {
         boolean singleMode = m.singleTaskMode();
         boolean listMode = !singleMode && Store.settingsDb(m).getBoolean("taskListMode", false);
         boolean slim = m.getResources().getConfiguration().screenWidthDp < 365 || m.fontScale > 1.12f;
-        boolean wrap = m.getResources().getConfiguration().screenWidthDp < 435 ||
+        boolean wrap = m.getResources().getConfiguration().screenWidthDp < 490 ||
             m.fontScale * m.getResources().getConfiguration().fontScale > 1.16f;
         LinearLayout actions = top;
         if (wrap) {
@@ -89,10 +89,15 @@ public class TabTodo {
         } else addModes(m, actions, wrap, slim, singleMode, listMode);
 
         Button quick = m.styledButton(actions, "快记", m.ACCENT_SOFT, m.ACCENT, 0, 16, slim ? 6 : 10, 8, v -> m.captureTask());
-        quick.setMinimumHeight(m.dp(40));
+        quick.setMinimumHeight(m.dp(44));
         quick.setContentDescription("随手添加待办");
-        addTopIconBtn(m, actions, "plus", "新建待办", v -> m.editTask(null));
-        addTopIconBtn(m, actions, "more", "快捷菜单", v -> showQuickMenu(m));
+        Button create = m.styledButton(actions, slim ? "新建" : "＋ 新建", m.ACCENT, m.ON_ACCENT, 0, 14, 10, 9, v -> m.editTask(null));
+        create.setContentDescription("新建待办");
+        Toolbox.space(m, create);
+        Button find = m.styledButton(top, "查找", m.RECESSED, m.INK, 0, 14, 10, 9, v -> TaskSearch.open(m));
+        find.setContentDescription("查找待办");
+        Toolbox.space(m, find);
+        Toolbox.button(m, top);
 
         boolean notify = m.notifyOn(), exact = Alarms.exact(m);
         if (!notify || !exact) {
@@ -2157,79 +2162,6 @@ public class TabTodo {
         okBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);
-        holder[0] = d;
-        m.trackDialog(d);
-        d.show();
-    }
-
-    /** Video 00:11 Floating Frosted Quick Menu (快捷菜单) */
-    static void showQuickMenu(Main m) {
-        if (m.isFinishing() || m.isDestroyed()) return;
-        LinearLayout box = new LinearLayout(m);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(m.dp(18), m.dp(10), m.dp(18), m.dp(18));
-
-        final AlertDialog[] holder = new AlertDialog[1];
-        m.text(box, "快捷菜单", 16.5f, m.INK, true).setPadding(m.dp(4), m.dp(2), 0, m.dp(10));
-
-        LinearLayout topGrid = new LinearLayout(m);
-        topGrid.setOrientation(LinearLayout.HORIZONTAL);
-        box.addView(topGrid, m.vParams(2, 12));
-
-        addQuickTile(m, topGrid, 0xFF34C759, "clock", "未来倒计时", v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            showCountdownsDialog(m);
-        });
-        addQuickTile(m, topGrid, 0xFF3E7BFA, "chart", "专注记录", v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            m.tab = 3;
-            m.journalSessions = true;
-            m.home();
-        });
-        addQuickTile(m, topGrid, 0xFFAF52DE, "palette", "外观调色", v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            TabProfile.showThemePicker(m);
-        });
-        addQuickTile(m, topGrid, 0xFF158776, "search", "查找待办", v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            TaskSearch.open(m);
-        });
-
-        Button bPlanCenter = m.styledButton(box, "每日计划与长期规划", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 12, v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            PlanCenter.open(m, 0);
-        });
-        bPlanCenter.setLayoutParams(m.vParams(0, 8));
-
-        Button bPool = m.styledButton(box, "待领任务池", m.ACCENT_SOFT, m.ACCENT, 0, 14, 14, 12, v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            m.tab = 1;
-            m.setsSubTab = 1;
-            m.home();
-        });
-        bPool.setLayoutParams(m.vParams(0, 8));
-
-        Button bWork = m.styledButton(box, "◷  定时工作与截止预警", m.RECESSED, m.INK, 0, 14, 14, 12, v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            WorkSchedule.showCenterSheet(m);
-        });
-        bWork.setLayoutParams(m.vParams(0, 8));
-
-        Button bNote = m.styledButton(box, "写手记", m.RECESSED, m.INK, 0, 14, 14, 12, v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            m.showExpDialog(null);
-        });
-        bNote.setLayoutParams(m.vParams(0, 8));
-
-        Button bBk = m.styledButton(box, "⇅  数据导入与备份", m.RECESSED, m.INK, 0, 14, 14, 12, v -> {
-            if (holder[0] != null) holder[0].dismiss();
-            m.showBackupMenu();
-        });
-        bBk.setLayoutParams(m.vParams(0, 4));
-
-        ScrollView scroll = new ScrollView(m);
-        scroll.addView(box);
-        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, scroll, true, true);
         holder[0] = d;
         m.trackDialog(d);
         d.show();

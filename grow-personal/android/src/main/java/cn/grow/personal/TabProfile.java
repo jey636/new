@@ -21,8 +21,11 @@ public class TabProfile {
     static void renderProfileTab(Main m) {
         Store.GlobalStats g = Store.computeGlobalStats(m, 2);
 
-        TextView h1 = m.text(m.page, "我的", 24, m.INK, true);
-        h1.setPadding(0, m.dp(2), 0, m.dp(12));
+        LinearLayout title = new LinearLayout(m);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        m.page.addView(title, m.vParams(0, 10));
+        m.text(title, "我的", 24, m.INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        Toolbox.button(m, title);
 
         // Hero Profile Card
         LinearLayout hero = new LinearLayout(m);
@@ -76,7 +79,7 @@ public class TabProfile {
         m.page.addView(quickCard, m.vParams(0, 18));
 
         TabTodo.addQuickTile(m, quickCard, 0xFF34C759, "clock", "未来倒计时", v -> TabTodo.showCountdownsDialog(m));
-        TabTodo.addQuickTile(m, quickCard, 0xFF3E7BFA, "chart", "专注历史记录", v -> { m.tab = 3; m.home(); });
+        TabTodo.addQuickTile(m, quickCard, 0xFF3E7BFA, "chart", "专注历史记录", v -> Toolbox.sessions(m));
         TabTodo.addQuickTile(m, quickCard, 0xFF5856D6, "backup", "数据导入", v -> m.showBackupMenu());
 
         if (Updater.STABLE.equals(m.getPackageName()) && !Store.settingsDb(m).getBoolean("migrated150", false)) {

@@ -763,6 +763,7 @@ public class Main extends Activity {
                     home();
                 } else if (activeScroll != null) activeScroll.smoothScrollTo(0, 0);
             });
+            item.setOnLongClickListener(v -> { Toolbox.open(this); return true; });
             CraftViews.attachPressScale(item);
             float weight = (dockLayout == 1) ? (on ? 1.52f : 0.87f) : 1f;
             dockRow.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight));

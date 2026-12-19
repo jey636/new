@@ -251,6 +251,32 @@ def deck():
     print("DECK_OK swipe buttons plan unchanged-order complete undo restart list calendar stats", flush=True)
 
 
+def toolbox():
+    ui.press(**ui.row("查找待办"))
+    ui.locate(**ui.row("输入待办关键词"))
+    ui.dismiss_keyboard()
+    ui.press(text="关闭")
+    ui.press(**ui.row("快捷菜单"))
+    ui.press(**ui.row("搜索工具"))
+    ui.device("input", "text", "CSV")
+    ui.dismiss_keyboard()
+    ui.press(**ui.row("置顶数据导入与备份"))
+    ui.locate(text="已置顶")
+    ui.press(text="关闭")
+    ui.press(text="我的")
+    ui.press(**ui.row("快捷菜单"))
+    ui.locate(text="已置顶")
+    ui.screenshot("toolbox.png")
+    ui.press(text="数据导入与备份")
+    ui.locate(text="导入任务表格（CSV）")
+    ui.device("input", "keyevent", "KEYCODE_BACK")
+    ui.press(**ui.row("快捷菜单"))
+    ui.press(**ui.row("取消置顶数据导入与备份"))
+    ui.press(text="关闭")
+    ui.press(text="待办")
+    print("TOOLBOX_OK direct-search alias pin reopen backup unpin", flush=True)
+
+
 def plan():
     ui.press(text="每日计划 · 长期规划")
     ui.press(text="⤢ 全屏书写 ›")
@@ -364,6 +390,7 @@ if __name__ == "__main__":
         start()
         review_plans()
         deck()
+        toolbox()
         plan()
         claim()
         migrate()

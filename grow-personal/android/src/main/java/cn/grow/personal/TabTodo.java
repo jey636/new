@@ -69,7 +69,7 @@ public class TabTodo {
             m.text(titleBox, Store.shortDateLabel(), 11.5f, m.MUTED, false);
         }
 
-        boolean singleMode = Store.settingsDb(m).getBoolean("singleTaskMode", false);
+        boolean singleMode = m.singleTaskMode();
         boolean listMode = !singleMode && Store.settingsDb(m).getBoolean("taskListMode", false);
         boolean slim = m.getResources().getConfiguration().screenWidthDp < 365 || m.fontScale > 1.12f;
         boolean wrap = m.getResources().getConfiguration().screenWidthDp < 435 ||
@@ -80,28 +80,10 @@ public class TabTodo {
             actions.setGravity(Gravity.CENTER_VERTICAL);
             m.page.addView(actions, m.vParams(0, 10));
         }
-        LinearLayout modes = new LinearLayout(m);
-        modes.setBackground(m.round(m.RECESSED, m.HAIRLINE, 15));
-        modes.setPadding(m.dp(3), m.dp(3), m.dp(3), m.dp(3));
-        LinearLayout.LayoutParams modeSize = new LinearLayout.LayoutParams(-2, -2);
-        modeSize.rightMargin = m.dp(6);
-        actions.addView(modes, modeSize);
-        for (String label : new String[]{"重点", "清单", "单项"}) {
-            boolean toList = "清单".equals(label);
-            boolean toSingle = "单项".equals(label);
-            boolean selected = toSingle ? singleMode : !singleMode && toList == listMode;
-            Button mode = m.styledButton(modes, label, selected ? m.ACCENT : Color.TRANSPARENT,
-                selected ? m.ON_ACCENT : m.SUB, 0, 12, slim ? 5 : 10, 8, v -> {
-                    if (selected) return;
-                    Store.settingsDb(m).edit().putBoolean("taskListMode", toList).putBoolean("singleTaskMode", toSingle).apply();
-                    m.activeScroll.scrollTo(0, 0);
-                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    m.home();
-                });
-            mode.setSelected(selected);
-            mode.setContentDescription((selected ? "当前" : "切换到") + label + "视图");
-            mode.setMinimumHeight(m.dp(36));
-        }
+        if (m.returnScroll >= 0) {
+            Button back = m.styledButton(actions, "‹ 返回清单", m.RECESSED, m.ACCENT, 0, 14, 12, 10, v -> m.leaveTask());
+            back.setMinimumHeight(m.dp(44));
+        } else addModes(m, actions, wrap, slim, singleMode, listMode);
 
         Button quick = m.styledButton(actions, "快记", m.ACCENT_SOFT, m.ACCENT, 0, 16, slim ? 6 : 10, 8, v -> m.captureTask());
         quick.setMinimumHeight(m.dp(40));
@@ -371,7 +353,7 @@ public class TabTodo {
                     guide.setGravity(Gravity.CENTER_VERTICAL);
                     m.page.addView(guide, m.vParams(0, 8));
                     m.text(guide, "执行顺序", 13, m.INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-                    m.text(guide, "拖动右侧六点排序", 12, m.SUB, false);
+                    m.text(guide, "点标题单看 · 拖六点排序", 12, m.SUB, false);
                 }
                 if (!listMode) rows.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
                 else rows.setClipChildren(false);
@@ -489,6 +471,32 @@ public class TabTodo {
         }
     }
 
+    private static void addModes(Main m, LinearLayout actions, boolean wrap, boolean slim, boolean singleMode, boolean listMode) {
+        LinearLayout modes = new LinearLayout(m);
+        modes.setBackground(m.round(m.RECESSED, m.HAIRLINE, 15));
+        modes.setPadding(m.dp(3), m.dp(3), m.dp(3), m.dp(3));
+        LinearLayout.LayoutParams modeSize = new LinearLayout.LayoutParams(wrap ? 0 : -2, -2, wrap ? 1f : 0f);
+        modeSize.rightMargin = m.dp(6);
+        actions.addView(modes, modeSize);
+        for (String label : new String[]{"重点", "清单", "单项"}) {
+            boolean toList = "清单".equals(label);
+            boolean toSingle = "单项".equals(label);
+            boolean selected = toSingle ? singleMode : !singleMode && toList == listMode;
+            Button mode = m.styledButton(modes, label, selected ? m.ACCENT : Color.TRANSPARENT,
+                selected ? m.ON_ACCENT : m.SUB, 0, 12, slim ? 5 : 10, 8, v -> {
+                    if (selected) return;
+                    Store.settingsDb(m).edit().putBoolean("taskListMode", toList).putBoolean("singleTaskMode", toSingle).apply();
+                    m.activeScroll.scrollTo(0, 0);
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    m.home();
+                });
+            if (wrap) mode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            mode.setSelected(selected);
+            mode.setContentDescription((selected ? "当前" : "切换到") + label + "视图");
+            mode.setMinimumHeight(m.dp(36));
+        }
+    }
+
     private static void addRow(Main m, LinearLayout parent, JSONObject task, int index, int todayMins, QueueDrag drag) {
         String title = task.optString("title");
         int scene = task.optInt("scene", index);
@@ -513,7 +521,10 @@ public class TabTodo {
         LinearLayout info = new LinearLayout(m);
         info.setOrientation(LinearLayout.VERTICAL);
         row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-        info.setOnClickListener(v -> showTaskDetailModal(m, task, scene));
+        info.setOnClickListener(v -> {
+            if (Store.settingsDb(m).getBoolean("taskListMode", false)) m.inspectTask(task);
+            else showTaskDetailModal(m, task, scene);
+        });
         info.setOnLongClickListener(v -> { showCardQuickActions(m, task, scene); return true; });
         TextView name = m.text(info, title, 15.5f, m.INK, true);
         name.setMaxLines(2);
@@ -2145,13 +2156,13 @@ public class TabTodo {
             TaskSearch.open(m);
         });
 
-        Button bPlanCenter = m.styledButton(box, "◎  每日计划与长期规划工作台", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 12, v -> {
+        Button bPlanCenter = m.styledButton(box, "每日计划与长期规划", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 12, v -> {
             if (holder[0] != null) holder[0].dismiss();
             PlanCenter.open(m, 0);
         });
         bPlanCenter.setLayoutParams(m.vParams(0, 8));
 
-        Button bPool = m.styledButton(box, "✦  待领任务池（详情与日程冲突检测）", m.ACCENT_SOFT, m.ACCENT, 0, 14, 14, 12, v -> {
+        Button bPool = m.styledButton(box, "待领任务池", m.ACCENT_SOFT, m.ACCENT, 0, 14, 14, 12, v -> {
             if (holder[0] != null) holder[0].dismiss();
             m.tab = 1;
             m.setsSubTab = 1;
@@ -2165,7 +2176,7 @@ public class TabTodo {
         });
         bWork.setLayoutParams(m.vParams(0, 8));
 
-        Button bNote = m.styledButton(box, "✎  快速记一条经历手记", m.RECESSED, m.INK, 0, 14, 14, 12, v -> {
+        Button bNote = m.styledButton(box, "写手记", m.RECESSED, m.INK, 0, 14, 14, 12, v -> {
             if (holder[0] != null) holder[0].dismiss();
             m.showExpDialog(null);
         });
@@ -2177,7 +2188,9 @@ public class TabTodo {
         });
         bBk.setLayoutParams(m.vParams(0, 4));
 
-        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);
+        ScrollView scroll = new ScrollView(m);
+        scroll.addView(box);
+        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, scroll, true, true);
         holder[0] = d;
         m.trackDialog(d);
         d.show();

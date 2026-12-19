@@ -49,7 +49,7 @@ $probe = @'
    $deckClear.PerformClick()
    if (@(OrderedTasks @(Records))[1].plannedDate) { throw 'Cannot clear planned date' }
    $actDone.PerformClick()
-   if (!$doneBanner.Visible -or $deckTitle.Text -ne '周五整理读书笔记') { throw 'Completion did not advance' }
+   if (!$doneBanner.Visible -or $doneBanner.Bottom -gt $actBar.Top -or $deckPanel.Bottom -gt $doneBanner.Top -or $deckTitle.Text -ne '周五整理读书笔记') { throw 'Completion did not advance' }
    $doneBannerUndo.PerformClick()
    if ($deckTitle.Text -ne '会议 & 复盘' -or $ids -ne ($script:shown.id -join ',')) { throw 'Undo lost selection' }
    $deckToday.PerformClick()

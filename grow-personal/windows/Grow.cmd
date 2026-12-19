@@ -1478,7 +1478,7 @@ try{
  $deckTitle.Add_Click({$actEdit.PerformClick()})
  $deckMeta=AddCtrl $deckPanel Label '' 20 139 623 22
  $deckNote=AddCtrl $deckPanel Label '' 20 180 623 82
- $deckHint=AddCtrl $deckPanel Label 'Alt + ← / →  切换待办      ·      点击标题编辑      ·      排期不改变截止与提醒' 20 278 623 23
+ $deckHint=AddCtrl $deckPanel Label 'Alt + ← / → 切换    ·    Esc 回清单    ·    点标题编辑    ·    排期不改截止与提醒' 20 278 623 23
  foreach($label in @($deckTitle,$deckMeta,$deckNote,$deckHint)){
   $label.Anchor='Top,Left,Right';$label.UseMnemonic=$false;$label.AutoEllipsis=$true
  }
@@ -1526,7 +1526,7 @@ try{
  })
  function SyncDeck($task){
   $single=$script:singleMode -and $script:taskFilter -ne 3
-  $deckToggle.Enabled=$script:taskFilter -ne 3
+  $deckToggle.Visible=$script:taskFilter -ne 3
   $deckToggle.Text=if($single){'清单'}else{'单项'}
   $deckToggle.AccessibleName='切换到'+$deckToggle.Text+'视图'
   StyleBtn $deckToggle $C_ACCENT_SOFT $C_ACCENT $null
@@ -1539,6 +1539,10 @@ try{
   $deckCount.Text="$($index+1)  /  $($script:shown.Count)"
   $deckTitle.Text=[string]$task.title
   $deckNote.Text=[string]$task.note
+  if($task.subtasks.Count){
+   $step=StepSummary $task
+   if($step.next -ge 0){$deckNote.Text="下一步    "+$step.label+"`r`n"+$deckNote.Text}
+  }
   $deckPanel.BackColor=$C_CARD;$deckLine.BackColor=$C_ACCENT
   $deckTitle.ForeColor=$C_INK;$deckNote.ForeColor=$C_SUB;$deckHint.ForeColor=$C_MUTED;$deckCount.ForeColor=$C_ACCENT
   $deckMeta.ForeColor=$C_SUB
@@ -1574,7 +1578,7 @@ try{
  $actBar=New-Object Windows.Forms.Panel;$actBar.SetBounds(32,566,664,52);$actBar.BackColor=$C_CARD
  $actBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
  $pnlToday.Controls.Add($actBar)
- $actHint=AddCtrl $actBar Label '拖动右侧六点排序    ·    双击编辑    ·    空格完成或撤销    ·    T 加入今天' 14 16 630 20;$actHint.ForeColor=$C_MUTED;$actHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actHint=AddCtrl $actBar Label '拖动六点排序    ·    回车单看    ·    双击编辑    ·    空格完成或撤销    ·    T 加入今天' 14 16 630 20;$actHint.ForeColor=$C_MUTED;$actHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $actFocus=AddCtrl $actBar Button '设为专注' 12 10 86 32;StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null;$actFocus.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $actDelay=AddCtrl $actBar Button '调整时间 ▾' 196 10 100 32
  $delayMenu=New-Object Windows.Forms.ContextMenuStrip
@@ -1596,6 +1600,7 @@ try{
  $doneBanner.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_ACCENT,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
  $pnlToday.Controls.Add($doneBanner);$doneBanner.BringToFront()
  $doneBannerLbl=AddCtrl $doneBanner Label '' 14 16 390 20;$doneBannerLbl.ForeColor=$C_ACCENT;$doneBannerLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+ $doneBannerLbl.AutoEllipsis=$true;$doneBannerLbl.UseMnemonic=$false
  $doneBannerWrite=AddCtrl $doneBanner Button '顺手记一句' 414 11 94 30;StyleBtn $doneBannerWrite $C_ACCENT $C_ON_ACCENT $null;$doneBannerWrite.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $doneBannerUndo=AddCtrl $doneBanner Button '撤销完成' 514 11 80 30;StyleBtn $doneBannerUndo $C_CARD $C_SUB $C_LINE;$doneBannerUndo.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $doneBannerDismiss=AddCtrl $doneBanner Button '收起' 602 11 48 30;StyleBtn $doneBannerDismiss $C_ACCENT_SOFT $C_SUB $null;$doneBannerDismiss.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
@@ -1948,7 +1953,9 @@ try{
   }
  }
  function FitTaskList{
-  $boundary=if($script:hasSteps){$stepBar.Top}else{$actBar.Top}
+  $showBoth=$script:singleMode -and $null -ne $script:justDone -and $script:shown.Count -gt 0
+  $doneBanner.Top=if($showBoth){$actBar.Top-$doneBanner.Height-6}else{$actBar.Top}
+  $boundary=if($showBoth){$doneBanner.Top}elseif($script:hasSteps){$stepBar.Top}else{$actBar.Top}
   $taskList.Height=$boundary-$taskList.Top-8
   $deckPanel.Bounds=$taskList.Bounds
   $tEmpty.Top=$taskList.Top+[int](($taskList.Height-$tEmpty.Height)/2)
@@ -1957,7 +1964,7 @@ try{
   $r=$null
   if($taskList.SelectedIndex -ge 0 -and $taskList.SelectedIndex -lt $script:shown.Count){$r=$script:shown[$taskList.SelectedIndex]}
   $has=($null -ne $r)
-  $actHint.Visible=!$has
+  $actHint.Visible=!$has -and !$script:singleMode
   $active=$has -and (!$r.done)
   $progress=if($active -and $r.subtasks.Count){StepSummary $r}
   $script:hasSteps=$progress.total -gt 0 -and !$script:justDone
@@ -2021,7 +2028,7 @@ try{
    $script:todayDoneCnt=$daily.done;$script:todayTotalCnt=$daily.done+$daily.left
    $tStats.Text="已完成 $($daily.done) / $script:todayTotalCnt"
   }
-  $planTime.Text=if($daily.left){"今天 $($daily.left) 项  ·  预计 $($daily.minutes) 分钟"}elseif($daily.done){'今天的计划已完成'}else{'选中待办，按 T 加到今天'}
+  $planTime.Text=if($daily.left){"今天 $($daily.left) 项  ·  预计 $($daily.minutes) 分钟"}elseif($daily.done){'今天的计划已完成'}elseif($script:singleMode){'点「今天」加入计划'}else{'选中待办，按 T 加到今天'}
   $midnight=(Get-Date).Date
   $dayStart=TicksToEpochMs ($midnight.ToUniversalTime().Ticks)
   $script:dayShown=$midnight
@@ -2060,7 +2067,9 @@ try{
    else{$true}
   })
   $script:refreshingList=$true
-  $taskList.BeginUpdate();$taskList.Items.Clear()
+  $taskList.BeginUpdate()
+  try{
+  $taskList.Items.Clear()
   $selIdx=-1
   for($i=0;$i -lt $script:shown.Count;$i++){
    $r=$script:shown[$i]
@@ -2071,8 +2080,7 @@ try{
    $selIdx=[Math]::Min($script:deckIndex,$script:shown.Count-1)
   }
   if($selIdx -ge 0){$taskList.SelectedIndex=$selIdx}
-  $taskList.EndUpdate()
-  $script:refreshingList=$false
+  }finally{$taskList.EndUpdate();$script:refreshingList=$false}
   if($selIdx -ge 0){$script:selectedTaskId=$script:shown[$selIdx].id}
   $tEmpty.Text=if(!$script:rows.Count){'从一件小事开始，点「＋ 新建待办」或去待领池挑一件。'}elseif($script:taskFilter -eq 5){'在「全部」中选中待办，点「加到今天」或按 T。'}elseif($script:taskFilter -eq 4){'没有逾期的待办。'}else{'这里暂时没有待办，可切换到「全部」。'}
   if($query){$tEmpty.Text='当前筛选中没有匹配项。清空搜索，或切换到「全部」。'}
@@ -3069,6 +3077,7 @@ try{
  $stepUndo.Add_Click({ApplySelectedStep $true})
  $taskList.Add_KeyDown({
   param($sender,$e)
+  if($e.KeyCode -eq 'Enter' -and !$e.Control -and $taskList.SelectedIndex -ge 0 -and !$script:shown[$taskList.SelectedIndex].done){$e.SuppressKeyPress=$true;$deckToggle.PerformClick();return}
   if($e.Control -and $e.KeyCode -in @('Up','Down')){$e.SuppressKeyPress=$true;ShiftTask $(if($e.KeyCode -eq 'Up'){-1}else{1});return}
   if($e.KeyCode -eq 'T' -and !$e.Control -and !$e.Alt){$e.SuppressKeyPress=$true;ToggleDayPlan;return}
   if($e.Control -and $e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;ShowChecklist;return}
@@ -3113,6 +3122,9 @@ try{
    $taskList.Capture=$false
    $taskList.SelectedIndex=$idx
    return
+  }
+  if($script:tab -eq 'today' -and $script:singleMode -and $script:taskFilter -ne 3 -and $e.KeyCode -eq 'Escape' -and !$script:capOpen -and !$script:justDone -and !$findTask.Focused -and !$quickTitle.Focused){
+   $e.SuppressKeyPress=$true;$deckToggle.PerformClick();[void]$taskList.Focus();return
   }
   if($deckPanel.Visible -and $e.Alt -and $e.KeyCode -in @('Left','Right') -and !$capInput.Focused -and !$findTask.Focused -and !$quickTitle.Focused){
    $e.SuppressKeyPress=$true

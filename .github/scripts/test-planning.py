@@ -92,6 +92,14 @@ def deck():
         return {r["id"]: r for r in records("tasks")}
     first, second = "深度阅读与批注整理", "安静伸展与十分钟深呼吸"
     before = snapshot()
+    ui.press(**ui.row("切换到清单视图"))
+    ui.press(text=second)
+    ui.locate(text="‹ 返回清单")
+    ui.locate(**ui.row("开始专注 " + second))
+    ui.device("input", "keyevent", "KEYCODE_BACK")
+    ui.locate(**ui.row("当前清单视图"))
+    ui.press(text=first)
+    ui.press(text="‹ 返回清单")
     ui.press(**ui.row("切换到单项视图"))
     assert ui.locate(**ui.row("上一项")).get("enabled") == "false"
     node = ui.locate(text=first)

@@ -47,6 +47,26 @@ public class Main extends Activity {
     int todoFilter = 0;
     String deckTaskId = "";
     int deckIndex;
+    int returnScroll = -1;
+    boolean singleTaskMode() {
+        return returnScroll >= 0 || Store.settingsDb(this).getBoolean("singleTaskMode", false);
+    }
+
+    void inspectTask(JSONObject task) {
+        returnScroll = activeScroll.getScrollY();
+        deckTaskId = task.optString("id");
+        activeScroll.scrollTo(0, 0);
+        home();
+    }
+
+    void leaveTask() {
+        int y = returnScroll;
+        returnScroll = -1;
+        home();
+        activeScroll.post(() -> {
+            if (tab == 0 && returnScroll < 0) activeScroll.scrollTo(0, y);
+        });
+    }
     int setsSubTab = 0; // 0=待办集, 1=待领池
     int statsRangeMode = 0; // 0=日, 1=周, 2=月
     boolean journalCalendar, journalSearch, journalSessions;
@@ -580,6 +600,7 @@ public class Main extends Activity {
 
     void homeInner() {
         if (tab != 4) stopSoundPreview();
+        if (tab != 0) returnScroll = -1;
         int prevTab = lastScrollTab;
         boolean tabChanged = (prevTab != tab);
         lastScrollTab = tab;
@@ -831,7 +852,7 @@ public class Main extends Activity {
 
     void captureTask() {
         if (isFinishing() || isDestroyed()) return;
-        AlertDialog sheet = QuickCapture.sheet(this, th, Store.settingsDb(this).getBoolean("singleTaskMode", false) ? deckTaskId : "", filterSetId, todoFilter == TaskQueue.TODAY ? Store.todayDate() : "", () -> {
+        AlertDialog sheet = QuickCapture.sheet(this, th, singleTaskMode() ? deckTaskId : "", filterSetId, todoFilter == TaskQueue.TODAY ? Store.todayDate() : "", () -> {
             if (todoFilter != TaskQueue.TODAY) todoFilter = 0;
             home();
         });
@@ -2146,6 +2167,7 @@ public class Main extends Activity {
 
     boolean canGoBackInternally() {
         if (showingCrashReport) return false;
+        if (tab == 0 && returnScroll >= 0) return true;
         if (tab == 3 && (journalCalendar || journalSearch)) return true;
         if (filterSetId != null && !filterSetId.isEmpty()) return true;
         if (tab == 0 && todoFilter != 0) return true;
@@ -2199,6 +2221,7 @@ public class Main extends Activity {
 
     @Override public void onBackPressed() {
         if (!showingCrashReport) {
+            if (tab == 0 && returnScroll >= 0) { leaveTask(); return; }
             if (tab == 3 && (journalCalendar || journalSearch)) {
                 journalCalendar = journalSearch = false;
                 home();

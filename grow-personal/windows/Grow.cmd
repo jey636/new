@@ -604,7 +604,7 @@ function FmtRange([int]$mins){
  return ('{0:HH:mm}-{1:HH:mm}' -f $startAt,$endAt)
 }
 # Durable JSON store helpers (atomic replace with .bak fallback & .corrupt-* preservation)
-function LoadTasks([string]$path){
+function LoadTasks([string]$path,[switch]$PreserveFields){
  if(!(Test-Path -LiteralPath $path)){return}
  $raw=[IO.File]::ReadAllText($path,[Text.Encoding]::UTF8)
  if(!$raw.Trim()){throw '任务数据文件为空'}
@@ -613,6 +613,7 @@ function LoadTasks([string]$path){
  $rows=@($parsed)
  foreach($r in $rows){
   if($null -eq $r -or !$r.id -or !$r.end -or $null -eq $r.leads){throw '记录缺少必要字段'}
+  if($PreserveFields){continue}
   if(!$r.PSObject.Properties['topic']){$r|Add-Member -NotePropertyName topic -NotePropertyValue '行动'}
   if(!$r.PSObject.Properties['slot']){$r|Add-Member -NotePropertyName slot -NotePropertyValue 'day'}
   if(!$r.PSObject.Properties['focused']){$r|Add-Member -NotePropertyName focused -NotePropertyValue $false}
@@ -621,10 +622,10 @@ function LoadTasks([string]$path){
  $rows
 }
 $script:loadNote=$null
-function Records([switch]$ReadOnly){
- try{return @(LoadTasks $db)}catch{$why=$_.Exception.Message}
+function Records([switch]$ReadOnly,[switch]$PreserveFields){
+ try{return @(LoadTasks $db -PreserveFields:$PreserveFields)}catch{$why=$_.Exception.Message}
  $bak="$db.bak";$fromBak=$null
- if(Test-Path -LiteralPath $bak){try{$fromBak=@(LoadTasks $bak)}catch{$fromBak=$null}}
+ if(Test-Path -LiteralPath $bak){try{$fromBak=@(LoadTasks $bak -PreserveFields:$PreserveFields)}catch{$fromBak=$null}}
  if($ReadOnly){Log ('tasks.json unreadable: {0}; backup usable={1}' -f $why,($null -ne $fromBak));if($fromBak){return $fromBak};return}
  $saved=$db+'.corrupt-'+(Get-Date -Format 'yyyyMMdd-HHmmss')
  Copy-Item -LiteralPath $db -Destination $saved -Force
@@ -729,6 +730,12 @@ function NextPlanDay([string]$day){
  $culture=[Globalization.CultureInfo]::InvariantCulture
  return [datetime]::ParseExact($day,'yyyy-MM-dd',$culture).AddDays(1).ToString('yyyy-MM-dd',$culture)
 }
+function IsPreviousPlan($task,[string]$today){
+ $date=$task.plannedDate
+ if($task.done -or $date -isnot [string] -or !$date -or $date -ge $today){return $false}
+ $parsed=[datetime]::MinValue
+ return [datetime]::TryParseExact($date,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$parsed)
+}
 function PlanMinutes($r){
  $n=0
  if(![int]::TryParse([string]$r.focusMins,[ref]$n) -or $n -le 0){return 25}
@@ -737,7 +744,8 @@ function PlanMinutes($r){
 function SaveDayDraft([string]$day,$original,$draft){
  if($day -ne (TodayKey)){throw '日期已变化，请重新安排。'}
  $next=NextPlanDay $day
- $rows=@(Records)
+ # Keep older records sparse when changing just the planned date.
+ $rows=@(Records -PreserveFields)
  $byId=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
  foreach($task in $rows){$byId.Add($task.id,$task)}
  $changed=0
@@ -749,6 +757,7 @@ function SaveDayDraft([string]$day,$original,$draft){
   $item=$byId[$old.id]
   if(!$item -or $item.done -or [string]$item.plannedDate -ne [string]$old.plannedDate){throw '任务已变化，请重新安排。'}
   if(!$target){$item.PSObject.Properties.Remove('plannedDate')}
+  elseif($item.PSObject.Properties['plannedDate']){$item.plannedDate=$target}
   else{$item|Add-Member -NotePropertyName plannedDate -NotePropertyValue $target -Force}
   $changed++
  }
@@ -1174,7 +1183,7 @@ try{
  }
  # ---- Main Calm Desktop Shell (Fluent 2 Inspired Left Rail + Borderless Paper Canvas) ----
  $form=New-Object Windows.Forms.Form
- $form.Text='向内生长 v1.6.1 · 个人专注、规划与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
+ $form.Text='向内生长 v1.6.2 · 个人专注、规划与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
  $form.FormBorderStyle='Sizable';$form.MaximizeBox=$true;$form.MinimumSize=$form.Size;$form.BackColor=$C_REC;$form.ForeColor=$C_INK;$form.KeyPreview=$true
  $form.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  function SetDoubleBuffered($c){
@@ -1203,7 +1212,7 @@ try{
  $side=New-Object Windows.Forms.Panel;$side.SetBounds(0,0,192,668);$side.BackColor=$C_REC;$form.Controls.Add($side)
  $brandMark=New-Object Windows.Forms.Panel;$brandMark.SetBounds(18,22,4,30);$brandMark.BackColor=$C_ACCENT;$side.Controls.Add($brandMark)
  $brandLbl=AddCtrl $side Label '向内生长' 30 20 140 22;$brandLbl.ForeColor=$C_INK;$brandLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',12,[Drawing.FontStyle]::Bold)
- $brandSub=AddCtrl $side Label 'v1.6.1 静谧专注与规划' 30 42 140 16;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ $brandSub=AddCtrl $side Label 'v1.6.2 静谧专注与规划' 30 42 140 16;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
 
  $navRail=New-Object Windows.Forms.Panel;$navRail.SetBounds(10,82,3,20);$navRail.BackColor=$C_ACCENT;$side.Controls.Add($navRail)
  $navToday=AddCtrl $side Button '  待办' 16 74 160 36;$navToday.TextAlign='MiddleLeft';$navToday.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
@@ -1454,6 +1463,9 @@ try{
  })
  $tSep=New-Object Windows.Forms.Panel;$tSep.SetBounds(32,210,664,1);$tSep.BackColor=$C_LINE;$pnlToday.Controls.Add($tSep)
 
+ $reviewPrevious=AddCtrl $pnlToday Button '' 32 243 664 30
+ $reviewPrevious.Visible=$false
+ $reviewPrevious.Add_Click({ShowDayPlanner -Review})
  $taskList=AddCtrl $pnlToday ListBox '' 32 216 664 342
  $taskList.BorderStyle='None';$taskList.BackColor=$C_CANVAS;$taskList.DrawMode='OwnerDrawFixed';$taskList.ItemHeight=60;$taskList.IntegralHeight=$false
  $tEmpty=AddCtrl $pnlToday Label '手头很清净。可点左侧「待领池」挑一件微行动，或新建一条带提醒的任务。' 48 340 632 42
@@ -1485,9 +1497,14 @@ try{
  function FitDeck{
   $h=$deckPanel.Height
   $compact=$h -lt 205
-  $deckTitle.Top=if($compact){51}else{66}
+  # Capture and steps can leave only one line below the navigation buttons.
+  $inline=$h -lt 111
+  $deckTitle.Width=if($inline){$deckPanel.Width-295}else{$deckPanel.Width-39}
+  $deckMeta.Left=if($inline){$deckTitle.Right+12}else{20}
+  $deckMeta.Width=$deckPanel.Width-$deckMeta.Left-21
+  $deckTitle.Top=if($inline){48}elseif($compact){51}else{66}
   $deckTitle.Height=if($compact){34}else{65}
-  $deckMeta.Top=$deckTitle.Bottom+4
+  $deckMeta.Top=if($inline){54}else{$deckTitle.Bottom+4}
   $deckHint.Visible=$h -ge 244
   $deckHint.Top=$h-34
   $deckNote.Top=$deckMeta.Bottom+12
@@ -1834,7 +1851,7 @@ try{
   $subTxt=('{0}  ·  {1}' -f $r.topic,$slotTxt)
   if(!$r.done -and $r.plannedDate -eq $script:dateKey){$subTxt='今天  ·  '+$subTxt}
   elseif(!$r.done -and $r.plannedDate -eq $script:tomorrowKey){$subTxt='明天  ·  '+$subTxt}
-  elseif(!$r.done -and $r.plannedDate -and $r.plannedDate -lt $script:dateKey){$subTxt='之前未完成  ·  '+$subTxt}
+  elseif(IsPreviousPlan $r $script:dateKey){$subTxt='之前未完成  ·  '+$subTxt}
   if($hasEnd){$subTxt+=('  ·  截止 {0:MM-dd HH:mm}' -f $at)}
   if($r.subtasks.Count){
    $progress=StepSummary $r
@@ -1939,7 +1956,7 @@ try{
   $yOff=if($script:capOpen){140}else{0}
   $tFltPanel.Top=205+$yOff
   $tSep.Top=237+$yOff
-  $taskList.Top=243+$yOff
+  $reviewPrevious.Top=243+$yOff
   FitTaskList
  }
  function SetCaptureOpen([bool]$open){
@@ -1973,6 +1990,9 @@ try{
   $showBoth=(InSingleView) -and $null -ne $script:justDone -and $script:shown.Count -gt 0
   $doneBanner.Top=if($showBoth){$actBar.Top-$doneBanner.Height-6}else{$actBar.Top}
   $boundary=if($showBoth){$doneBanner.Top}elseif($script:hasSteps){$stepBar.Top}else{$actBar.Top}
+  $showPrevious=$script:previousCount -gt 0 -and ($script:taskFilter -in 0,5)
+  $reviewPrevious.Visible=$showPrevious
+  $taskList.Top=if($showPrevious){$reviewPrevious.Bottom+4}else{$reviewPrevious.Top}
   $taskList.Height=$boundary-$taskList.Top-8
   $deckPanel.Bounds=$taskList.Bounds
   $tEmpty.Top=$taskList.Top+[int](($taskList.Height-$tEmpty.Height)/2)
@@ -2039,6 +2059,8 @@ try{
   $script:dateKey=TodayKey
   $script:tomorrowKey=NextPlanDay $script:dateKey
   $daily=PlanSummary $script:rows $script:dateKey
+  $script:previousCount=@($script:rows | Where-Object {IsPreviousPlan $_ $script:dateKey}).Count
+  $reviewPrevious.Text="之前未完成 $script:previousCount 项    ·    重新安排  ›"
   $tH1.Text=if($script:taskFilter -eq 5){'今天的计划'}else{'待办'}
   $tStats.Text="已完成 $doneCnt / $($script:rows.Count)"
   if($script:taskFilter -eq 5){
@@ -2099,7 +2121,7 @@ try{
   if($selIdx -ge 0){$taskList.SelectedIndex=$selIdx}
   }finally{$taskList.EndUpdate();$script:refreshingList=$false}
   if($selIdx -ge 0){$script:selectedTaskId=$script:shown[$selIdx].id}
-  $tEmpty.Text=if(!$script:rows.Count){'从一件小事开始，点「＋ 新建待办」或去待领池挑一件。'}elseif($script:taskFilter -eq 5){'在「全部」中选中待办，点「加到今天」或按 T。'}elseif($script:taskFilter -eq 4){'没有逾期的待办。'}else{'这里暂时没有待办，可切换到「全部」。'}
+  $tEmpty.Text=if(!$script:rows.Count){'从一件小事开始，点「＋ 新建待办」或去待领池挑一件。'}elseif($script:taskFilter -eq 5){'今天没有待办。点这里从清单里挑选。'}elseif($script:taskFilter -eq 4){'没有逾期的待办。'}else{'这里暂时没有待办，可切换到「全部」。'}
   if($query){$tEmpty.Text='当前筛选中没有匹配项。清空搜索，或切换到「全部」。'}
   $tEmpty.Visible=($script:shown.Count -eq 0)
   if($tEmpty.Visible){$tEmpty.BringToFront()}
@@ -2161,6 +2183,7 @@ try{
   $form.BackColor=$C_REC;$form.ForeColor=$C_INK
   $side.BackColor=$C_REC;$brandMark.BackColor=$C_ACCENT;$brandLbl.ForeColor=$C_INK;$brandSub.ForeColor=$C_MUTED;$navRail.BackColor=$C_ACCENT
   StyleBtn $planOpen $C_ACCENT_SOFT $C_ACCENT $null
+  StyleBtn $reviewPrevious $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $planCenterBtn $C_CARD $C_ACCENT $C_LINE
   $quickLabel.ForeColor=$C_INK;$quickHelp.ForeColor=$C_MUTED
   $quickTitle.BackColor=$C_CARD;$quickTitle.ForeColor=$C_INK
@@ -2841,17 +2864,24 @@ try{
      $idx -eq $sender.SelectedIndex -and $script:shown[$idx].id -ceq $script:checkPressed){ToggleSelectedTask}
   $script:checkPressed=$null
  })
- function ShowDayPlanner{
+ function ShowDayPlanner([switch]$Review){
   $source=@(OrderedTasks @(Records)|Where-Object {!$_.done})
-  if(!$source.Count){ShowTaskDialog $null;return}
   $today=TodayKey
   $dates=@($today,(NextPlanDay $today))
   $labels=@('今天','明天')
   $draft=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
-  foreach($task in $source){$draft[$task.id]=[string]$task.plannedDate}
+  # Keep the review set fixed across draft edits. Totals still include every active task.
+  $previousDates=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+  foreach($task in $source){
+   $draft[$task.id]=[string]$task.plannedDate
+   if($Review -and (IsPreviousPlan $task $today)){$previousDates[$task.id]=$task.plannedDate}
+  }
+  if($Review -and !$previousDates.Count){RefreshToday;return}
+  if(!$source.Count){ShowTaskDialog $null;return}
   $view=@{filter=-1;offset=0;rows=@()}
   $planner=New-Object Windows.Forms.Form
-  $planner.Text='安排待办';$planner.StartPosition='CenterParent';$planner.FormBorderStyle='FixedDialog'
+  $planner.Text=if($Review){"之前未完成 $($previousDates.Count) 项 · 重新安排"}else{'安排待办'}
+  $planner.StartPosition='CenterParent';$planner.FormBorderStyle='FixedDialog'
   $planner.ClientSize=New-Object Drawing.Size(568,552);$planner.Font=$form.Font
   $planner.MinimizeBox=$false;$planner.MaximizeBox=$false
   $planner.BackColor=$C_CANVAS;$planner.ForeColor=$C_INK
@@ -2895,7 +2925,7 @@ try{
      param($sender,$eventArgs)
      $key=$view.rows[$view.offset+$sender.Tag.slot].id
      $target=$dates[$sender.Tag.day]
-     $draft[$key]=if($draft[$key] -eq $target){''}else{$target}
+     $draft[$key]=if($draft[$key] -ne $target){$target}elseif($Review){$previousDates[$key]}else{''}
      UpdatePlanner
     })
     $choices+=$b
@@ -2906,13 +2936,21 @@ try{
     $area.Add_Click({
      param($sender,$eventArgs)
      $key=$view.rows[$view.offset+$sender.Tag].id
-     $draft[$key]=if($draft[$key] -eq $dates[0]){$dates[1]}elseif($draft[$key] -eq $dates[1]){''}else{$dates[0]}
+     $draft[$key]=if($draft[$key] -eq $dates[0]){$dates[1]}elseif($draft[$key] -ne $dates[1]){$dates[0]}elseif($Review){$previousDates[$key]}else{''}
      UpdatePlanner
     })
    }
    $slots+=@{panel=$line;caption=$caption;hint=$hint;choices=$choices}
   }
   $advice=AddCtrl $planner Label '' 20 454 530 26
+  if($Review){
+   $addAllToday=AddCtrl $planner Button '全部加入今天' 20 494 270 38
+   StyleBtn $addAllToday $C_ACCENT_SOFT $C_ACCENT $null
+   $addAllToday.Add_Click({
+    foreach($row in $view.rows){$draft[$row.id]=$dates[0]}
+    UpdatePlanner
+   })
+  }
   $dismissPlan=AddCtrl $planner Button '取消' 306 494 94 38
   $savePlan=AddCtrl $planner Button '保存计划' 410 494 138 38
   StyleBtn $dismissPlan $C_CARD $C_SUB $C_LINE
@@ -2920,19 +2958,34 @@ try{
   $dismissPlan.DialogResult=[Windows.Forms.DialogResult]::Cancel
   $planner.CancelButton=$dismissPlan
   function UpdatePlanner{
-   $counts=@(0,0);$minutes=@(0,0);$warnings=0
+   $counts=@(0,0);$minutes=@(0,0);$warnings=0;$changed=0;$extra=0
    $query=$queryBox.Text.Trim()
    $view.rows=@(foreach($r in $source){
     $day=$draft[$r.id]
+    $edited=$day -ne [string]$r.plannedDate
+    if($edited){
+     $changed++
+     if($day -eq $today){$extra+=PlanMinutes $r}
+    }
     for($j=0;$j -lt 2;$j++){
      if($day -ne $dates[$j]){continue}
      $counts[$j]++
      $minutes[$j]+=PlanMinutes $r
-     if((HasTaskDeadline $r) -and [datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime().ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture) -lt $day){$warnings++}
+     if((!$Review -or $edited) -and (HasTaskDeadline $r) -and [datetime]::new([long]$r.end,[DateTimeKind]::Utc).ToLocalTime().ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture) -lt $day){$warnings++}
     }
+    if($Review -and !$previousDates.ContainsKey($r.id)){continue}
     if(($view.filter -lt 0 -or $day -eq $dates[$view.filter]) -and (MatchesTask $r $query)){$r}
    })
-   $advice.Text=if($warnings){"$warnings 项安排在截止日之后，原提醒不变。"}else{'点任务切换今天、明天或不排期。截止时间和提醒不变。'}
+   if($Review){
+    $savePlan.Enabled=$changed -gt 0
+    $addAllToday.Enabled=$view.rows.Count -gt 0
+    $addAllToday.Text=if($query -or $view.filter -ge 0){"将匹配的 $($view.rows.Count) 项加入今天"}else{'全部加入今天'}
+   }
+   $advice.Text=if($warnings){"$warnings 项安排在截止日之后，原提醒不变。"}elseif($Review){'点任务切换今天、明天或原日期。保存后生效，截止和提醒不变。'}else{'点任务切换今天、明天或不排期。截止时间和提醒不变。'}
+   if($Review -and $changed){
+    $suffix=if($warnings){"$warnings 项晚于截止日，提醒不变"}else{'截止和提醒不变'}
+    $advice.Text="已调整 $changed 项 · 今天增加 $extra 分钟 · $suffix"
+   }
    $advice.ForeColor=if($warnings){$C_URGENT}else{$C_SUB}
    for($j=0;$j -lt 2;$j++){
     $b=$totals[$j]
@@ -2958,7 +3011,8 @@ try{
      $detail+='  ·  '+$due.ToString('MM-dd HH:mm')+' 截止'
      if($due -le (Get-Date) -or $due.ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture) -lt $day){$slot.hint.ForeColor=$C_URGENT}
     }
-    if($day -and $day -lt $today){$detail+='  ·  之前未完成'}
+    if($Review){$detail+='  ·  原计划 '+$previousDates[$r.id]}
+    elseif($day -and $day -lt $today -and (IsPreviousPlan $r $today)){$detail+='  ·  之前未完成'}
     elseif($day -gt $dates[1]){$detail+='  ·  '+$day}
     $slot.hint.Text=$detail
     for($j=0;$j -lt 2;$j++){
@@ -2980,7 +3034,8 @@ try{
   UpdatePlanner
   try{
    if($planner.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){
-    $script:taskFilter=if($draft.ContainsValue($today)){5}else{0}
+    if(!$Review){$script:taskFilter=if($draft.ContainsValue($today)){5}else{0}}
+    elseif(@($previousDates.Keys | Where-Object {$draft[$_] -eq $today}).Count){$script:taskFilter=5}
     $script:justDone=$null
     $findTask.Clear()
     SwitchTab 'today'
@@ -3798,12 +3853,13 @@ try{
    $actEdit,$actDel,$actDone,$actToExp,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pAddTpl,$pClaimDay,$pClaimEve,$jReflBtn,$jNewBtn,$jDelBtn,$jEditBtn,$jRead)){
   $ctrl.Anchor='Top,Right'
  }
- foreach($ctrl in @($capRest,$capRestLbl,$capCard,$capInput,$capSep,$focusStrip,$focusTitle,$tFltPanel,$findTask,$tSep,$tEmpty,
+ foreach($ctrl in @($capRest,$capRestLbl,$capCard,$capInput,$capSep,$focusStrip,$focusTitle,$tFltPanel,$findTask,$tSep,$reviewPrevious,
    $doneBannerLbl,$pSep,$jSep,$jSearchBox,$jEmpty)){$ctrl.Anchor='Top,Left,Right'}
+ $tEmpty.Anchor='Left,Right'
  $script:exps=@(LoadExperiences)
  $script:pool=@(LoadPool)
  ApplyTheme $script:themeKey
- SetStatus '向内生长 v1.6.1 · 退出窗口后由 Windows 任务计划程序准点提醒 · Ctrl+G 每日与长期规划 · Ctrl+N 新建 · Ctrl+R 今日复盘'
+ SetStatus '向内生长 v1.6.2 · 退出窗口后由 Windows 任务计划程序准点提醒 · Ctrl+G 每日与长期规划 · Ctrl+N 新建 · Ctrl+R 今日复盘'
  $deadlineTimer=New-Object Windows.Forms.Timer
  $deadlineTimer.Interval=60000
  $deadlineTimer.Add_Tick({

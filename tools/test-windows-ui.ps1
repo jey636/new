@@ -24,6 +24,37 @@ $plannerProbe = @'
 $pattern = "  SyncPcTab`n  [void]`$d.ShowDialog(`$form)"
 if(!$body.Contains($pattern)){throw 'Planner entry point missing'}
 $body = $body.Replace($pattern, "  SyncPcTab`n" + $plannerProbe)
+$reviewProbe = @'
+   $planner.Show($form)
+   if(!$Review -or $view.rows.Count -ne 7 -or $pageNum.Text -ne '1/2' -or $addAllToday.Text -ne '全部加入今天'){throw 'Wrong review scope'}
+   if($savePlan.Enabled){throw 'No changes yet'}
+   if($totals[0].Text -notlike '*1 项*40 分钟' -or $totals[1].Text -notlike '*1 项*30 分钟'){throw 'Missing existing plans'}
+   $nextPage.PerformClick()
+   if($slots[0].caption.Text -ne '旧计划7'){throw 'Missing second page'}
+   $prevPage.PerformClick()
+   $queryBox.Text='旧计划2'
+   if($addAllToday.Text -notlike '*匹配*1 项*'){throw 'Bulk scope unclear'}
+   $addAllToday.PerformClick()
+   if(!$savePlan.Enabled -or $advice.Text -notlike '*今天增加 10 分钟*'){throw 'Missing projected work'}
+   if($draft['p2'] -ne $today -or $totals[0].Text -notlike '*2 项*50 分钟'){throw 'Search escaped scope'}
+   $slots[0].choices[0].PerformClick()
+   if($draft['p2'] -ne '2001-01-02'){throw 'Deselect lost original date'}
+   $queryBox.Clear()
+   $onClick=[Windows.Forms.Control].GetMethod('OnClick',[Reflection.BindingFlags]'Instance,NonPublic')
+   foreach($expectedDay in @($today,$dates[1],'2001-01-01')){
+     [void]$onClick.Invoke($slots[0].caption,@([EventArgs]::Empty))
+     if($draft['p1'] -ne $expectedDay){throw 'Row cycle lost original date'}
+   }
+   $addAllToday.PerformClick()
+   if($view.rows.Count -ne 7 -or $draft['p7'] -ne $today -or $totals[0].Text -notlike '*8 项*110 分钟'){throw 'Bulk missed a page or hid a row'}
+   $slots[0].choices[1].PerformClick()
+   if($totals[1].Text -notlike '*2 项*40 分钟' -or [IO.File]::ReadAllText($db) -cne $script:beforeReview){throw 'Incorrect totals or premature write'}
+   if($script:cancelReview){$dismissPlan.PerformClick()}else{$savePlan.PerformClick()}
+   if($planner.DialogResult -eq [Windows.Forms.DialogResult]::OK){
+'@
+$pattern = '   if($planner.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){'
+if(!$body.Contains($pattern)){throw 'Day planner entry point missing'}
+$body = $body.Replace($pattern, $reviewProbe)
 $probe = @'
  function Sweep { return 0 }
  function PointerEvent($ctrl,$evt,[int]$x,[int]$y){
@@ -111,7 +142,50 @@ $probe = @'
    $planCenterBtn.PerformClick()
    $today = GetDailyPlan (TodayKey)
    if($today.focus -ne '离开时继续保存' -or $today.reflection -cne $longBody){throw 'Planner close did not persist changes'}
-   Write-Host "WINFORMS_PASS task=3 deck=ok click=ok drag=ok themes=$($thBtns.Count) journal_chars=$($longBody.Length) planner=ok"
+   $navToday.PerformClick()
+   $dayKey=TodayKey
+   $nextKey=NextPlanDay $dayKey
+   $oldEnd=[datetime]::UtcNow.AddDays(-2).Ticks.ToString()
+   $fixture=@(foreach($n in 1..7){
+     [pscustomobject]@{id="p$n";title="旧计划$n";sortOrder=$n;plannedDate="2001-01-0$n";focusMins=10;done=$false;end=$oldEnd;hasDeadline=($n -eq 1);leads=@(15);subtasks=@(@{t='继续';d=$false});goalId='keep'}
+   })
+   $fixture+=@(
+     [pscustomobject]@{id='done';title='已完成';done=$true;plannedDate='2001-01-01';end=$oldEnd;leads=@()}
+     [pscustomobject]@{id='invalid';title='无效';plannedDate='2001-02-29';end=$oldEnd;leads=@()}
+     [pscustomobject]@{id='empty';title='空';plannedDate='';end=$oldEnd;leads=@()}
+     [pscustomobject]@{id='late';title='仅逾期';end=$oldEnd;leads=@(30)}
+     [pscustomobject]@{id='next';title='明天';plannedDate=$nextKey;focusMins=30;end=$oldEnd;leads=@()}
+   )
+   WriteRecords $fixture
+   $tFltBtns[5].PerformClick()
+   if(!$tEmpty.Visible -or !$reviewPrevious.Visible -or $reviewPrevious.Text -notlike '之前未完成 7 项*' -or $reviewPrevious.Bottom -gt $tEmpty.Top){throw 'Empty Today review failed'}
+   $fixture+=[pscustomobject]@{id='now';title='今天';plannedDate=$dayKey;focusMins=40;end=$oldEnd;leads=@()}
+   WriteRecords $fixture
+   $script:beforeReview=[IO.File]::ReadAllText($db)
+   $tFltBtns[0].PerformClick()
+   $taskList.SelectedIndex=0
+   SetCaptureOpen $true
+   $initialSize=$form.Size
+   foreach($size in @([Drawing.Size]::new(1024,750),$initialSize)){
+     $form.Size=$size
+     $form.Refresh()
+     if(!$reviewPrevious.Visible -or !$stepBar.Visible -or $reviewPrevious.Top -le $tSep.Bottom -or $reviewPrevious.Bottom -gt $taskList.Top -or $taskList.Bottom -gt $stepBar.Top -or $reviewPrevious.Width -ne $taskList.Width){throw 'Review overlaps capture, steps or list'}
+   }
+   $deckToggle.PerformClick()
+   if(!$deckPanel.Visible -or $reviewPrevious.Bottom -gt $deckPanel.Top -or $deckMeta.Bottom -gt $deckPanel.Height -or $deckPanel.Bottom -gt $stepBar.Top){throw 'Review overlaps compact deck'}
+   $deckToggle.PerformClick()
+   SetCaptureOpen $false
+   $script:cancelReview=$true
+   $reviewPrevious.PerformClick()
+   if([IO.File]::ReadAllText($db) -cne $script:beforeReview){throw 'Cancel changed tasks'}
+   $tFltBtns[5].PerformClick()
+   $script:cancelReview=$false
+   $reviewPrevious.PerformClick()
+   $expected=$script:beforeReview | ConvertFrom-Json
+   $expected[0].plannedDate=$nextKey
+   foreach($n in 1..6){$expected[$n].plannedDate=$dayKey}
+   if($reviewPrevious.Visible -or $script:shown.Count -ne 7 -or [IO.File]::ReadAllText($db) -cne (ConvertTo-Json -InputObject $expected -Depth 8)){throw 'Review changed unrelated fields or missed dates'}
+   Write-Host "WINFORMS_PASS review=ok task=3 deck=ok click=ok drag=ok themes=$($thBtns.Count) journal_chars=$($longBody.Length) planner=ok"
  } finally {
    $form.Dispose()
    $deadlineTimer.Dispose()

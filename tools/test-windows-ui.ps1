@@ -35,7 +35,38 @@ $probe = @'
    $quickEnd.PerformClick()
    $savedTasks = @(Records)
    if ($savedTasks.Count -ne 1 -or $savedTasks[0].title -ne '周五整理读书笔记') { throw 'Quick task was not persisted' }
+   $quickTitle.Text = '会议 & 复盘'
+   $quickEnd.PerformClick()
+   $taskList.SelectedIndex = 0
+   $ids = ($script:shown.id -join ',')
+   $deckToggle.PerformClick()
+   if (!$deckPanel.Visible -or $taskList.Visible -or $deckPrev.Enabled -or !(LoadSingleMode)) { throw 'Single view failed' }
+   $deckNext.PerformClick()
+   if ($deckTitle.Text -cne '会议 & 复盘' -or $deckNext.Enabled) { throw 'Single navigation failed' }
+   $deckTomorrow.PerformClick()
+   $second = @(OrderedTasks @(Records))[1]
+   if ($second.plannedDate -ne (NextPlanDay (TodayKey)) -or $ids -ne ($script:shown.id -join ',')) { throw 'Reschedule changed order' }
+   $deckClear.PerformClick()
+   if (@(OrderedTasks @(Records))[1].plannedDate) { throw 'Cannot clear planned date' }
+   $actDone.PerformClick()
+   if (!$doneBanner.Visible -or $deckTitle.Text -ne '周五整理读书笔记') { throw 'Completion did not advance' }
+   $doneBannerUndo.PerformClick()
+   if ($deckTitle.Text -ne '会议 & 复盘' -or $ids -ne ($script:shown.id -join ',')) { throw 'Undo lost selection' }
+   $deckToday.PerformClick()
+   $tFltBtns[5].PerformClick()
+   if ($script:shown.Count -ne 1) { throw 'Today filter failed' }
+   $deckTomorrow.PerformClick()
+   if ($deckPanel.Visible -or !$tEmpty.Visible) { throw 'Stale single after rescheduling' }
+   $tFltBtns[0].PerformClick()
+   $deckPrev.PerformClick()
+   $deckNext.PerformClick()
+   $quickTitle.Text = '下一步'
+   $quickNext.PerformClick()
+   if (@(OrderedTasks @(Records))[2].title -ne '下一步') { throw 'Quick capture lost anchor' }
    SetCaptureOpen $true
+   if ($deckPanel.Bottom -gt $actBar.Top -or $deckMeta.Bottom -gt $deckPanel.Height) { throw 'Compact layout overlaps' }
+   $deckToggle.PerformClick()
+   if (!$taskList.Visible -or (LoadSingleMode)) { throw 'Return to list failed' }
    if (!$capInput.Visible) { throw 'Capture not expanded' }
    $longBody = ("这段记录需要完整保存。`r`n" * 300) + '最后一行'
    $capInput.Text = $longBody
@@ -57,7 +88,7 @@ $probe = @'
    $planCenterBtn.PerformClick()
    $today = GetDailyPlan (TodayKey)
    if($today.focus -ne '离开时继续保存' -or $today.reflection -cne $longBody){throw 'Planner close did not persist changes'}
-   Write-Host "WINFORMS_PASS task=1 themes=$($thBtns.Count) journal_chars=$($longBody.Length) planner=ok"
+   Write-Host "WINFORMS_PASS task=3 deck=ok themes=$($thBtns.Count) journal_chars=$($longBody.Length) planner=ok"
  } finally {
    $form.Dispose()
    $deadlineTimer.Dispose()

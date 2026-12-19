@@ -20,6 +20,7 @@ public class TabTodo {
         ArrayList<JSONObject> records = m.loadAllTasks();
         ArrayList<JSONObject> active = new ArrayList<>();
         ArrayList<JSONObject> doneList = new ArrayList<>();
+        int pending = 0, pendingMins = 0;
         int plannedDone = 0, cntAll = 0, cntHabit = 0, cntRem = 0, todayDone = 0, planned = 0, minutesLeft = 0;
         String today = Store.todayDate();
         for (JSONObject t : records) {
@@ -33,6 +34,7 @@ public class TabTodo {
                 JSONArray ls = t.optJSONArray("leads");
                 boolean isR = ls != null && ls.length() > 0 && t.optBoolean("hasDeadline", true);
                 cntAll++;
+                if (DayPlan.earlier(t, today)) { pending++; pendingMins += DayPlan.minutes(t); }
                 if (isH) cntHabit++;
                 if (isR) cntRem++;
                 if (today.equals(t.optString("plannedDate"))) {
@@ -188,6 +190,23 @@ public class TabTodo {
 
 
         boolean dayView = m.todoFilter == TaskQueue.TODAY;
+        if (pending > 0 && (m.todoFilter == 0 || dayView) && m.returnScroll < 0) {
+            LinearLayout resume = new LinearLayout(m);
+            resume.setGravity(Gravity.CENTER_VERTICAL);
+            resume.setPadding(m.dp(14), m.dp(10), m.dp(14), m.dp(10));
+            resume.setMinimumHeight(m.dp(52));
+            resume.setBackground(m.ripple(m.ACCENT_SOFT, 0, 16, 0x1A808080));
+            resume.setOnClickListener(v -> DayPlan.open(m, true));
+            String label = "之前未完成 " + pending + " 项";
+            resume.setContentDescription(label + "，重新安排");
+            LinearLayout detail = new LinearLayout(m);
+            detail.setOrientation(LinearLayout.VERTICAL);
+            resume.addView(detail, new LinearLayout.LayoutParams(0, -2, 1));
+            m.text(detail, label, 14, m.INK, true);
+            m.text(detail, "预计 " + Store.formatDurationCn(pendingMins), 12, m.SUB, false);
+            m.text(resume, "重新安排  ›", 13, m.ACCENT, true);
+            m.page.addView(resume, m.vParams(0, 10));
+        }
         if (dayView && planned > 0) {
             m.text(m.page, "今天还剩 " + planned + " 项  ·  预计 " + Store.formatDurationCn(minutesLeft), 13, m.SUB, true)
                 .setPadding(m.dp(3), 0, 0, m.dp(9));

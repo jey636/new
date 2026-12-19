@@ -98,6 +98,7 @@ final class TaskQueue {
             if (raw == null) throw new JSONException("任务已移除，请重新安排");
             JSONObject task = new JSONObject(raw);
             if (task.optBoolean("done")) throw new JSONException("任务已完成，请重新安排");
+            if (!old.optString("setId").equals(task.optString("setId"))) throw new JSONException("待办集已变化，请重新安排");
             if (!old.optString("plannedDate").equals(task.optString("plannedDate"))) throw new JSONException("计划已变化，请重新安排");
             if (!target.isEmpty()) task.put("plannedDate", target);
             else task.remove("plannedDate");

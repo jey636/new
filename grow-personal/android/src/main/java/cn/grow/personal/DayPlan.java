@@ -18,13 +18,20 @@ final class DayPlan {
         return java.time.LocalDate.parse(today).plusDays(1).toString();
     }
 
+    static boolean earlier(JSONObject t, String today) {
+        String date = t.optString("plannedDate");
+        if (t.optBoolean("done") || date.length() != 10 || date.compareTo(today) >= 0) return false;
+        try { return java.time.LocalDate.parse(date).getYear() > 0; }
+        catch (java.time.format.DateTimeParseException invalid) { return false; }
+    }
+
     static String prefix(JSONObject t) {
         String day = t.optString("plannedDate");
         if (day.isEmpty()) return "";
         String today = Store.todayDate();
         if (today.equals(day)) return "今天 · ";
         if (tomorrow(today).equals(day)) return "明天 · ";
-        return day.compareTo(today) < 0 ? "之前未完成 · " : day + " · ";
+        return earlier(t, today) ? "之前未完成 · " : day + " · ";
     }
 
     static void pick(Main m, JSONObject task) {
@@ -46,17 +53,32 @@ final class DayPlan {
         dialog.show();
     }
 
-    static void open(Main m) {
+    static void open(Main m) { open(m, false); }
+
+    static void open(Main m, boolean review) {
         String day = Store.todayDate(), next = tomorrow(day);
         ArrayList<JSONObject> tasks = TaskQueue.load(m, false);
-        tasks.removeIf(t -> !m.filterSetId.isEmpty() && !m.filterSetId.equals(t.optString("setId")));
+        Set<String> pending = new HashSet<>();
+        if (review) {
+            for (JSONObject t : tasks) {
+                if (earlier(t, day) && (m.filterSetId.isEmpty() || m.filterSetId.equals(t.optString("setId"))))
+                    pending.add(t.optString("id"));
+            }
+            if (pending.isEmpty()) { m.home(); m.note("之前的计划已经处理完了"); return; }
+        } else tasks.removeIf(t -> !m.filterSetId.isEmpty() && !m.filterSetId.equals(t.optString("setId")));
         if (tasks.isEmpty()) { m.todoFilter = TaskQueue.TODAY; m.home(); m.editTask(null); return; }
         Map<String, String> draft = new HashMap<>();
         for (JSONObject t : tasks) draft.put(t.optString("id"), t.optString("plannedDate"));
         LinearLayout panel = new LinearLayout(m);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(m.dp(16), m.dp(8), m.dp(16), m.dp(16));
-        m.text(panel, m.filterSetId.isEmpty() ? "安排待办" : "安排这个待办集", 19, m.INK, true);
+        LinearLayout heading = new LinearLayout(m);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        panel.addView(heading, m.vParams(0, 0));
+        TextView title = m.text(heading, review ? "之前未完成" : m.filterSetId.isEmpty() ? "安排待办" : "安排这个待办集", 19, m.INK, true);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        Button bulk = review ? m.styledButton(heading, "全部加入今天", m.ACCENT_SOFT, m.ACCENT, 0, 14, 10, 10, null) : null;
+        if (review) bulk.setMinimumHeight(m.dp(44));
         LinearLayout totals = new LinearLayout(m);
         panel.addView(totals, m.vParams(12, 10));
         TextView[] stats = new TextView[2];
@@ -99,7 +121,9 @@ final class DayPlan {
             try {
                 TaskQueue.applyPlan(m, day, tasks, draft);
                 dialog.dismiss();
-                m.todoFilter = draft.containsValue(day) ? TaskQueue.TODAY : 0;
+                boolean addedToday = review && pending.stream().anyMatch(id -> day.equals(draft.get(id)));
+                if (!review) m.todoFilter = draft.containsValue(day) ? TaskQueue.TODAY : 0;
+                else if (addedToday) m.todoFilter = TaskQueue.TODAY;
                 m.justCompleted = null;
                 m.activeScroll.scrollTo(0, 0);
                 m.home();
@@ -121,29 +145,48 @@ final class DayPlan {
 
             void refresh() {
                 int[] count = new int[2], mins = new int[2];
-                int conflicts = 0;
+                int conflicts = 0, changed = 0, extra = 0;
                 String term = search.getText().toString().trim().toLowerCase(Locale.ROOT);
                 shown.clear();
                 for (JSONObject t : tasks) {
-                    String target = draft.get(t.optString("id"));
+                    String id = t.optString("id"), target = draft.get(id);
+                    boolean edited = !target.equals(t.optString("plannedDate"));
+                    if (edited) {
+                        changed++;
+                        if (day.equals(target)) extra += minutes(t);
+                    }
                     for (int i = 0; i < 2; i++) if (dates[i].equals(target)) {
                         count[i]++;
                         mins[i] += minutes(t);
-                        if (conflicts(t, target)) conflicts++;
+                        if ((!review || edited) && conflicts(t, target)) conflicts++;
                     }
-                    if ((filter < 0 || dates[filter].equals(target)) &&
+                    if ((!review || pending.contains(id)) && (filter < 0 || dates[filter].equals(target)) &&
                         (term.isEmpty() || TaskSearch.searchable(t).contains(term))) shown.add(t);
                 }
                 for (int i = 0; i < 2; i++) {
                     TextView stat = stats[i];
                     stat.setText(labels[i] + "  " + count[i] + " 项\n" + Store.formatDurationCn(mins[i]));
                     stat.setSelected(i == filter);
+                    if (review) {
+                        stat.setContentDescription(labels[i] + "合计 " + count[i] + " 项 " + mins[i] + " 分钟");
+                        stat.setBackground(m.round(m.RECESSED, 0, 14));
+                        continue;
+                    }
                     stat.setBackground(m.round(i == filter ? m.ACCENT : m.ACCENT_SOFT, 0, 14));
                     stat.setTextColor(i == filter ? m.ON_ACCENT : m.ACCENT);
                     stat.setContentDescription((i == filter ? "显示全部" : "只看") + labels[i] + "计划");
                 }
                 help.setTextColor(conflicts > 0 ? m.URGENT : m.SUB);
                 help.setText(conflicts > 0 ? conflicts + " 项安排在截止日之后，原提醒不变。" : "点任务切换今天、明天或不排期。截止和提醒不变。");
+                if (review) {
+                    bulk.setText(term.isEmpty() ? "全部加入今天" : "加入匹配的 " + shown.size() + " 项到今天");
+                    bulk.setEnabled(!shown.isEmpty());
+                    apply.setEnabled(changed > 0);
+                    apply.setAlpha(changed > 0 ? 1f : .55f);
+                    String summary = changed == 0 ? "点任务切换今天、明天或原日期" :
+                        "已调整 " + changed + " 项 · 今天增加 " + Store.formatDurationCn(extra);
+                    help.setText(summary + (conflicts > 0 ? "\n" + conflicts + " 项晚于截止日，原提醒不变" : " · 截止和提醒不变"));
+                }
                 empty.setText(filter < 0 ? "没有匹配的待办" : "暂无匹配项，再点上方日期查看全部");
                 notifyDataSetChanged();
             }
@@ -179,14 +222,16 @@ final class DayPlan {
                 }
                 LinearLayout info = (LinearLayout)row.getChildAt(0);
                 ((TextView)info.getChildAt(0)).setText(name);
+                String restore = review ? t.optString("plannedDate") : "";
                 row.setOnClickListener(v -> {
-                    draft.put(id, day.equals(target) ? next : next.equals(target) ? "" : day);
+                    draft.put(id, day.equals(target) ? next : next.equals(target) ? restore : day);
                     refresh();
                 });
                 TextView detail = (TextView)info.getChildAt(1);
                 String hint = minutes(t) + " 分钟";
                 if (dated(t)) hint += " · " + Main.shortTime(t.optLong("end")) + " 截止";
-                if (!target.isEmpty() && !day.equals(target) && !next.equals(target))
+                if (review) hint = "原定 " + restore.substring(5) + " · " + hint;
+                else if (!target.isEmpty() && !day.equals(target) && !next.equals(target))
                     hint += target.compareTo(day) < 0 ? " · 之前未完成" : " · " + target;
                 detail.setText(hint);
                 detail.setTextColor(conflicts(t, target) || dated(t) && t.optLong("end") <= System.currentTimeMillis() ? m.URGENT : m.SUB);
@@ -199,7 +244,7 @@ final class DayPlan {
                     b.setBackground(m.ripple(on ? m.ACCENT : m.RECESSED, 0, 12, 0x1A808080));
                     b.setTextColor(on ? m.ON_ACCENT : m.SUB);
                     b.setOnClickListener(v -> {
-                        draft.put(id, on ? "" : date);
+                        draft.put(id, on ? restore : date);
                         refresh();
                     });
                 }
@@ -208,7 +253,11 @@ final class DayPlan {
         }
         Planner planner = new Planner();
         list.setAdapter(planner);
-        for (int i = 0; i < 2; i++) {
+        if (review) bulk.setOnClickListener(v -> {
+            for (JSONObject t : planner.shown) draft.put(t.optString("id"), day);
+            planner.refresh();
+        });
+        else for (int i = 0; i < 2; i++) {
             int idx = i;
             stats[i].setOnClickListener(v -> {
                 planner.filter = planner.filter == idx ? -1 : idx;

@@ -1,5 +1,8 @@
 """Run the planner against a fresh test-signed release APK on an isolated API 34 emulator."""
 import importlib.util
+from datetime import date, timedelta
+import subprocess
+from xml.etree import ElementTree
 import json
 import re
 import sys
@@ -85,6 +88,74 @@ def migrate():
     assert all(after[key] == item for key, item in before.items())
     assert old == ui.command("exec-out", "run-as", stable, "cat", "shared_prefs/tasks.xml")
     print("STABLE_MIGRATION_OK old=untouched current=retained imported=ok", flush=True)
+
+
+def review_plans():
+    # This script only runs on a disposable API 34 emulator, before the legacy import.
+    def snapshot():
+        return {r["id"]: r for r in records("tasks")}
+
+    def install(rows):
+        ui.device("am", "force-stop", ui.PACKAGE)
+        root = ElementTree.Element("map")
+        for key, row in rows.items():
+            ElementTree.SubElement(root, "string", name=key).text = json.dumps(row)
+        subprocess.run(["adb", "shell", "-T", "run-as", ui.PACKAGE, "sh", "-c",
+                        "'cat > shared_prefs/tasks.xml'"], input=ElementTree.tostring(root), check=True, timeout=20)
+        assert snapshot() == rows
+        start()
+
+    today = date.fromisoformat(ui.device("date", "+%Y-%m-%d"))
+    day = str(today)
+    yesterday = str(today - timedelta(days=1))
+    tomorrow = str(today + timedelta(days=1))
+    original = snapshot()
+    template = original["seed_focus_1"]
+    rows = {}
+    for index, (key, planned, mins) in enumerate([
+        ("Book", yesterday, 20), ("Walk", "2020-02-29", 15),
+        ("Already", day, 25), ("Future", tomorrow, 30), ("Done", yesterday, 90),
+        ("Free", "", 5), ("Invalid", "2025-02-29", 70)]):
+        rows[key] = dict(template, id=key, title=key, done=key=="Done", focused=False,
+                         plannedDate=planned, focusMins=mins, sortOrder=index)
+    rows["Walk"].update(hasDeadline=True, leads=[10, 60], end=1600000000000)
+    rows["Free"].update(hasDeadline=True, end=1600000000000)
+    install(rows)
+    review = ui.row("之前未完成 2 项，重新安排")
+    ui.press(**review)
+    ui.locate(**ui.row("今天合计 1 项 25 分钟"))
+    assert ui.locate(text="保存计划").get("enabled") == "false"
+    ui.press(text="全部加入今天")
+    ui.locate(**ui.row("今天合计 3 项 60 分钟"))
+    ui.press(**ui.row("安排今天 Walk"))
+    ui.locate(**ui.row("今天合计 2 项 45 分钟"))
+    ui.press(text="取消")
+    ui.locate(**review)
+    assert snapshot() == rows
+    ui.press(**ui.row("今天的计划"))
+    ui.press(**review)
+    ui.press(**ui.row("搜索待办"))
+    ui.device("input", "text", "Book")
+    ui.dismiss_keyboard()
+    ui.press(text="加入匹配的 1 项到今天")
+    ui.locate(**ui.row("今天合计 2 项 45 分钟"))
+    ui.screenshot("resume-plan.png")
+    ui.press(text="保存计划")
+    ui.locate(**ui.row("之前未完成 1 项，重新安排"))
+    rows["Book"]["plannedDate"] = day
+    assert snapshot() == rows
+    ui.press(**ui.row("之前未完成 1 项，重新安排"))
+    ui.press(text="Walk")
+    ui.locate(**ui.row("今天合计 3 项 60 分钟"))
+    ui.press(text="Walk")
+    ui.locate(**ui.row("明天合计 2 项 45 分钟"))
+    ui.press(text="保存计划")
+    ui.locate(**ui.row("新建待办"))
+    rows["Walk"]["plannedDate"] = tomorrow
+    assert snapshot() == rows
+    assert not any("重新安排" in n.get("content-desc", "") for n in ui.screen().iter("node"))
+    install(original)
+    print("REVIEW_OK bulk deselect cancel scoped-search mixed-dates deadlines unchanged", flush=True)
 
 
 def deck():
@@ -291,6 +362,7 @@ if __name__ == "__main__":
     ui.device("wm", "dismiss-keyguard")
     try:
         start()
+        review_plans()
         deck()
         plan()
         claim()

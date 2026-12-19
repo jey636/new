@@ -15,6 +15,9 @@ Write-Output $args[1]
 Write-Output 'throw "this is output only"'
 '@ -Encoding UTF8
     $env:Path = $temp
+    $ux = & $script -Topic Usability -Preview
+    $review = @(& $script -Topic Usability)
+    if (!$ux.Contains('单手操作') -or $review.Count -ne 2 -or $review[0] -cne $ux -or $ux -ceq $expected) { throw 'Wrong UX prompt' }
     $result = @(& $script)
     if ($result.Count -ne 2 -or $result[0] -cne $expected -or $result[1] -notlike 'throw *'){throw 'Wrong call or response'}
     Set-Content -LiteralPath $mock -Value 'exit 7' -Encoding UTF8

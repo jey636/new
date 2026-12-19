@@ -50,6 +50,7 @@ $reviewProbe = @'
    $slots[0].choices[1].PerformClick()
    if($totals[1].Text -notlike '*2 项*40 分钟' -or [IO.File]::ReadAllText($db) -cne $script:beforeReview){throw 'Incorrect totals or premature write'}
    if($script:cancelReview){$dismissPlan.PerformClick()}else{$savePlan.PerformClick()}
+   if(!$script:cancelReview -and $view.saved -ne 7){throw "Expected 7 changes, saved $($view.saved)"}
    if($planner.DialogResult -eq [Windows.Forms.DialogResult]::OK){
 '@
 $pattern = '   if($planner.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){'
@@ -184,7 +185,15 @@ $probe = @'
    $expected=$script:beforeReview | ConvertFrom-Json
    $expected[0].plannedDate=$nextKey
    foreach($n in 1..6){$expected[$n].plannedDate=$dayKey}
-   if($reviewPrevious.Visible -or $script:shown.Count -ne 7 -or [IO.File]::ReadAllText($db) -cne (ConvertTo-Json -InputObject $expected -Depth 8)){throw 'Review changed unrelated fields or missed dates'}
+   $live=[IO.File]::ReadAllText($db)
+   $actualRows=$live | ConvertFrom-Json
+   if($actualRows.Count -ne $expected.Count){throw 'Lost task records'}
+   for($i=0;$i -lt $expected.Count;$i++){
+     $want=ConvertTo-Json -InputObject $expected[$i] -Depth 8 -Compress
+     $got=ConvertTo-Json -InputObject $actualRows[$i] -Depth 8 -Compress
+     if($want -cne $got){throw "Row $i expected $want got $got"}
+   }
+   if($reviewPrevious.Visible -or $script:shown.Count -ne 7){throw "Stale view previous=$script:previousCount today=$($script:shown.Count) filter=$script:taskFilter"}
    Write-Host "WINFORMS_PASS review=ok task=3 deck=ok click=ok drag=ok themes=$($thBtns.Count) journal_chars=$($longBody.Length) planner=ok"
  } finally {
    $form.Dispose()

@@ -26,6 +26,11 @@ if(!$body.Contains($pattern)){throw 'Planner entry point missing'}
 $body = $body.Replace($pattern, "  SyncPcTab`n" + $plannerProbe)
 $probe = @'
  function Sweep { return 0 }
+ function PointerEvent($ctrl,$evt,[int]$x,[int]$y){
+   $method=[Windows.Forms.Control].GetMethod(('OnMouse'+$evt),[Reflection.BindingFlags]'Instance,NonPublic')
+   $pointer=[Windows.Forms.MouseEventArgs]::new([Windows.Forms.MouseButtons]::Left,1,$x,$y,0)
+   [void]$method.Invoke($ctrl,@($pointer))
+ }
  function Message($s) { throw [string]$s }
  $form.Show()
  try {
@@ -39,6 +44,20 @@ $probe = @'
    $quickEnd.PerformClick()
    $taskList.SelectedIndex = 0
    $ids = ($script:shown.id -join ',')
+   PointerEvent $taskList Down 120 84
+   PointerEvent $taskList Up 120 84
+   if(!$deckPanel.Visible -or $deckTitle.Text -ne '会议 & 复盘' -or (LoadSingleMode)){throw 'Single click should only peek'}
+   $deckToggle.PerformClick()
+   if(!$taskList.Visible -or $taskList.SelectedIndex -ne 1){throw 'Return lost the focused row'}
+   PointerEvent $taskList Down 164 84
+   PointerEvent $taskList Move 164 28
+   PointerEvent $taskList Up 164 28
+   if($deckPanel.Visible -or $script:shown[0].title -ne '会议 & 复盘'){throw 'Dragging the title should reorder only'}
+   PointerEvent $taskList Down 170 30
+   PointerEvent $taskList Move 170 86
+   PointerEvent $taskList Up 170 86
+   if(($script:shown.id -join ',') -ne $ids){throw 'Drag round trip failed'}
+   $taskList.SelectedIndex=0
    $deckToggle.PerformClick()
    if (!$deckPanel.Visible -or $taskList.Visible -or $deckPrev.Enabled -or !(LoadSingleMode)) { throw 'Single view failed' }
    $deckNext.PerformClick()
@@ -85,10 +104,14 @@ $probe = @'
    $form.Refresh()
    $savedNotes = @(LoadExperiences)
    if (!$pnlJournal.Visible -or $savedNotes.Count -ne 1 -or $savedNotes[0].body -cne $longBody) { throw 'Journal round trip failed' }
+   PointerEvent $expList Click 120 45
+   if(!$reader.Visible -or $readBody.Text -cne $longBody){throw 'Clicking the card should read the entire entry'}
+   $readBack.PerformClick()
+   if(!$expList.Visible){throw 'Missing handoff back to journal'}
    $planCenterBtn.PerformClick()
    $today = GetDailyPlan (TodayKey)
    if($today.focus -ne '离开时继续保存' -or $today.reflection -cne $longBody){throw 'Planner close did not persist changes'}
-   Write-Host "WINFORMS_PASS task=3 deck=ok themes=$($thBtns.Count) journal_chars=$($longBody.Length) planner=ok"
+   Write-Host "WINFORMS_PASS task=3 deck=ok click=ok drag=ok themes=$($thBtns.Count) journal_chars=$($longBody.Length) planner=ok"
  } finally {
    $form.Dispose()
    $deadlineTimer.Dispose()

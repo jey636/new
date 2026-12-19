@@ -1174,7 +1174,7 @@ try{
  }
  # ---- Main Calm Desktop Shell (Fluent 2 Inspired Left Rail + Borderless Paper Canvas) ----
  $form=New-Object Windows.Forms.Form
- $form.Text='向内生长 v1.6 · 个人专注、规划与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
+ $form.Text='向内生长 v1.6.1 · 个人专注、规划与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
  $form.FormBorderStyle='Sizable';$form.MaximizeBox=$true;$form.MinimumSize=$form.Size;$form.BackColor=$C_REC;$form.ForeColor=$C_INK;$form.KeyPreview=$true
  $form.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  function SetDoubleBuffered($c){
@@ -1203,7 +1203,7 @@ try{
  $side=New-Object Windows.Forms.Panel;$side.SetBounds(0,0,192,668);$side.BackColor=$C_REC;$form.Controls.Add($side)
  $brandMark=New-Object Windows.Forms.Panel;$brandMark.SetBounds(18,22,4,30);$brandMark.BackColor=$C_ACCENT;$side.Controls.Add($brandMark)
  $brandLbl=AddCtrl $side Label '向内生长' 30 20 140 22;$brandLbl.ForeColor=$C_INK;$brandLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',12,[Drawing.FontStyle]::Bold)
- $brandSub=AddCtrl $side Label 'v1.6 静谧专注与规划' 30 42 140 16;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ $brandSub=AddCtrl $side Label 'v1.6.1 静谧专注与规划' 30 42 140 16;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
 
  $navRail=New-Object Windows.Forms.Panel;$navRail.SetBounds(10,82,3,20);$navRail.BackColor=$C_ACCENT;$side.Controls.Add($navRail)
  $navToday=AddCtrl $side Button '  待办' 16 74 160 36;$navToday.TextAlign='MiddleLeft';$navToday.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
@@ -1436,7 +1436,7 @@ try{
  $tFltBtns=@();$fx=0
  for($i=0;$i -lt $tFltNames.Count;$i++){
   $b=AddCtrl $tFltPanel Button $tFltNames[$i] $fx 1 73 26;$b.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5);$b.Tag=$i
-  $b.Add_Click({param($s,$e)$script:taskFilter=[int]$s.Tag;$script:justDone=$null;RefreshToday})
+  $b.Add_Click({param($s,$e)$script:peekTop=-1;$script:taskFilter=[int]$s.Tag;$script:justDone=$null;RefreshToday})
   $tFltBtns+=$b;$fx+=77
  }
  $findHint=AddCtrl $tFltPanel Label '搜索' 464 6 38 19
@@ -1518,16 +1518,33 @@ try{
  $deckToday.Add_Click({SetDeckDay $script:dateKey})
  $deckTomorrow.Add_Click({SetDeckDay $script:tomorrowKey})
  $deckClear.Add_Click({SetDeckDay ''})
+ $script:peekTop=-1
+ function InSingleView{return $script:singleMode -or $script:peekTop -ge 0}
+ function InspectRow([int]$index){
+  if($index -lt 0 -or $index -ge $script:shown.Count -or $script:shown[$index].done -or (InSingleView)){return}
+  $script:peekTop=$taskList.TopIndex
+  $script:selectedTaskId=$script:shown[$index].id
+  $script:justDone=$null
+  RefreshToday -FilterOnly
+  [void]$deckToggle.Focus()
+ }
  $deckToggle.Add_Click({
+  if($script:peekTop -ge 0){
+   $top=$script:peekTop;$script:peekTop=-1
+   RefreshToday -FilterOnly
+   if($top -lt $taskList.Items.Count){$taskList.TopIndex=$top}
+   [void]$taskList.Focus()
+   return
+  }
   $script:singleMode=!$script:singleMode
   try{SaveThemeKey $script:themeKey}catch{$script:singleMode=!$script:singleMode;Message $_.Exception.Message;return}
   $script:justDone=$null
   RefreshToday
  })
  function SyncDeck($task){
-  $single=$script:singleMode -and $script:taskFilter -ne 3
+  $single=(InSingleView) -and $script:taskFilter -ne 3
   $deckToggle.Visible=$script:taskFilter -ne 3
-  $deckToggle.Text=if($single){'清单'}else{'单项'}
+  $deckToggle.Text=if($script:peekTop -ge 0){'‹ 返回'}elseif($single){'清单'}else{'单项'}
   $deckToggle.AccessibleName='切换到'+$deckToggle.Text+'视图'
   StyleBtn $deckToggle $C_ACCENT_SOFT $C_ACCENT $null
   $taskList.Visible=!$single
@@ -1578,7 +1595,7 @@ try{
  $actBar=New-Object Windows.Forms.Panel;$actBar.SetBounds(32,566,664,52);$actBar.BackColor=$C_CARD
  $actBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
  $pnlToday.Controls.Add($actBar)
- $actHint=AddCtrl $actBar Label '拖动六点排序    ·    回车单看    ·    双击编辑    ·    空格完成或撤销    ·    T 加入今天' 14 16 630 20;$actHint.ForeColor=$C_MUTED;$actHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actHint=AddCtrl $actBar Label '单击查看    ·    拖动整行排序    ·    空格完成或撤销    ·    T 加入今天' 14 16 630 20;$actHint.ForeColor=$C_MUTED;$actHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $actFocus=AddCtrl $actBar Button '设为专注' 12 10 86 32;StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null;$actFocus.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $actDelay=AddCtrl $actBar Button '调整时间 ▾' 196 10 100 32
  $delayMenu=New-Object Windows.Forms.ContextMenuStrip
@@ -1608,7 +1625,7 @@ try{
  # ======== VIEW 2: CLAIMING POOL ========
  $pnlPool=New-Object Windows.Forms.Panel;$pnlPool.SetBounds(0,0,728,632);$pnlPool.BackColor=$C_CANVAS;$pnlPool.Visible=$false;$canvas.Controls.Add($pnlPool)
  $pH1=AddCtrl $pnlPool Label '待领池' 32 20 140 32;$pH1.ForeColor=$C_INK;$pH1.Font=New-Object Drawing.Font('Microsoft YaHei UI',16,[Drawing.FontStyle]::Bold)
- $pSub=AddCtrl $pnlPool Label '双击或点下方按钮进入任务详情页，自动检测时段冲突后再决定是否领取。' 32 54 490 20;$pSub.ForeColor=$C_MUTED;$pSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+ $pSub=AddCtrl $pnlPool Label '单击任务查看时间冲突，确认后再领取。' 32 54 490 20;$pSub.ForeColor=$C_MUTED;$pSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
  $pAddTpl=AddCtrl $pnlPool Button '＋ 新增待领项' 582 24 114 30;StyleBtn $pAddTpl $C_ACCENT_SOFT $C_ACCENT $null;$pAddTpl.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $pFltBtns=@();$px=32
  foreach($pc in @('全部','觉察','阅读','身体','节律')){
@@ -1646,7 +1663,7 @@ try{
  $jActBar=New-Object Windows.Forms.Panel;$jActBar.SetBounds(32,566,664,52);$jActBar.BackColor=$C_CARD
  $jActBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
  $pnlJournal.Controls.Add($jActBar)
- $jActHint=AddCtrl $jActBar Label '双击或按 Enter 阅读，Ctrl+K 搜索，Esc 返回' 14 16 360 20;$jActHint.ForeColor=$C_MUTED;$jActHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $jActHint=AddCtrl $jActBar Label '单击或按 Enter 阅读，Ctrl+K 搜索，Esc 返回' 14 16 360 20;$jActHint.ForeColor=$C_MUTED;$jActHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $jDelBtn=AddCtrl $jActBar Button '删除手记' 382 11 82 30;StyleBtn $jDelBtn $C_CARD $C_URGENT $C_LINE;$jDelBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5);$jDelBtn.Visible=$false
  $jEditBtn=AddCtrl $jActBar Button '编辑手记' 470 11 82 30;StyleBtn $jEditBtn $C_ACCENT_SOFT $C_ACCENT $null;$jEditBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold);$jEditBtn.Visible=$false
 
@@ -1715,7 +1732,7 @@ try{
   foreach($c in $script:feedControls){$c.Visible=$true}
   SyncJournalActions
   [void]$expList.Focus()
-  SetStatus '双击或按 Enter 阅读手记。'
+  SetStatus '单击或按 Enter 阅读手记。'
  }
  function ChangeReadSize([int]$by){
   $script:readSize=[Math]::Max(10,[Math]::Min(22,$script:readSize+$by))
@@ -1953,7 +1970,7 @@ try{
   }
  }
  function FitTaskList{
-  $showBoth=$script:singleMode -and $null -ne $script:justDone -and $script:shown.Count -gt 0
+  $showBoth=(InSingleView) -and $null -ne $script:justDone -and $script:shown.Count -gt 0
   $doneBanner.Top=if($showBoth){$actBar.Top-$doneBanner.Height-6}else{$actBar.Top}
   $boundary=if($showBoth){$doneBanner.Top}elseif($script:hasSteps){$stepBar.Top}else{$actBar.Top}
   $taskList.Height=$boundary-$taskList.Top-8
@@ -1964,7 +1981,7 @@ try{
   $r=$null
   if($taskList.SelectedIndex -ge 0 -and $taskList.SelectedIndex -lt $script:shown.Count){$r=$script:shown[$taskList.SelectedIndex]}
   $has=($null -ne $r)
-  $actHint.Visible=!$has -and !$script:singleMode
+  $actHint.Visible=!$has -and !(InSingleView)
   $active=$has -and (!$r.done)
   $progress=if($active -and $r.subtasks.Count){StepSummary $r}
   $script:hasSteps=$progress.total -gt 0 -and !$script:justDone
@@ -1978,14 +1995,14 @@ try{
   }
   FitTaskList
   SyncDeck $r
-  $actPlan.Visible=$active -and !$script:singleMode
+  $actPlan.Visible=$active -and !(InSingleView)
   $actPlan.Text=if($active -and $r.plannedDate -eq (TodayKey)){'移出今天'}else{'加到今天'}
   $actFocus.Visible=$active
   $timed=$active -and (HasTaskDeadline $r)
   $actDelay.Visible=$timed
   $delayMenu.Items[2].Available=($r.slot -ne 'evening')
-  $actUp.Visible=$active -and !$r.focused -and !$script:singleMode;$actDown.Visible=$active -and !$r.focused -and !$script:singleMode
-  $actDelay.Left=if($script:singleMode){104}else{196}
+  $actUp.Visible=$active -and !$r.focused -and !(InSingleView);$actDown.Visible=$active -and !$r.focused -and !(InSingleView)
+  $actDelay.Left=if(InSingleView){104}else{196}
   $moveStart=if($timed){304}else{196}
   $actUp.Left=$moveStart;$actDown.Left=$moveStart+38
   $actEdit.Visible=$active;$actDone.Visible=$active;$actDel.Visible=$has
@@ -2028,7 +2045,7 @@ try{
    $script:todayDoneCnt=$daily.done;$script:todayTotalCnt=$daily.done+$daily.left
    $tStats.Text="已完成 $($daily.done) / $script:todayTotalCnt"
   }
-  $planTime.Text=if($daily.left){"今天 $($daily.left) 项  ·  预计 $($daily.minutes) 分钟"}elseif($daily.done){'今天的计划已完成'}elseif($script:singleMode){'点「今天」加入计划'}else{'选中待办，按 T 加到今天'}
+  $planTime.Text=if($daily.left){"今天 $($daily.left) 项  ·  预计 $($daily.minutes) 分钟"}elseif($daily.done){'今天的计划已完成'}elseif(InSingleView){'点「今天」加入计划'}else{'选中待办，按 T 加到今天'}
   $midnight=(Get-Date).Date
   $dayStart=TicksToEpochMs ($midnight.ToUniversalTime().Ticks)
   $script:dayShown=$midnight
@@ -2057,7 +2074,7 @@ try{
    else{StyleBtn $tFltBtns[$i] $C_CANVAS $C_SUB $C_LINE}
   }
   $script:shown=@($script:rows|Where-Object {
-   if($script:singleMode -and $script:taskFilter -ne 3 -and $_.done){return $false}
+   if((InSingleView) -and $script:taskFilter -ne 3 -and $_.done){return $false}
    if($query -and !(MatchesTask $_ $query)){return $false}
    if($script:taskFilter -eq 1){(!$_.done) -and ($_.slot -ne 'evening')}
    elseif($script:taskFilter -eq 2){(!$_.done) -and ($_.slot -eq 'evening')}
@@ -2076,7 +2093,7 @@ try{
    [void]$taskList.Items.Add([string]$r.title)
    if($script:selectedTaskId -and $r.id -eq $script:selectedTaskId){$selIdx=$i}
   }
-  if($script:singleMode -and $script:taskFilter -ne 3 -and $selIdx -lt 0 -and $script:shown.Count){
+  if((InSingleView) -and $script:taskFilter -ne 3 -and $selIdx -lt 0 -and $script:shown.Count){
    $selIdx=[Math]::Min($script:deckIndex,$script:shown.Count-1)
   }
   if($selIdx -ge 0){$taskList.SelectedIndex=$selIdx}
@@ -2133,7 +2150,7 @@ try{
   foreach($x in $script:expShown){[void]$expList.Items.Add([string]$x.title)}
   $jSub.Text=if($q -or $script:jTopic -ne '全部'){"找到 $($script:expShown.Count) 篇手记"}else{"共 $($script:exps.Count) 篇    ·    搜索日期、心情或一段话"}
   $expList.EndUpdate()
-  $jEmpty.Text=if(!$script:exps.Count){'今天有什么小事，值得再想起一次？点右上角写下第一篇。'}else{'没有找到匹配的手记。试试换个词，或切回「全部」。'}
+  $jEmpty.Text=if(!$script:exps.Count){'今天有什么小事，值得再想起一次？点这里写下第一篇。'}else{'没有找到匹配的手记。试试换个词，或切回「全部」。'}
   $jEmpty.Visible=($script:expShown.Count -eq 0)
   if($jEmpty.Visible){$jEmpty.BringToFront()}
   SyncJournalActions
@@ -2457,6 +2474,7 @@ try{
  }
  function SwitchTab([string]$t){
   CloseReading
+  $script:peekTop=-1
   $script:tab=$t
   if($t -eq 'today'){RefreshToday}elseif($t -eq 'pool'){RefreshPool}else{RefreshJournal}
  }
@@ -2736,7 +2754,7 @@ try{
  $taskList.Add_SelectedIndexChanged({
   if($script:taskDrag -or $script:refreshingList){return}
   if($taskList.SelectedIndex -ge 0 -and $taskList.SelectedIndex -lt $script:shown.Count){
-   if(!$script:singleMode -and $script:justDone -and $script:shown[$taskList.SelectedIndex].id -ne $script:justDone.id){$script:justDone=$null}
+   if(!(InSingleView) -and $script:justDone -and $script:shown[$taskList.SelectedIndex].id -ne $script:justDone.id){$script:justDone=$null}
    $script:selectedTaskId=$script:shown[$taskList.SelectedIndex].id}
   SyncTaskActions
  })
@@ -2767,8 +2785,9 @@ try{
   $idx=$sender.IndexFromPoint($e.Location)
   if($idx -lt 0 -or $idx -ge $script:shown.Count){return}
   if($e.X -lt 38){$script:checkPressed=$script:shown[$idx].id;return}
-  if($e.X -lt $sender.ClientSize.Width-36 -or (DragIndex $sender $e.Location) -lt 0){return}
-  $script:taskDrag=@{id=$script:shown[$idx].id;source=$idx;start=$e.Y;target=$idx;active=$false}
+  if($script:shown[$idx].done){return}
+  $grip=$e.X -ge $sender.ClientSize.Width-36
+  $script:taskDrag=@{id=$script:shown[$idx].id;source=$idx;start=$e.Y;left=$e.X;target=$idx;active=$false;grip=$grip;fixed=[bool]$script:shown[$idx].focused}
   $sender.Capture=$true
  })
  $taskList.Add_MouseMove({
@@ -2776,12 +2795,13 @@ try{
   $drag=$script:taskDrag
   if(!$drag){
    $hot=$e.X -ge $sender.ClientSize.Width-36 -and (DragIndex $sender $e.Location) -ge 0
-   $sender.Cursor=if($hot){[Windows.Forms.Cursors]::SizeNS}else{[Windows.Forms.Cursors]::Default}
+   $sender.Cursor=if($hot){[Windows.Forms.Cursors]::SizeNS}elseif($sender.IndexFromPoint($e.Location) -ge 0){[Windows.Forms.Cursors]::Hand}else{[Windows.Forms.Cursors]::Default}
    return
   }
   if($e.Button -ne 'Left'){StopTaskDrag;return}
   if(!$drag.active -and [Math]::Abs($e.Y-$drag.start) -lt [Windows.Forms.SystemInformation]::DragSize.Height){return}
   $drag.active=$true
+  if($drag.fixed){return}
   $target=DragIndex $sender $e.Location
   $sender.Cursor=if($target -lt 0){[Windows.Forms.Cursors]::No}else{[Windows.Forms.Cursors]::SizeNS}
   if($drag.target -ne $target){$drag.target=$target;$sender.Invalidate()}
@@ -2798,7 +2818,13 @@ try{
   $top=$sender.TopIndex
   $sender.SelectedIndex=$drag.source
   SyncTaskActions
-  if($drag.active -and $e.Button -eq 'Left' -and $idx -ge 0 -and $idx -ne $drag.source){
+  if(!$drag.active -and !$drag.grip -and $e.Button -eq 'Left' -and $sender.IndexFromPoint($e.Location) -eq $drag.source -and
+     [Math]::Abs($e.X-$drag.left) -lt [Windows.Forms.SystemInformation]::DragSize.Width -and
+     [Math]::Abs($e.Y-$drag.start) -lt [Windows.Forms.SystemInformation]::DragSize.Height){
+   InspectRow $drag.source
+   return
+  }
+  if($drag.active -and !$drag.fixed -and $e.Button -eq 'Left' -and $idx -ge 0 -and $idx -ne $drag.source){
    ShiftTask 0 $target
   }
   if($top -ge 0 -and $top -lt $sender.Items.Count){$sender.TopIndex=$top}
@@ -2874,6 +2900,16 @@ try{
     })
     $choices+=$b
    }
+   foreach($area in @($caption,$hint,$line)){
+    $area.Cursor=[Windows.Forms.Cursors]::Hand
+    $area.Tag=$k
+    $area.Add_Click({
+     param($sender,$eventArgs)
+     $key=$view.rows[$view.offset+$sender.Tag].id
+     $draft[$key]=if($draft[$key] -eq $dates[0]){$dates[1]}elseif($draft[$key] -eq $dates[1]){''}else{$dates[0]}
+     UpdatePlanner
+    })
+   }
    $slots+=@{panel=$line;caption=$caption;hint=$hint;choices=$choices}
   }
   $advice=AddCtrl $planner Label '' 20 454 530 26
@@ -2896,7 +2932,7 @@ try{
     }
     if(($view.filter -lt 0 -or $day -eq $dates[$view.filter]) -and (MatchesTask $r $query)){$r}
    })
-   $advice.Text=if($warnings){"$warnings 项安排在截止日之后，原提醒不变。"}else{'点日期安排，再点取消。截止时间和提醒不变。'}
+   $advice.Text=if($warnings){"$warnings 项安排在截止日之后，原提醒不变。"}else{'点任务切换今天、明天或不排期。截止时间和提醒不变。'}
    $advice.ForeColor=if($warnings){$C_URGENT}else{$C_SUB}
    for($j=0;$j -lt 2;$j++){
     $b=$totals[$j]
@@ -3073,11 +3109,13 @@ try{
    [void]$taskList.Focus()
   }catch{$script:undoStep=$null;RefreshToday;Message $_.Exception.Message}
  }
+ $stepText.Cursor=[Windows.Forms.Cursors]::Hand
+ $stepText.Add_Click({if($stepNext.Visible){ApplySelectedStep $false}else{ShowChecklist}})
  $stepNext.Add_Click({ApplySelectedStep $false})
  $stepUndo.Add_Click({ApplySelectedStep $true})
  $taskList.Add_KeyDown({
   param($sender,$e)
-  if($e.KeyCode -eq 'Enter' -and !$e.Control -and $taskList.SelectedIndex -ge 0 -and !$script:shown[$taskList.SelectedIndex].done){$e.SuppressKeyPress=$true;$deckToggle.PerformClick();return}
+  if($e.KeyCode -eq 'Enter' -and !$e.Control -and $taskList.SelectedIndex -ge 0 -and !$script:shown[$taskList.SelectedIndex].done){$e.SuppressKeyPress=$true;InspectRow $taskList.SelectedIndex;return}
   if($e.Control -and $e.KeyCode -in @('Up','Down')){$e.SuppressKeyPress=$true;ShiftTask $(if($e.KeyCode -eq 'Up'){-1}else{1});return}
   if($e.KeyCode -eq 'T' -and !$e.Control -and !$e.Alt){$e.SuppressKeyPress=$true;ToggleDayPlan;return}
   if($e.Control -and $e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;ShowChecklist;return}
@@ -3123,7 +3161,7 @@ try{
    $taskList.SelectedIndex=$idx
    return
   }
-  if($script:tab -eq 'today' -and $script:singleMode -and $script:taskFilter -ne 3 -and $e.KeyCode -eq 'Escape' -and !$script:capOpen -and !$script:justDone -and !$findTask.Focused -and !$quickTitle.Focused){
+  if($script:tab -eq 'today' -and (InSingleView) -and $script:taskFilter -ne 3 -and $e.KeyCode -eq 'Escape' -and !$script:capOpen -and !$script:justDone -and !$findTask.Focused -and !$quickTitle.Focused){
    $e.SuppressKeyPress=$true;$deckToggle.PerformClick();[void]$taskList.Focus();return
   }
   if($deckPanel.Visible -and $e.Alt -and $e.KeyCode -in @('Left','Right') -and !$capInput.Focused -and !$findTask.Focused -and !$quickTitle.Focused){
@@ -3270,7 +3308,26 @@ try{
  $jNewBtn.Add_Click({ShowExpDialog $null})
  $expList.Add_SelectedIndexChanged({SyncJournalActions})
  $expList.Add_KeyDown({param($sender,$e)if($e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;$jRead.PerformClick()}})
- $expList.Add_DoubleClick({ShowReading $expList.SelectedIndex})
+ $expList.Cursor=[Windows.Forms.Cursors]::Hand
+ $expList.Add_MouseClick({
+  param($sender,$e)
+  $index=$sender.IndexFromPoint($e.Location)
+  if($e.Button -eq 'Left' -and $index -ge 0){ShowReading $index}
+ })
+ $readTitle.Cursor=[Windows.Forms.Cursors]::Hand
+ $readTitle.Add_Click({$readEdit.PerformClick()})
+ $jEmpty.Cursor=[Windows.Forms.Cursors]::Hand
+ $jEmpty.Add_Click({
+  if(!$script:exps.Count){ShowExpDialog $null}
+  else{$script:jTopic='全部';$jSearchBox.Clear();RefreshJournal}
+ })
+ $tEmpty.Cursor=[Windows.Forms.Cursors]::Hand
+ $tEmpty.Add_Click({
+  if(!$script:rows.Count){ShowTaskDialog $null}
+  elseif($findTask.Text){$findTask.Clear()}
+  elseif($script:taskFilter -eq 5){ShowDayPlanner}
+  else{$tFltBtns[0].PerformClick()}
+ })
  $jEditBtn.Add_Click({if($expList.SelectedIndex -ge 0 -and $expList.SelectedIndex -lt $script:expShown.Count){ShowExpDialog $script:expShown[$expList.SelectedIndex]}})
  $jDelBtn.Add_Click({
   if($expList.SelectedIndex -lt 0 -or $expList.SelectedIndex -ge $script:expShown.Count){return}
@@ -3697,7 +3754,12 @@ try{
   $d.Dispose()
  }
  function ClaimSelected([string]$slotChoice){ShowPoolClaimDialog $slotChoice}
- $poolList.Add_DoubleClick({ShowPoolClaimDialog 'day'})
+ $poolList.Cursor=[Windows.Forms.Cursors]::Hand
+ $poolList.Add_MouseClick({
+  param($sender,$e)
+  $index=$sender.IndexFromPoint($e.Location)
+  if($e.Button -eq 'Left' -and $index -ge 0){$sender.SelectedIndex=$index;ShowPoolClaimDialog 'day'}
+ })
  $pClaimDay.Add_Click({ClaimSelected 'day'})
  $pClaimEve.Add_Click({ClaimSelected 'evening'})
  $pAddTpl.Add_Click({
@@ -3741,7 +3803,7 @@ try{
  $script:exps=@(LoadExperiences)
  $script:pool=@(LoadPool)
  ApplyTheme $script:themeKey
- SetStatus '向内生长 v1.6 · 退出窗口后由 Windows 任务计划程序准点提醒 · Ctrl+G 每日与长期规划 · Ctrl+N 新建 · Ctrl+R 今日复盘'
+ SetStatus '向内生长 v1.6.1 · 退出窗口后由 Windows 任务计划程序准点提醒 · Ctrl+G 每日与长期规划 · Ctrl+N 新建 · Ctrl+R 今日复盘'
  $deadlineTimer=New-Object Windows.Forms.Timer
  $deadlineTimer.Interval=60000
  $deadlineTimer.Add_Tick({

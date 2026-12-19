@@ -209,7 +209,7 @@ def check_migration(legacy):
 def run(apk):
     assert ui.device("getprop", "ro.kernel.qemu") == "1" and ui.device("getprop", "ro.build.version.sdk") == "34"
     if "package:" + ui.PACKAGE not in ui.device("pm", "list", "packages", ui.PACKAGE).splitlines():
-        ui.command("install", "-t", apk)
+        ui.install_fresh(apk)
     ui.device("input", "keyevent", "KEYCODE_WAKEUP")
     ui.device("wm", "dismiss-keyguard")
     ui.device("am", "start", "-W", "-n", ui.PACKAGE + "/cn.grow.personal.Main")

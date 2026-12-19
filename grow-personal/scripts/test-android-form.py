@@ -380,7 +380,7 @@ def test_experience():
     print("UX_CHECK focus_complete=ok stats_ranges=ok drilldown=ok", flush=True)
 
 
-def test_form(apk):
+def install_fresh(apk):
     if device("getprop", "ro.kernel.qemu") != "1" or device("getprop", "ro.build.version.sdk") != "34":
         raise RuntimeError("Use a disposable API 34 emulator for this test")
     if device("pm", "list", "packages", PACKAGE).splitlines().count("package:" + PACKAGE):
@@ -392,6 +392,10 @@ def test_form(apk):
     device("wm", "density", "340")
     device("input", "keyevent", "KEYCODE_WAKEUP")
     device("wm", "dismiss-keyguard")
+
+
+def test_form(apk):
+    install_fresh(apk)
     device("am", "start", "-W", "-n", PACKAGE + "/cn.grow.personal.Main")
 
     if Path("legacy.apk").is_file():

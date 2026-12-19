@@ -140,7 +140,7 @@ def test():
     adb("wait-for-device")
     assert adb("shell", "id", "-u") == "0"
     assert "same.apk" in adb("shell", "ls", "/data/user/0/" + pkg + "/files")
-    assert "package:" + legacy + ".studio15" in adb("shell", "pm", "list", "packages", legacy).splitlines()
+    assert "package:" + legacy + ".studio16" in adb("shell", "pm", "list", "packages", legacy).splitlines()
     print("UPGRADE_MATRIX_OK different_signer=rejected non_newer=rejected same_signer=installed data=retained preview=retained")
 
 

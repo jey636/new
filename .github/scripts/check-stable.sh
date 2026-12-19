@@ -38,7 +38,7 @@ else
   test "$(printf '%s\n' "${previous_tag#v}" "$name" | sort -Vu | tail -1)" = "$name"
   test "$previous_tag" != "v$name"
 fi
-notes="从 1.3 或预览版迁移请保留旧应用。先保存草稿并导出完整 JSON 备份，安装后打开「向内生长 → 我的 → 从旧版迁移」。1.3 的定时工作需手动重建。1.5 新增每日计划、长期目标、任务时间冲突检测和全屏书写。"
+notes="1.6 新增单项视图，左右滑动浏览待办，直接改到今天或明天，完成后自动显示下一项。浏览保留顺序，排期不改截止和提醒。1.5 正式版可覆盖升级。从 1.3 或预览版迁移请保留旧应用。先保存草稿并导出完整 JSON 备份，安装后打开「向内生长 → 我的 → 从旧版迁移」。1.3 的定时工作需手动重建。"
 jq -n --arg name "$name" --argjson code "$code" --arg package "$stable" \
   --arg notes "$notes" --argjson size "$(stat -c %s "$current")" \
   --arg hash "$(sha256sum "$current" | cut -d' ' -f1)" --arg cert "$(cat "$tmp/new.sha")" \

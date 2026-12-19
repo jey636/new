@@ -1,6 +1,8 @@
 name: Check Android stable signing rules
 on:
   workflow_dispatch:
+  push:
+    paths: ['.github/workflows/check-stable.yml', '.github/scripts/check-stable.sh']
 permissions:
   contents: read
   actions: read
@@ -25,6 +27,8 @@ jobs:
         run: |
           set -euo pipefail
           gh release download v1.3.0 -p grow-android.apk -O previous.apk
+          cp grow-personal/android/build.gradle "$RUNNER_TEMP/current.gradle"
+          sed -i -E "s/versionCode [0-9]+; versionName '[^']+'/versionCode 17; versionName '1.5.0'/" grow-personal/android/build.gradle
           gradle --no-daemon -p grow-personal/android assembleRelease
           cp grow-personal/android/build/outputs/apk/release/*-unsigned.apk unsigned.apk
           function fixture() {
@@ -43,7 +47,7 @@ jobs:
           bash .github/scripts/check-stable.sh previous.apk candidate.apk v1.3.0
           jq -e '.versionCode == 17 and .versionName == "1.5.0" and .packageId == "cn.grow.personal.focus.stable"' version.json
           reject candidate.apk candidate.apk v1.5.0
-          sed -i "s/versionCode 17; versionName '1.5.0'/versionCode 18; versionName '1.5.1'/" grow-personal/android/build.gradle
+          cp "$RUNNER_TEMP/current.gradle" grow-personal/android/build.gradle
           gradle --no-daemon -p grow-personal/android assembleRelease
           cp grow-personal/android/build/outputs/apk/release/*-unsigned.apk next-unsigned.apk
           bash .github/scripts/sign-stable.sh next-unsigned.apk next.apk
@@ -67,5 +71,5 @@ jobs:
             adb shell pidof cn.grow.personal.focus.stable
             adb install -r next.apk
             adb shell am start -W -n cn.grow.personal.focus.stable/cn.grow.personal.Main
-            adb shell dumpsys package cn.grow.personal.focus.stable | grep 'versionName=1.5.1'
+            adb shell dumpsys package cn.grow.personal.focus.stable | grep 'versionName=1.6.0'
             adb shell pm list packages cn.grow.personal.focus | grep -Fx 'package:cn.grow.personal.focus'

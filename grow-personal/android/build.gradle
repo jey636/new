@@ -2,7 +2,7 @@ plugins { id 'com.android.application' version '8.7.3' }
 android {
  namespace 'cn.grow.personal'
  compileSdk 35
- defaultConfig { applicationId 'cn.grow.personal.focus'; minSdk 26; targetSdk 35; versionCode 17; versionName '1.5.0' }
+ defaultConfig { applicationId 'cn.grow.personal.focus'; minSdk 26; targetSdk 35; versionCode 18; versionName '1.6.0' }
  buildTypes {
      release {
          applicationIdSuffix '.stable'
@@ -11,9 +11,9 @@ android {
      }
      preview {
          initWith debug
-         applicationIdSuffix '.studio15'
+         applicationIdSuffix '.studio16'
          versionNameSuffix '-studio'
-         manifestPlaceholders = [appTitle: '向内生长·1.5 预览']
+         manifestPlaceholders = [appTitle: '向内生长·1.6 预览']
      }
  }
  defaultConfig.manifestPlaceholders = [appTitle: '向内生长·专注']

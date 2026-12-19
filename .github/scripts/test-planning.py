@@ -1,4 +1,4 @@
-"""Run the v1.5 planner against a fresh test-signed release APK on an isolated API 34 emulator."""
+"""Run the planner against a fresh test-signed release APK on an isolated API 34 emulator."""
 import importlib.util
 import json
 import re
@@ -85,6 +85,45 @@ def migrate():
     assert all(after[key] == item for key, item in before.items())
     assert old == ui.command("exec-out", "run-as", stable, "cat", "shared_prefs/tasks.xml")
     print("STABLE_MIGRATION_OK old=untouched current=retained imported=ok", flush=True)
+
+
+def deck():
+    def snapshot():
+        return {r["id"]: r for r in records("tasks")}
+    first, second = "深度阅读与批注整理", "安静伸展与十分钟深呼吸"
+    before = snapshot()
+    ui.press(**ui.row("切换到单项视图"))
+    assert ui.locate(**ui.row("上一项")).get("enabled") == "false"
+    node = ui.locate(text=first)
+    _, y, _, b = map(int, re.findall(r"-?\d+", node.get("bounds")))
+    ui.device("input", "swipe", 850, (y+b)//2, 235, (y+b)//2, 340)
+    ui.locate(**ui.row("开始专注 " + second))
+    ui.press(**ui.row("上一项"))
+    ui.locate(text=first)
+    ui.press(**ui.row("下一项"))
+    ui.locate(text=second)
+    assert snapshot() == before
+    ui.press(**ui.row("单项安排明天"))
+    ui.locate(text="计划 · 明天  ·  截止和提醒不变")
+    scheduled = snapshot()
+    assert scheduled["seed_focus_2"].pop("plannedDate")
+    assert scheduled == before
+    ui.screenshot("single-task.png")
+    ui.press(**ui.row("单项安排不排期"))
+    ui.locate(text="计划 · 未安排  ·  截止和提醒不变")
+    assert snapshot() == before
+    ui.press(**ui.row("标记完成 " + second))
+    ui.locate(text="每日向内生长习惯")
+    assert snapshot()["seed_focus_2"]["done"]
+    ui.press(text="撤销")
+    ui.locate(**ui.row("开始专注 " + second))
+    assert not snapshot()["seed_focus_2"]["done"]
+    ui.device("am", "force-stop", ui.PACKAGE)
+    start()
+    ui.locate(**ui.row("当前单项视图"))
+    ui.press(**ui.row("切换到重点视图"))
+    ui.locate(**ui.row("开始专注 " + first))
+    print("DECK_OK swipe buttons plan unchanged-order complete undo restart", flush=True)
 
 
 def plan():
@@ -198,6 +237,7 @@ if __name__ == "__main__":
     ui.device("wm", "dismiss-keyguard")
     try:
         start()
+        deck()
         plan()
         claim()
         migrate()

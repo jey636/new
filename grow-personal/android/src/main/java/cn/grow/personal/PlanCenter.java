@@ -78,13 +78,7 @@ public class PlanCenter {
                 } else {
                     int s = b.optInt("startMin", 0), e = b.optInt("endMin", 0);
                     if (activeNowBlock == null && nowMin >= s && nowMin < e) activeNowBlock = b;
-                    if (nextBlock == null && e >= nowMin) nextBlock = b;
-                }
-            }
-            if (nextBlock == null && totalBlocks > doneBlocks) {
-                for (int i = 0; i < blocks.length(); i++) {
-                    JSONObject b = blocks.optJSONObject(i);
-                    if (b != null && !b.optBoolean("done", false)) { nextBlock = b; break; }
+                    if (s > nowMin && (nextBlock == null || s < nextBlock.optInt("startMin"))) nextBlock = b;
                 }
             }
         }
@@ -132,16 +126,18 @@ public class PlanCenter {
                 + ScheduleConflict.formatMinOfDay(focusBlk.optInt("endMin")) + "  " + focusBlk.optString("title");
         } else if (!intention.isEmpty()) {
             dailyText = "今日意图：" + intention;
+        } else if (totalBlocks > doneBlocks) {
+            dailyText = "还有 " + (totalBlocks - doneBlocks) + " 个时间块待回顾";
         } else if (totalBlocks > 0) {
             dailyText = "今日 " + totalBlocks + " 个计划时间块已全部完成";
         } else {
-            dailyText = "写下今日意图，按时间块从容安排今天与未来";
+            dailyText = "";
         }
         TextView tvDaily = m.text(dailyText, 13.5f, (focusBlk != null || !intention.isEmpty()) ? m.INK : m.SUB, focusBlk != null);
         tvDaily.setMaxLines(1);
         tvDaily.setEllipsize(TextUtils.TruncateAt.END);
         tvDaily.setFontFeatureSettings("tnum");
-        dailyZone.addView(tvDaily, m.vParams(6, 0));
+        if (!dailyText.isEmpty()) dailyZone.addView(tvDaily, m.vParams(6, 0));
         card.addView(dailyZone);
 
         // Zone 2: Long-Term Goal preview (taps jump straight to Long-Term Goals mode=1)

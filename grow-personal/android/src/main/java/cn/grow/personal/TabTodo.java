@@ -69,9 +69,10 @@ public class TabTodo {
             m.text(titleBox, Store.shortDateLabel(), 11.5f, m.MUTED, false);
         }
 
-        boolean listMode = Store.settingsDb(m).getBoolean("taskListMode", false);
+        boolean singleMode = Store.settingsDb(m).getBoolean("singleTaskMode", false);
+        boolean listMode = !singleMode && Store.settingsDb(m).getBoolean("taskListMode", false);
         boolean slim = m.getResources().getConfiguration().screenWidthDp < 365 || m.fontScale > 1.12f;
-        boolean wrap = m.getResources().getConfiguration().screenWidthDp < 315 ||
+        boolean wrap = m.getResources().getConfiguration().screenWidthDp < 435 ||
             m.fontScale * m.getResources().getConfiguration().fontScale > 1.16f;
         LinearLayout actions = top;
         if (wrap) {
@@ -85,13 +86,15 @@ public class TabTodo {
         LinearLayout.LayoutParams modeSize = new LinearLayout.LayoutParams(-2, -2);
         modeSize.rightMargin = m.dp(6);
         actions.addView(modes, modeSize);
-        for (String label : new String[]{"重点", "清单"}) {
+        for (String label : new String[]{"重点", "清单", "单项"}) {
             boolean toList = "清单".equals(label);
-            boolean selected = toList == listMode;
+            boolean toSingle = "单项".equals(label);
+            boolean selected = toSingle ? singleMode : !singleMode && toList == listMode;
             Button mode = m.styledButton(modes, label, selected ? m.ACCENT : Color.TRANSPARENT,
                 selected ? m.ON_ACCENT : m.SUB, 0, 12, slim ? 5 : 10, 8, v -> {
                     if (selected) return;
-                    Store.settingsDb(m).edit().putBoolean("taskListMode", toList).apply();
+                    Store.settingsDb(m).edit().putBoolean("taskListMode", toList).putBoolean("singleTaskMode", toSingle).apply();
+                    m.activeScroll.scrollTo(0, 0);
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     m.home();
                 });
@@ -113,7 +116,7 @@ public class TabTodo {
         }
 
         // Compact Recessed Today Focus Summary Strip + 1-Tap Quick Focus CTA
-        if (m.filterSetId == null || m.filterSetId.isEmpty()) {
+        if (!singleMode && (m.filterSetId == null || m.filterSetId.isEmpty())) {
 
             LinearLayout todayStrip = new LinearLayout(m);
             todayStrip.setOrientation(LinearLayout.HORIZONTAL);
@@ -209,7 +212,7 @@ public class TabTodo {
 
         // Approaching-Deadline Alert Strip (only shown when tasks are overdue or due within 24h)
         if (m.filterSetId == null || m.filterSetId.isEmpty()) {
-            if (m.todoFilter == 0 || dayView) {
+            if (!singleMode && (m.todoFilter == 0 || dayView)) {
                 m.page.addView(PlanCenter.buildHomePreviewCard(m), m.vParams(0, 10));
             }
             ArrayList<JSONObject> urgentDue = WorkSchedule.upcomingDeadlines(m, 24L * 3600000L);
@@ -267,7 +270,7 @@ public class TabTodo {
         }
         // Upcoming Future Countdown Mini Banner (if user created any)
         ArrayList<JSONObject> cds = Store.loadCountdowns(m);
-        if (!dayView && !cds.isEmpty() && (m.filterSetId == null || m.filterSetId.isEmpty())) {
+        if (!singleMode && !dayView && !cds.isEmpty() && (m.filterSetId == null || m.filterSetId.isEmpty())) {
             JSONObject nextCd = cds.get(0);
             long diffDays = (nextCd.optLong("targetMs", 0L) - System.currentTimeMillis() + 86399999L) / 86400000L;
             LinearLayout cdStrip = new LinearLayout(m);
@@ -351,11 +354,13 @@ public class TabTodo {
                 minutesById.merge(session.optString("taskId"), minutes, Integer::sum);
             }
             int start = listMode ? 0 : 1;
-            if (!listMode) {
+            if (singleMode) {
+                m.page.addView(new TaskDeck(m, active, minutesById), m.vParams(0, 12));
+            } else if (!listMode) {
                 JSONObject lead = active.get(0);
-                addScenicTaskCard(m, lead, 0, minutesById.getOrDefault(lead.optString("id"), 0));
+                addScenicTaskCard(m, m.page, lead, false, minutesById.getOrDefault(lead.optString("id"), 0));
             }
-            if (active.size() > start) {
+            if (!singleMode && active.size() > start) {
                 if (!listMode) m.text(m.page, "接下来  ·  " + (active.size() - 1), 13, m.SUB, true)
                     .setPadding(m.dp(3), m.dp(2), 0, m.dp(6));
                 LinearLayout rows = new LinearLayout(m);
@@ -393,7 +398,7 @@ public class TabTodo {
         }
 
         // Prominent Claimable Tasks Strip on Home (tap directly opens Task Detail + Conflict Check)
-        if ((m.filterSetId == null || m.filterSetId.isEmpty()) && (m.todoFilter == 0 || dayView)) {
+        if (!singleMode && (m.filterSetId == null || m.filterSetId.isEmpty()) && (m.todoFilter == 0 || dayView)) {
             ArrayList<JSONObject> pool = Store.loadPool(m);
             if (!pool.isEmpty()) {
                 LinearLayout pHead = new LinearLayout(m);
@@ -743,8 +748,8 @@ public class TabTodo {
         }
     }
 
-    static void addScenicTaskCard(Main m, JSONObject t, int idx, int todayMins) {
-        int sceneIdx = t.optInt("scene", idx);
+    static void addScenicTaskCard(Main m, LinearLayout target, JSONObject t, boolean single, int todayMins) {
+        int sceneIdx = t.optInt("scene", 0);
         Themes.Scene scene = Themes.sceneAt(sceneIdx);
         boolean habit = t.optBoolean("isHabit");
         int minutes = Math.max(1, t.optInt("focusMins", 25));
@@ -768,14 +773,14 @@ public class TabTodo {
             showCardQuickActions(m, t, sceneIdx);
             return true;
         });
-        m.page.addView(card, m.vParams(0, 11));
+        target.addView(card, m.vParams(0, 11));
 
         LinearLayout header = new LinearLayout(m);
         header.setGravity(Gravity.CENTER_VERTICAL);
         card.addView(header, m.vParams(0, 0));
         String topic = t.optString("topic", "专注");
         if (m.todoFilter != TaskQueue.TODAY) topic = DayPlan.prefix(t) + topic;
-        TextView category = m.text(header, "当前重点    ·    " + (habit ? "习惯 · " : "") + topic, 12, sub, true);
+        TextView category = m.text(header, (single ? "" : "当前重点    ·    ") + (habit ? "习惯 · " : "") + topic, 12, sub, true);
         category.setMaxLines(1);
         category.setEllipsize(TextUtils.TruncateAt.END);
         category.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
@@ -786,7 +791,7 @@ public class TabTodo {
         header.addView(more, new LinearLayout.LayoutParams(m.dp(40), m.dp(40)));
 
         TextView name = m.text(card, title, 23, ink, true);
-        name.setMaxLines(2);
+        name.setMaxLines(single ? 4 : 2);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setLineSpacing(m.dp(2), 1);
         if (dated) {
@@ -818,7 +823,7 @@ public class TabTodo {
         } else if (!t.optString("note").trim().isEmpty()) {
             TextView hint = m.text(card, t.optString("note").trim(), 14, sub, false);
             hint.setPadding(0, m.dp(7), 0, 0);
-            hint.setMaxLines(2);
+            hint.setMaxLines(single ? 4 : 2);
             hint.setEllipsize(TextUtils.TruncateAt.END);
         }
         LinearLayout actions = new LinearLayout(m);

@@ -45,6 +45,8 @@ public class Main extends Activity {
     LinearLayout page;
     int tab = 0; // 0=待办, 1=待办集, 2=统计, 3=手记, 4=我的
     int todoFilter = 0;
+    String deckTaskId = "";
+    int deckIndex;
     int setsSubTab = 0; // 0=待办集, 1=待领池
     int statsRangeMode = 0; // 0=日, 1=周, 2=月
     boolean journalCalendar, journalSearch, journalSessions;
@@ -616,18 +618,15 @@ public class Main extends Activity {
         else if (tab == 3) TabAnalytics.renderJournalTab(this);
         else TabProfile.renderProfileTab(this);
 
+        page.animate().cancel();
+        page.setAlpha(1f);
+        page.setTranslationX(0f);
+        page.setScaleX(1f);
+        page.setScaleY(1f);
         if (tabChanged && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            float dir = tab > prevTab ? 1f : -1f;
-            page.animate().cancel();
-            page.setAlpha(0.32f);
-            page.setTranslationX(dp(12) * dir);
-            page.animate().alpha(1f).translationX(0f).setDuration(195)
+            page.setTranslationX(dp(6) * (tab > prevTab ? 1 : -1));
+            page.animate().translationX(0f).setDuration(150)
                 .setInterpolator(CraftViews.CALM_EASE).start();
-        } else {
-            page.setAlpha(1f);
-            page.setTranslationX(0f);
-            page.setScaleX(1f);
-            page.setScaleY(1f);
         }
         syncBackCallback();
     }
@@ -741,7 +740,7 @@ public class Main extends Activity {
                     if (idx != 0) { filterSetId = ""; justCompleted = null; }
                     tab = idx;
                     home();
-                }
+                } else if (activeScroll != null) activeScroll.smoothScrollTo(0, 0);
             });
             CraftViews.attachPressScale(item);
             float weight = (dockLayout == 1) ? (on ? 1.52f : 0.87f) : 1f;
@@ -832,7 +831,7 @@ public class Main extends Activity {
 
     void captureTask() {
         if (isFinishing() || isDestroyed()) return;
-        AlertDialog sheet = QuickCapture.sheet(this, th, "", filterSetId, todoFilter == TaskQueue.TODAY ? Store.todayDate() : "", () -> {
+        AlertDialog sheet = QuickCapture.sheet(this, th, Store.settingsDb(this).getBoolean("singleTaskMode", false) ? deckTaskId : "", filterSetId, todoFilter == TaskQueue.TODAY ? Store.todayDate() : "", () -> {
             if (todoFilter != TaskQueue.TODAY) todoFilter = 0;
             home();
         });
@@ -860,6 +859,7 @@ public class Main extends Activity {
                 if (copy.optJSONArray("leads") != null && copy.optJSONArray("leads").length() > 0) {
                     Alarms.plan(this, copy, false);
                 }
+                deckTaskId = copy.optString("id");
                 justCompleted = null;
                 note("已恢复待办");
             }
@@ -1419,6 +1419,7 @@ public class Main extends Activity {
                 GrowWidget.refreshAll(this);
                 if (!filterSetId.isEmpty() && !filterSetId.equals(selSetId[0])) filterSetId = "";
                 if (old == null && todoFilter != TaskQueue.TODAY) todoFilter = 0;
+                if (old == null) deckTaskId = id;
                 dialog.dismiss();
                 home();
             } catch (Exception err) { note(err.getMessage()); }

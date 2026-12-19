@@ -56,6 +56,23 @@ $reviewProbe = @'
 $pattern = '   if($planner.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){'
 if(!$body.Contains($pattern)){throw 'Day planner entry point missing'}
 $body = $body.Replace($pattern, $reviewProbe)
+$toolProbe = @'
+   $palette.Show($form)
+   [Windows.Forms.Application]::DoEvents()
+   if($matchesList.Items.Count -lt 13){throw 'Missing toolbox commands'}
+   $filterBox.Text='[does not exist]*'
+   if($openTool.Enabled -or $matchesList.Items.Count){throw 'Unmatched input must not launch an action'}
+   $filterBox.Text='JSON'
+   if($matchesList.Items.Count -ne 2){throw 'Missing restore/export aliases'}
+   $clearBox.PerformClick()
+   if($matchesList.Items.Count -lt 13){throw 'Clear did not restore commands'}
+   $filterBox.Text='Ctrl+K'
+   if($matchesList.SelectedItems.Count -ne 1 -or $matchesList.SelectedItems[0].Text -ne '搜索手记'){throw 'Wrong selected command'}
+   $result=if($script:cancelTools){'Cancel'}else{'OK'}
+'@
+$pattern = '   $result=$palette.ShowDialog($form)'
+if (!$body.Contains($pattern)) { throw 'Missing toolbox entry point' }
+$body = $body.Replace($pattern, $toolProbe)
 $probe = @'
  function Sweep { return 0 }
  function PointerEvent($ctrl,$evt,[int]$x,[int]$y){
@@ -68,6 +85,14 @@ $probe = @'
  try {
    $form.Refresh()
    if (!$pnlToday.Visible) { throw 'Missing Today view' }
+   if(!$launcherBtn.Visible -or $launcherBtn.Bottom -gt $quickLabel.Top -or $launcherBtn.Top -lt $navJournal.Bottom){throw 'Toolbox button obscured'}
+   $script:cancelTools=$true
+   $launcherBtn.PerformClick()
+   if(!$pnlToday.Visible){throw 'Cancel navigated away'}
+   $script:cancelTools=$false
+   $launcherBtn.PerformClick()
+   if(!$pnlJournal.Visible -or @(Records).Count){throw 'Expected search without saving a task'}
+   $navToday.PerformClick()
    $quickTitle.Text = '周五整理读书笔记'
    $quickEnd.PerformClick()
    $savedTasks = @(Records)

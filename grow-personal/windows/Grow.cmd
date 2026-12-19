@@ -1215,10 +1215,13 @@ try{
  $brandSub=AddCtrl $side Label 'v1.6.2 静谧专注与规划' 30 42 140 16;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
 
  $navRail=New-Object Windows.Forms.Panel;$navRail.SetBounds(10,82,3,20);$navRail.BackColor=$C_ACCENT;$side.Controls.Add($navRail)
- $navToday=AddCtrl $side Button '  待办' 16 74 160 36;$navToday.TextAlign='MiddleLeft';$navToday.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
- $navPool=AddCtrl $side Button '  待领池' 16 116 160 36;$navPool.TextAlign='MiddleLeft';$navPool.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
- $navJournal=AddCtrl $side Button '  经历手记' 16 158 160 36;$navJournal.TextAlign='MiddleLeft';$navJournal.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+ $navToday=AddCtrl $side Button '  待办' 16 62 160 36;$navToday.TextAlign='MiddleLeft';$navToday.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+ $navPool=AddCtrl $side Button '  待领池' 16 103 160 36;$navPool.TextAlign='MiddleLeft';$navPool.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+ $navJournal=AddCtrl $side Button '  经历手记' 16 144 160 36;$navJournal.TextAlign='MiddleLeft';$navJournal.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
 
+ $launcherBtn=AddCtrl $side Button '快捷操作   Ctrl+Shift+P' 16 185 160 31
+ $launcherBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $launcherBtn.Add_Click({ShowToolbox})
  $quickLabel=AddCtrl $side Label '随手添加    Ctrl+J' 18 222 158 22
  $quickTitle=AddCtrl $side TextBox '' 16 248 160 27
  $quickTitle.BorderStyle='FixedSingle';$quickTitle.AccessibleName='快记标题'
@@ -2038,7 +2041,7 @@ try{
   $navToday.Text="  待办  ($todoCnt)"
   $navPool.Text="  待领池  ($($script:pool.Count))"
   $navJournal.Text="  经历手记  ($($script:exps.Count))"
-  $map=@{today=@($navToday,82);pool=@($navPool,124);journal=@($navJournal,166)}
+  $map=@{today=@($navToday,70);pool=@($navPool,111);journal=@($navJournal,152)}
   foreach($k in @('today','pool','journal')){
    $btn=$map[$k][0];$on=($script:tab -eq $k)
    StyleBtn $btn $(if($on){$C_CARD}else{$C_REC}) $(if($on){$C_INK}else{$C_SUB}) $null
@@ -2185,6 +2188,7 @@ try{
   StyleBtn $planOpen $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $reviewPrevious $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $planCenterBtn $C_CARD $C_ACCENT $C_LINE
+  StyleBtn $launcherBtn $C_ACCENT_SOFT $C_ACCENT $C_LINE
   $quickLabel.ForeColor=$C_INK;$quickHelp.ForeColor=$C_MUTED
   $quickTitle.BackColor=$C_CARD;$quickTitle.ForeColor=$C_INK
   StyleBtn $quickEnd $C_ACCENT $C_ON_ACCENT $null;StyleBtn $quickNext $C_CARD $C_ACCENT $C_LINE
@@ -3190,6 +3194,93 @@ try{
    if($r.done){OpenCaptureForTask $r}else{ShowTaskDialog $r}
   }
  })
+ function ShowToolbox {
+  $commands=@(
+   @{label='查找待办';keys='搜索 任务';shortcut='Ctrl+F';run={SwitchTab 'today';[void]$findTask.Focus();$findTask.SelectAll()}}
+   @{label='随手添加';keys='快记 速记';shortcut='Ctrl+J';run={[void]$quickTitle.Focus();$quickTitle.SelectAll()}}
+   @{label='新建待办';keys='创建任务 截止 提醒';shortcut='Ctrl+N';run={ShowTaskDialog $null}}
+   @{label='排计划';keys='安排 今天 明天 日程';shortcut='Ctrl+P';run={ShowDayPlanner}}
+   @{label='每日计划';keys='今日 时间块';shortcut='Ctrl+G';run={ShowPlanCenterDialog 0}}
+   @{label='长期规划';keys='目标 长期计划';run={ShowPlanCenterDialog 1}}
+   @{label='待领池';keys='领取任务 灵感';shortcut='Ctrl+2';run={SwitchTab 'pool'}}
+   @{label='专注计时';keys='番茄钟 倒计时';run={SwitchTab 'today';[void]$focusToggle.Focus()}}
+   @{label='写手记';keys='新建 日记 记录 笔记 草稿';run={ShowExpDialog $null}}
+   @{label='搜索手记';keys='查找 日记 经历';shortcut='Ctrl+K';run={SwitchTab 'journal';[void]$jSearchBox.Focus();$jSearchBox.SelectAll()}}
+   @{label='今日复盘';keys='回顾 总结';shortcut='Ctrl+R';run={OpenDailyReflection}}
+   @{label='导出备份';keys='保存 json';run={$btnExportBk.PerformClick()}}
+   @{label='导入备份';keys='恢复 还原 json';run={$btnImportBk.PerformClick()}}
+  )
+  if($script:previousCount -gt 0){
+   $commands+=@{label='之前未完成';keys='重新安排 昨天 遗留 改期';run={ShowDayPlanner -Review}}
+  }
+  $palette=New-Object Windows.Forms.Form
+  $palette.Text='快捷操作';$palette.StartPosition='CenterParent';$palette.FormBorderStyle='FixedDialog'
+  $palette.ClientSize=New-Object Drawing.Size(480,434);$palette.MaximizeBox=$false;$palette.MinimizeBox=$false
+  $palette.BackColor=$C_CANVAS;$palette.ForeColor=$C_INK;$palette.Font=$form.Font;$palette.KeyPreview=$true
+  $heading=AddCtrl $palette Label '搜索操作，或直接点选下方项目' 18 15 440 23
+  $filterBox=AddCtrl $palette TextBox '' 18 44 374 30
+  $filterBox.AccessibleName='搜索快捷操作';$filterBox.BackColor=$C_CARD;$filterBox.ForeColor=$C_INK
+  $clearBox=AddCtrl $palette Button '清空' 400 42 62 29
+  StyleBtn $clearBox $C_ACCENT_SOFT $C_ACCENT $null
+  $clearBox.Add_Click({$filterBox.Clear();[void]$filterBox.Focus()})
+  $matchesList=AddCtrl $palette ListView '' 18 84 444 284
+  $matchesList.AccessibleName='操作列表';$matchesList.View='Details';$matchesList.HeaderStyle='None'
+  $matchesList.FullRowSelect=$true;$matchesList.MultiSelect=$false;$matchesList.HideSelection=$false
+  $matchesList.BackColor=$C_CARD;$matchesList.ForeColor=$C_INK;$matchesList.Cursor='Hand'
+  [void]$matchesList.Columns.Add('操作',300);[void]$matchesList.Columns.Add('快捷键',110)
+  $spacing=New-Object Windows.Forms.ImageList;$spacing.ImageSize=New-Object Drawing.Size(1,33)
+  $matchesList.SmallImageList=$spacing
+  $helpLine=AddCtrl $palette Label '' 18 389 328 30
+  $helpLine.ForeColor=$C_SUB
+  $openTool=AddCtrl $palette Button '打开' 356 380 106 37
+  StyleBtn $openTool $C_ACCENT $C_ON_ACCENT $null
+  $openTool.DialogResult='OK';$palette.AcceptButton=$openTool
+  function FilterToolbox {
+   $term=$filterBox.Text.Trim()
+   $matchesList.BeginUpdate()
+   try {
+    $matchesList.Items.Clear()
+    foreach($command in $commands){
+     $words=$command.label+' '+$command.keys+' '+$command.shortcut
+     if($words.IndexOf($term,[StringComparison]::OrdinalIgnoreCase) -lt 0){continue}
+     $entry=$matchesList.Items.Add($command.label)
+     [void]$entry.SubItems.Add([string]$command.shortcut)
+     $entry.Tag=$command
+    }
+   } finally {$matchesList.EndUpdate()}
+   $openTool.Enabled=$matchesList.Items.Count -gt 0
+   if($openTool.Enabled){
+    $matchesList.Items[0].Selected=$true
+    $matchesList.Items[0].Focused=$true
+    $matchesList.Items[0].EnsureVisible()
+    $helpLine.Text='↑ ↓ 选择     Enter 打开     Esc 关闭'
+   }else{$helpLine.Text='没有匹配项，试试「计划」或「备份」'}
+  }
+  $filterBox.Add_TextChanged({FilterToolbox})
+  $matchesList.Add_MouseClick({
+   param($sender,$ev)
+   if($ev.Button -eq 'Left' -and $sender.GetItemAt($ev.X,$ev.Y)){$openTool.PerformClick()}
+  })
+  $palette.Add_Shown({FilterToolbox;[void]$filterBox.Focus()})
+  $palette.Add_KeyDown({
+   param($sender,$ev)
+   if($ev.KeyCode -eq 'Escape'){$ev.SuppressKeyPress=$true;$palette.DialogResult='Cancel';return}
+   if($ev.KeyCode -eq 'Enter'){$ev.SuppressKeyPress=$true;$openTool.PerformClick();return}
+   if($ev.KeyCode -in @('Up','Down') -and $matchesList.Items.Count){
+    $ev.SuppressKeyPress=$true
+    $pos=if($matchesList.SelectedIndices.Count){$matchesList.SelectedIndices[0]}else{0}
+    if($ev.KeyCode -eq 'Up'){$pos--}else{$pos++}
+    $entry=$matchesList.Items[[Math]::Max(0,[Math]::Min($matchesList.Items.Count-1,$pos))]
+    $entry.Selected=$true;$entry.Focused=$true;$entry.EnsureVisible()
+   }
+  })
+  $choice=$null
+  try{
+   $result=$palette.ShowDialog($form)
+   if($result -eq 'OK' -and $matchesList.SelectedItems.Count){$choice=$matchesList.SelectedItems[0].Tag}
+  }finally{$palette.Dispose();$spacing.Dispose()}
+  if($choice){& $choice.run}
+ }
  function SaveQuickTask([bool]$next){
   if(!$quickTitle.Text.Trim()){[void]$quickTitle.Focus();return}
   try{
@@ -3208,6 +3299,11 @@ try{
  $quickNext.Add_Click({SaveQuickTask $true})
  $form.Add_KeyDown({
   param($s,$e)
+  if($e.Control -and $e.Shift -and $e.KeyCode -eq 'P'){
+   $e.SuppressKeyPress=$true
+   if(!$script:taskDrag){ShowToolbox}
+   return
+  }
   if($script:taskDrag -and $e.KeyCode -eq 'Escape'){
    $e.SuppressKeyPress=$true
    $idx=$script:taskDrag.source

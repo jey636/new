@@ -38,7 +38,7 @@ else
   test "$(printf '%s\n' "${previous_tag#v}" "$name" | sort -Vu | tail -1)" = "$name"
   test "$previous_tag" != "v$name"
 fi
-notes="1.6.2 在「全部」和「今天」点「之前未完成」，可先看今天总时长，再把选中的任务安排到今天或明天。支持按搜索结果批量加入。保存只更新计划日期，原截止、提醒和时间块保持不变。1.5、1.6 正式版可覆盖升级。1.3 或预览版请先保存草稿，导出完整 JSON 备份，在新应用「我的 → 从旧版迁移」导入。1.3 定时工作需手动重建。"
+notes="1.6.2 顶部可直接查找待办，长按底部标签打开工具，搜索并置顶常用功能。在「全部」和「今天」点「之前未完成」，可先看今天总时长，再把选中的任务安排到今天或明天。支持按搜索结果批量加入。保存只更新计划日期，原截止、提醒和时间块保持不变。1.5、1.6 正式版可覆盖升级。1.3 或预览版请先保存草稿，导出完整 JSON 备份，在新应用「我的 → 从旧版迁移」导入。1.3 定时工作需手动重建。"
 jq -n --arg name "$name" --argjson code "$code" --arg package "$stable" \
   --arg notes "$notes" --argjson size "$(stat -c %s "$current")" \
   --arg hash "$(sha256sum "$current" | cut -d' ' -f1)" --arg cert "$(cat "$tmp/new.sha")" \

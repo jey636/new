@@ -52,6 +52,9 @@ jobs:
           cp grow-personal/android/build/outputs/apk/release/*-unsigned.apk next-unsigned.apk
           bash .github/scripts/sign-stable.sh next-unsigned.apk next.apk
           bash .github/scripts/check-stable.sh candidate.apk next.apk v1.5.0
+          expected=$(jq -er .versionName version.json)
+          grep -Fq "versionName '$expected'" "$RUNNER_TEMP/current.gradle"
+          echo "EXPECTED_VERSION=$expected" >> "$GITHUB_ENV"
           reject previous.apk next.apk v1.3.0
           fixture second
           bash .github/scripts/sign-stable.sh next-unsigned.apk other.apk
@@ -71,5 +74,5 @@ jobs:
             adb shell pidof cn.grow.personal.focus.stable
             adb install -r next.apk
             adb shell am start -W -n cn.grow.personal.focus.stable/cn.grow.personal.Main
-            adb shell dumpsys package cn.grow.personal.focus.stable | grep 'versionName=1.6.2'
+            adb shell dumpsys package cn.grow.personal.focus.stable | grep -F "versionName=$EXPECTED_VERSION" | awk -v want="versionName=$EXPECTED_VERSION" '$1 == want { found=1 } END {exit !found}'
             adb shell pm list packages cn.grow.personal.focus | grep -Fx 'package:cn.grow.personal.focus'

@@ -97,7 +97,7 @@ $workspaceProbe = @'
   $editor.Show($form)
   [Windows.Forms.Application]::DoEvents()
   if((@(WorkspaceChoices) -join ',') -ne ($script:workspace -join ',')){throw 'Workspace editor lost current selection'}
-  $selectors[0].SelectedIndex=$selectors[1].SelectedIndex
+  SetWorkspaceChoices @('daily','daily','newTask')
   if($save.Enabled -or !$warning.Text){throw 'Duplicate workspace actions allowed'}
   SetWorkspaceChoices @('','','')
   if($save.Enabled){throw 'Empty workspace allowed'}
@@ -159,6 +159,12 @@ $probe = @'
    CheckWorkspaceLayout
    if(!$workspaceEdit.Visible -or $workspaceButtons[1].Tag.id -ne 'daily' -or (@(LoadWorkspace) -join ',') -ne 'dayPlanner,daily,newTask'){throw 'Old settings did not get workspace defaults'}
    $beforePrefs=[IO.File]::ReadAllText($setDb)
+   try{
+    foreach($prefs in @('{"theme":"linen","singleMode":true}','{"workspace":["unknown","quick","daily"]}','{"workspace":["today","today","daily"]}')){
+     [IO.File]::WriteAllText($setDb,$prefs)
+     if((@(LoadWorkspace) -join ',') -ne 'dayPlanner,daily,newTask'){throw 'Legacy or invalid IDs must restore default actions'}
+    }
+   }finally{[IO.File]::WriteAllText($setDb,$beforePrefs)}
    foreach($testCase in @('failed','cancel')){
     $script:workspaceCase=$testCase
     $workspaceEdit.PerformClick()

@@ -475,8 +475,9 @@ def test_form(apk):
     assert reminder_bounds[2] <= plan_bounds[0] and reminder_bounds[2] - reminder_bounds[0] >= 40 * 520 / 160
     start_rect = button_bounds(locate(**row("开始专注 " + first_task)))
     done_rect = button_bounds(locate(**row("标记完成 " + first_task)))
-    assert start_rect[2] <= done_rect[0]
-    for rect in (start_rect, done_rect):
+    note_rect = button_bounds(locate(**row("记录进展 " + first_task)))
+    assert start_rect[2] <= note_rect[0] and note_rect[2] <= done_rect[0]
+    for rect in (start_rect, note_rect, done_rect):
         assert rect[3] - rect[1] >= 48 * 520 // 160 and rect[3] < 2400 - 80 * 520 // 160, rect
     screenshot("compact-actions.png")
     test_music()

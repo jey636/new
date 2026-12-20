@@ -187,6 +187,61 @@ def review_plans():
     print("REVIEW_OK bulk deselect cancel scoped-search mixed-dates deadlines unchanged", flush=True)
 
 
+def workspace():
+    task = "深度阅读与批注整理"
+    before = {item["id"]: item for item in records("tasks")}
+    def top(node):
+        return int(re.findall(r"-?\d+", node.get("bounds"))[1])
+    ui.press(**ui.row("自定义工作台"))
+    ui.press(text="计划优先")
+    ui.press(text="应用布局")
+    assert top(ui.locate(text="每日计划 · 长期规划")) < top(ui.locate(text=task))
+    ui.press(**ui.row("自定义工作台"))
+    ui.press(text="仅看任务")
+    ui.press(text="取消")
+    ui.locate(text="每日计划 · 长期规划")
+    ui.press(**ui.row("自定义工作台"))
+    ui.press(text="默认布局")
+    ui.press(**ui.row("上移今日进度"))
+    ui.press(**ui.row("隐藏待领任务"))
+    ui.press(**ui.row("置顶今日进度"))
+    ui.screenshot("workspace-editor.png")
+    ui.press(text="应用布局")
+    ui.locate(text="统计  ›")
+    ui.device("am", "force-stop", ui.PACKAGE)
+    start()
+    assert top(ui.locate(text="统计  ›")) < top(ui.locate(text=task))
+    ui.press(**ui.row("自定义工作台"))
+    ui.locate(**ui.row("显示待领任务"))
+    assert not ui.locate(**ui.row("上移今日进度")).get("enabled") == "true"
+    ui.press(text="仅看任务")
+    ui.press(text="应用布局")
+    assert ui.find(ui.screen(), text="每日计划 · 长期规划") is None
+    ui.screenshot("workspace-minimal.png")
+    ui.press(**ui.row("记录进展 " + task))
+    ui.locate(text="进展 · 「" + task + "」")
+    ui.press(**ui.row("手记正文"))
+    ui.device("input", "text", "ChapterOneDone")
+    ui.dismiss_keyboard()
+    ui.press(text="‹ 返回")
+    ui.press(text="继续写")
+    assert ui.locate(**ui.row("手记正文")).get("text") == "ChapterOneDone"
+    ui.dismiss_keyboard()
+    ui.press(text="保存手记")
+    ui.press(text="手记")
+    ui.press(**ui.row("查看关联任务 " + task))
+    ui.press(text="相关手记 1  ›")
+    ui.locate(text="ChapterOneDone")
+    ui.press(text="‹ 返回")
+    ui.press(text="待办")
+    ui.press(**ui.row("自定义工作台"))
+    ui.press(text="默认布局")
+    ui.press(text="应用布局")
+    assert top(ui.locate(text="每日计划 · 长期规划")) > top(ui.locate(text=task))
+    assert {item["id"]: item for item in records("tasks")} == before
+    print("WORKSPACE_OK presets cancel reorder pin restart history draft linked_note tasks_unchanged", flush=True)
+
+
 def deck():
     def snapshot():
         return {r["id"]: r for r in records("tasks")}
@@ -422,6 +477,7 @@ if __name__ == "__main__":
     try:
         start()
         review_plans()
+        workspace()
         deck()
         toolbox()
         plan()

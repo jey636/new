@@ -363,6 +363,7 @@ public class Store {
                     .put("title", ref.length() > 24 ? ref.substring(0, 24) + "…" : ref)
                     .put("body", ref)
                     .put("fromTask", taskTitle == null ? "" : taskTitle)
+                    .put("taskId", taskId == null || "quick_focus".equals(taskId) ? "" : taskId)
                     .put("photos", new JSONArray());
                 saveExperience(c, exp);
             }

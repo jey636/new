@@ -93,6 +93,41 @@ $taskProbe = @'
 $pattern='   $taskResult=$d.ShowDialog($form)'
 if(!$body.Contains($pattern)){throw 'Missing task editor'}
 $body=$body.Replace($pattern,$taskProbe)
+$workspaceProbe = @'
+  $editor.Show($form)
+  [Windows.Forms.Application]::DoEvents()
+  if((@(WorkspaceChoices) -join ',') -ne ($script:workspace -join ',')){throw 'Workspace editor lost current selection'}
+  SetWorkspaceChoices @('daily','daily','newTask')
+  if($save.Enabled -or !$warning.Text){throw 'Duplicate workspace actions allowed'}
+  SetWorkspaceChoices @('','','')
+  if($save.Enabled){throw 'Empty workspace allowed'}
+  $preset.PerformClick()
+  if(!$save.Enabled -or (@(WorkspaceChoices) -join ',') -ne 'today,startFocus,reflect'){throw 'Execution preset missing'}
+  switch($script:workspaceCase){
+   'cancel' {$dismiss.PerformClick()}
+   'failed' {
+    $oldDb=$setDb
+    try{
+     $setDb=Join-Path $dir 'missing\settings.json'
+     $save.PerformClick()
+     if($warning.Text -notlike '保存失败*'){throw 'Write error not surfaced'}
+    }finally{$setDb=$oldDb}
+    $dismiss.PerformClick()
+   }
+   'custom' {
+    $selectors[0].SelectedItem='搜索手记'
+    $selectors[1].SelectedIndex=0
+    $selectors[2].SelectedItem='随手添加'
+    $save.PerformClick()
+   }
+   'preset' {$save.PerformClick()}
+   'reset' {$reset.PerformClick();$save.PerformClick()}
+   default {throw 'Unexpected workspace editor'}
+  }
+'@
+$pattern = '[void]$editor.ShowDialog($form)'
+if(!$body.Contains($pattern)){throw 'Workspace editor missing'}
+$body = $body.Replace($pattern, [Environment]::NewLine + $workspaceProbe + [Environment]::NewLine)
 $probe = @'
  function Sweep { return 0 }
  function PointerEvent($ctrl,$evt,[int]$x,[int]$y,[int]$clicks=1){
@@ -106,6 +141,63 @@ $probe = @'
    $form.Refresh()
    if (!$pnlToday.Visible) { throw 'Missing Today view' }
    if(!$launcherBtn.Visible -or $launcherBtn.Bottom -gt $quickLabel.Top -or $launcherBtn.Top -lt $navJournal.Bottom){throw 'Toolbox button obscured'}
+   function CheckWorkspaceLayout {
+    $above=$quickHelp
+    if($quickDetails.Visible){$above=$quickDetails}
+    foreach($control in @($workspaceEdit)+$workspaceButtons+@($thLbl)){
+     if(!$control.Visible){continue}
+     if($control.Top -lt $above.Bottom -or $control.Right -gt $side.ClientSize.Width){throw "Workspace overlap near $($control.Text)"}
+     $above=$control
+    }
+   }
+   function WorkspaceKey([Windows.Forms.Keys]$key){
+    $method=[Windows.Forms.Control].GetMethod('OnKeyDown',[Reflection.BindingFlags]'Instance,NonPublic')
+    $argsKey=[Windows.Forms.KeyEventArgs]::new(([Windows.Forms.Keys]::Alt -bor $key))
+    [void]$method.Invoke($form,@($argsKey))
+    return $argsKey.SuppressKeyPress
+   }
+   CheckWorkspaceLayout
+   if(!$workspaceEdit.Visible -or $workspaceButtons[1].Tag.id -ne 'daily' -or (@(LoadWorkspace) -join ',') -ne 'dayPlanner,daily,newTask'){throw 'Old settings did not get workspace defaults'}
+   $beforePrefs=[IO.File]::ReadAllText($setDb)
+   try{
+    foreach($prefs in @('{"theme":"linen","singleMode":true}','{"workspace":["unknown","quick","daily"]}','{"workspace":["today","today","daily"]}')){
+     [IO.File]::WriteAllText($setDb,$prefs)
+     if((@(LoadWorkspace) -join ',') -ne 'dayPlanner,daily,newTask'){throw 'Legacy or invalid IDs must restore default actions'}
+    }
+   }finally{[IO.File]::WriteAllText($setDb,$beforePrefs)}
+   foreach($testCase in @('failed','cancel')){
+    $script:workspaceCase=$testCase
+    $workspaceEdit.PerformClick()
+    if([IO.File]::ReadAllText($setDb) -cne $beforePrefs -or $workspaceButtons[1].Tag.id -ne 'daily'){throw 'Unsaved workspace applied'}
+   }
+   $script:workspaceCase='custom'
+   $workspaceEdit.PerformClick()
+   $quickTitle.Text='保留快记草稿'
+   CheckWorkspaceLayout
+   if($workspaceButtons[1].Visible -or $workspaceButtons[2].Top -ne $workspaceButtons[0].Bottom+6 -or (WorkspaceKey D2)){throw 'Hidden action retained shortcut or gap'}
+   $workspaceButtons[0].PerformClick()
+   if(!$pnlJournal.Visible -or !(WorkspaceKey D3) -or !$quickTitle.Focused -or $quickTitle.Text -ne '保留快记草稿'){throw 'Workspace action lost draft or focus'}
+   $thBtns[1].PerformClick()
+   $navToday.PerformClick()
+   $deckToggle.PerformClick()
+   if(!(LoadSingleMode) -or (LoadThemeKey) -ne 'linen' -or (@(LoadWorkspace) -join ',') -ne 'findJournal,,quick'){throw 'Preferences overwrite each other'}
+   $deckToggle.PerformClick()
+   $script:workspaceCase='preset'
+   $workspaceEdit.PerformClick()
+   $navPool.PerformClick()
+   $workspaceButtons[0].PerformClick()
+   if(!$pnlToday.Visible -or $script:taskFilter -ne 5){throw 'Workspace did not open Today'}
+   $workspaceButtons[1].PerformClick()
+   $workspaceButtons[1].PerformClick()
+   if(!$script:focusRunning){throw 'Focus shortcut must start once and never pause a running timer'}
+   $focusToggle.PerformClick()
+   $focus25.PerformClick()
+   $tFltBtns[0].PerformClick()
+   $quickTitle.Clear()
+   $script:workspaceCase='reset'
+   $workspaceEdit.PerformClick()
+   if((@(LoadWorkspace) -join ',') -ne 'dayPlanner,daily,newTask' -or @(Records).Count){throw 'Reset failed or wrote task data'}
+   Write-Host 'WORKSPACE_PASS preferences=ok shortcuts=ok focus=ok layout=ok'
    $script:cancelTools=$true
    $launcherBtn.PerformClick()
    if(!$pnlToday.Visible){throw 'Cancel navigated away'}
@@ -217,7 +309,7 @@ $probe = @'
    if(!$reader.Visible -or $readBody.Text -cne $longBody){throw 'Clicking the card should read the entire entry'}
    $readBack.PerformClick()
    if(!$expList.Visible){throw 'Missing handoff back to journal'}
-   $planCenterBtn.PerformClick()
+   $workspaceButtons[1].PerformClick()
    $today = GetDailyPlan (TodayKey)
    if($today.focus -ne '离开时继续保存' -or $today.reflection -cne $longBody){throw 'Planner close did not persist changes'}
    $navToday.PerformClick()
@@ -247,6 +339,7 @@ $probe = @'
    foreach($size in @([Drawing.Size]::new(1024,750),$initialSize)){
      $form.Size=$size
      $form.Refresh()
+     CheckWorkspaceLayout
      if(!$reviewPrevious.Visible -or !$stepBar.Visible -or $reviewPrevious.Top -le $tSep.Bottom -or $reviewPrevious.Bottom -gt $taskList.Top -or $taskList.Bottom -gt $stepBar.Top -or $reviewPrevious.Width -ne $taskList.Width){throw 'Review overlaps capture, steps or list'}
    }
    $deckToggle.PerformClick()
@@ -271,7 +364,7 @@ $probe = @'
      if($want -cne $got){throw "Row $i expected $want got $got"}
    }
    if($reviewPrevious.Visible -or $script:shown.Count -ne 7){throw "Stale view previous=$script:previousCount today=$($script:shown.Count) filter=$script:taskFilter"}
-   Write-Host "WINFORMS_PASS review=ok task=3 deck=ok check=ok click=ok drag=ok themes=$($thBtns.Count) journal_chars=$($longBody.Length) planner=ok"
+   Write-Host "WINFORMS_PASS workspace=ok review=ok task=3 deck=ok check=ok click=ok drag=ok themes=$($thBtns.Count) journal_chars=$($longBody.Length) planner=ok"
  } finally {
    $form.Dispose()
    $deadlineTimer.Dispose()

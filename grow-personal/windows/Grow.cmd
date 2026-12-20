@@ -47,11 +47,10 @@ function LoadThemeKey{
  }
  return 'xuan'
 }
-function SaveThemeKey([string]$k){
+function SaveThemeKey([string]$k,[string[]]$workspace=$script:workspace){
  if(!$THEMES.ContainsKey($k)){return}
- $tmp="$setDb.new"
- [IO.File]::WriteAllText($tmp,(ConvertTo-Json @{theme=$k;singleMode=$script:singleMode} -Compress),[Text.UTF8Encoding]::new($false))
- if(Test-Path -LiteralPath $setDb){[IO.File]::Replace($tmp,$setDb,"$setDb.bak")}else{[IO.File]::Move($tmp,$setDb)}
+ $prefs=@{theme=$k;singleMode=$script:singleMode;workspace=$workspace}
+ WriteAtomicText $setDb (ConvertTo-Json $prefs -Compress) "$setDb.bak"
 }
 function SetPalette([string]$k){
  if(!$THEMES.ContainsKey($k)){$k='xuan'}
@@ -1183,7 +1182,7 @@ try{
  }
  # ---- Main Calm Desktop Shell (Fluent 2 Inspired Left Rail + Borderless Paper Canvas) ----
  $form=New-Object Windows.Forms.Form
- $form.Text='向内生长 v1.6.3 · 个人专注、规划与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
+ $form.Text='向内生长 v1.7.0 · 个人专注、规划与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
  $form.FormBorderStyle='Sizable';$form.MaximizeBox=$true;$form.MinimumSize=$form.Size;$form.BackColor=$C_REC;$form.ForeColor=$C_INK;$form.KeyPreview=$true
  $form.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  function SetDoubleBuffered($c){
@@ -1212,7 +1211,7 @@ try{
  $side=New-Object Windows.Forms.Panel;$side.SetBounds(0,0,192,668);$side.BackColor=$C_REC;$form.Controls.Add($side)
  $brandMark=New-Object Windows.Forms.Panel;$brandMark.SetBounds(18,22,4,30);$brandMark.BackColor=$C_ACCENT;$side.Controls.Add($brandMark)
  $brandLbl=AddCtrl $side Label '向内生长' 30 20 140 22;$brandLbl.ForeColor=$C_INK;$brandLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',12,[Drawing.FontStyle]::Bold)
- $brandSub=AddCtrl $side Label 'v1.6.3 静谧专注与规划' 30 42 140 16;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ $brandSub=AddCtrl $side Label 'v1.7.0 静谧专注与规划' 30 42 140 16;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
 
  $navRail=New-Object Windows.Forms.Panel;$navRail.SetBounds(10,82,3,20);$navRail.BackColor=$C_ACCENT;$side.Controls.Add($navRail)
  $navToday=AddCtrl $side Button '  待办' 16 62 160 36;$navToday.TextAlign='MiddleLeft';$navToday.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
@@ -1236,13 +1235,19 @@ try{
  $quickDetails.Add_Click({ShowTaskDialog $null -FromQuick})
  $quickHelp=AddCtrl $side Label "Enter 记到末尾`r`nCtrl+Enter 排到当前项后" 18 324 160 44
  $quickHelp.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
- $planOpen=AddCtrl $side Button '排计划    今天 / 明天' 16 382 160 36
- $planOpen.AccessibleName='排计划 Ctrl+P'
- $planOpen.Add_Click({ShowDayPlanner})
- $planCenterBtn=AddCtrl $side Button '每日与长期规划  Ctrl+G' 16 426 160 38
- $planCenterBtn.AccessibleName='每日与长期规划 Ctrl+G'
- $planCenterBtn.Add_Click({ShowPlanCenterDialog 0})
- $btnNewMain=AddCtrl $side Button '＋ 新建待办' 16 480 160 36;StyleBtn $btnNewMain $C_ACCENT $C_ON_ACCENT $null;$btnNewMain.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Bold)
+ $workspaceLabel=AddCtrl $side Label '工作台' 18 374 78 21
+ $workspaceLabel.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+ $workspaceEdit=AddCtrl $side Button '自定义' 104 369 72 26
+ $workspaceEdit.AccessibleName='自定义工作台'
+ $workspaceEdit.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $workspaceEdit.Add_Click({ShowWorkspaceEditor})
+ $workspaceButtons=@()
+ for($slot=0;$slot -lt 3;$slot++){
+  $button=AddCtrl $side Button '' 16 (400+40*$slot) 160 34
+  $button.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+  $button.Add_Click({param($sender,$ev)if($sender.Tag){& $sender.Tag.run}})
+  $workspaceButtons+=$button
+ }
  $thLbl=AddCtrl $side Label '纸本主题' 18 524 156 16;$thLbl.ForeColor=$C_MUTED;$thLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
  $thBtns=@();$thx=16
  foreach($pair in @(@('xuan','宣纸'),@('linen','亚麻'),@('night','炭松'))){
@@ -2212,15 +2217,16 @@ try{
   SetPalette $k;SaveThemeKey $k
   $form.BackColor=$C_REC;$form.ForeColor=$C_INK
   $side.BackColor=$C_REC;$brandMark.BackColor=$C_ACCENT;$brandLbl.ForeColor=$C_INK;$brandSub.ForeColor=$C_MUTED;$navRail.BackColor=$C_ACCENT
-  StyleBtn $planOpen $C_ACCENT_SOFT $C_ACCENT $null
+  $workspaceLabel.ForeColor=$C_INK
+  StyleBtn $workspaceEdit $C_CARD $C_ACCENT $C_LINE
+  SyncWorkspace
   StyleBtn $reviewPrevious $C_ACCENT_SOFT $C_ACCENT $null
-  StyleBtn $planCenterBtn $C_CARD $C_ACCENT $C_LINE
   StyleBtn $launcherBtn $C_ACCENT_SOFT $C_ACCENT $C_LINE
   StyleBtn $quickDetails $C_ACCENT_SOFT $C_ACCENT $null
   $quickLabel.ForeColor=$C_INK;$quickHelp.ForeColor=$C_MUTED
   $quickTitle.BackColor=$C_CARD;$quickTitle.ForeColor=$C_INK
   StyleBtn $quickEnd $C_ACCENT $C_ON_ACCENT $null;StyleBtn $quickNext $C_CARD $C_ACCENT $C_LINE
-  StyleBtn $btnNewMain $C_ACCENT $C_ON_ACCENT $null;StyleBtn $btnExportBk $C_CARD $C_SUB $C_LINE;StyleBtn $btnImportBk $C_CARD $C_SUB $C_LINE;StyleBtn $btnOpenDir $C_CARD $C_SUB $C_LINE;$sideStatus.ForeColor=$C_ACCENT;$thLbl.ForeColor=$C_MUTED
+  StyleBtn $btnExportBk $C_CARD $C_SUB $C_LINE;StyleBtn $btnImportBk $C_CARD $C_SUB $C_LINE;StyleBtn $btnOpenDir $C_CARD $C_SUB $C_LINE;$sideStatus.ForeColor=$C_ACCENT;$thLbl.ForeColor=$C_MUTED
   foreach($tb in $thBtns){
    if([string]$tb.Tag -eq $script:themeKey){StyleBtn $tb $C_ACCENT $C_ON_ACCENT $null}
    else{StyleBtn $tb $C_CARD $C_SUB $C_LINE}
@@ -2739,7 +2745,6 @@ try{
  $navToday.Add_Click({SwitchTab 'today'})
  $navPool.Add_Click({SwitchTab 'pool'})
  $navJournal.Add_Click({SwitchTab 'journal'})
- $btnNewMain.Add_Click({ShowTaskDialog $null})
  $btnExportBk.Add_Click({
   try{
    $sfd=New-Object Windows.Forms.SaveFileDialog;$sfd.Filter='向内生长备份 (*.json)|*.json';$sfd.FileName=('grow-personal-backup-'+(Get-Date -Format 'yyyyMMdd-HHmm')+'.json')
@@ -3289,22 +3294,126 @@ try{
    if($r.done){OpenCaptureForTask $r}else{ShowTaskDialog $r}
   }
  })
+ $script:workspaceCommands=@(
+  @{id='findTask';label='查找待办';keys='搜索 任务';shortcut='Ctrl+F';run={SwitchTab 'today';[void]$findTask.Focus();$findTask.SelectAll()}}
+  @{id='quick';label='随手添加';keys='快记 速记';shortcut='Ctrl+J';run={[void]$quickTitle.Focus();$quickTitle.SelectAll()}}
+  @{id='newTask';label='新建待办';keys='创建任务 截止 提醒';shortcut='Ctrl+N';run={ShowTaskDialog $null}}
+  @{id='dayPlanner';label='排计划';keys='安排 今天 明天 日程';shortcut='Ctrl+P';run={ShowDayPlanner}}
+  @{id='daily';label='每日计划';keys='今日 时间块';shortcut='Ctrl+G';run={ShowPlanCenterDialog 0}}
+  @{id='goals';label='长期规划';keys='目标 长期计划';run={ShowPlanCenterDialog 1}}
+  @{id='pool';label='待领池';keys='领取任务 灵感';shortcut='Ctrl+2';run={SwitchTab 'pool'}}
+  @{id='timer';label='专注计时';keys='番茄钟 倒计时';run={SwitchTab 'today';[void]$focusToggle.Focus()}}
+  @{id='today';label='今天的待办';keys='今日计划 今天任务';run={
+   $script:taskFilter=5;$script:justDone=$null
+   $findTask.Clear();SwitchTab 'today'
+  }}
+  @{id='startFocus';label='开始或继续专注';keys='计时 番茄钟';run={
+   if($script:tab -ne 'today'){SwitchTab 'today'}
+   if(!$script:focusRunning){$focusToggle.PerformClick()}
+   [void]$focusToggle.Focus()
+  }}
+  @{id='newJournal';label='写手记';keys='新建 日记 记录 笔记 草稿';run={ShowExpDialog $null}}
+  @{id='findJournal';label='搜索手记';keys='查找 日记 经历';shortcut='Ctrl+K';run={SwitchTab 'journal';[void]$jSearchBox.Focus();$jSearchBox.SelectAll()}}
+  @{id='reflect';label='今日复盘';keys='回顾 总结';shortcut='Ctrl+R';run={OpenDailyReflection}}
+  @{id='export';label='导出备份';keys='保存 json';run={$btnExportBk.PerformClick()}}
+  @{id='import';label='导入备份';keys='恢复 还原 json';run={$btnImportBk.PerformClick()}}
+ )
+ $workspaceDefaults=@('dayPlanner','daily','newTask')
+ $workspaceIds=@('')+@($script:workspaceCommands | ForEach-Object {$_.id})
+ function ValidWorkspace($ids){
+  if($ids -isnot [array] -or $ids.Count -ne 3){return $false}
+  $seen=@()
+  foreach($id in $ids){
+   if($id -isnot [string] -or $id -cnotin $workspaceIds){return $false}
+   if(!$id){continue}
+   if($id -in $seen){return $false}
+   $seen+=$id
+  }
+  return $seen.Count -gt 0
+ }
+ function LoadWorkspace{
+  if([IO.File]::Exists($setDb)){
+   try{
+    $ids=([IO.File]::ReadAllText($setDb,[Text.Encoding]::UTF8)|ConvertFrom-Json).workspace
+    if(ValidWorkspace $ids){return $ids}
+   }catch{}
+  }
+  return $workspaceDefaults
+ }
+ $script:workspace=@(LoadWorkspace)
+ function SyncWorkspace{
+  $y=400
+  for($index=0;$index -lt $workspaceButtons.Count;$index++){
+   $button=$workspaceButtons[$index]
+   $choice=$script:workspace[$index]
+   $button.Tag=$null
+   $button.Visible=[bool]$choice
+   if(!$choice){continue}
+   $command=$script:workspaceCommands[([array]::IndexOf($workspaceIds,$choice)-1)]
+   $button.Tag=$command
+   $button.Text=$command.label+"    Alt+$($index+1)"
+   $button.AccessibleName=$button.Text
+   $button.Top=$y
+   if($choice -eq 'newTask'){StyleBtn $button $C_ACCENT $C_ON_ACCENT $null}
+   else{StyleBtn $button $C_CARD $C_ACCENT $C_LINE}
+   $y+=40
+  }
+ }
+ function ShowWorkspaceEditor{
+  $editor=New-Object Windows.Forms.Form
+  $editor.Text='自定义工作台';$editor.StartPosition='CenterParent';$editor.FormBorderStyle='FixedDialog'
+  $editor.ClientSize=New-Object Drawing.Size(400,302);$editor.MaximizeBox=$false;$editor.MinimizeBox=$false
+  $editor.BackColor=$C_CANVAS;$editor.ForeColor=$C_INK;$editor.Font=$form.Font
+  $workspaceHint=AddCtrl $editor Label '选好常用操作后，点侧栏按钮或按 Alt + 数字即可打开。' 20 16 364 26
+  $selectors=@()
+  for($index=0;$index -lt 3;$index++){
+   $top=52+40*$index
+   $keyLabel=AddCtrl $editor Label "Alt+$($index+1)" 20 ($top+3) 70 24
+   $picker=AddCtrl $editor ComboBox '' 98 $top 282 30
+   $picker.AccessibleName='工作台 '+$keyLabel.Text
+   $picker.DropDownStyle='DropDownList';$picker.BackColor=$C_CARD;$picker.ForeColor=$C_INK
+   [void]$picker.Items.Add('隐藏此按钮')
+   foreach($cmd in $script:workspaceCommands){[void]$picker.Items.Add($cmd.label)}
+   $selectors+=$picker
+  }
+  $warning=AddCtrl $editor Label '' 20 170 364 24
+  $warning.ForeColor=$C_URGENT
+  $preset=AddCtrl $editor Button '套用「今天 · 专注 · 复盘」' 20 198 228 34
+  $reset=AddCtrl $editor Button '恢复默认' 258 198 122 34
+  $dismiss=AddCtrl $editor Button '取消' 164 250 98 34
+  $save=AddCtrl $editor Button '保存' 274 250 106 34
+  foreach($b in @($preset,$reset,$dismiss)){StyleBtn $b $C_CARD $C_ACCENT $C_LINE}
+  StyleBtn $save $C_ACCENT $C_ON_ACCENT $null
+  $dismiss.DialogResult='Cancel';$editor.CancelButton=$dismiss;$editor.AcceptButton=$save
+  function SetWorkspaceChoices($ids){
+   for($i=0;$i -lt 3;$i++){$selectors[$i].SelectedIndex=[array]::IndexOf($workspaceIds,$ids[$i])}
+  }
+  function WorkspaceChoices{
+   foreach($box in $selectors){$workspaceIds[$box.SelectedIndex]}
+  }
+  SetWorkspaceChoices $script:workspace
+  foreach($box in $selectors){
+   $box.Add_SelectedIndexChanged({
+    $save.Enabled=ValidWorkspace @(WorkspaceChoices)
+    $warning.Text=if(!$save.Enabled){'请保留至少一个按钮，并为每个按钮选择不同操作。'}else{''}
+   })
+  }
+  $preset.Add_Click({SetWorkspaceChoices @('today','startFocus','reflect')})
+  $reset.Add_Click({SetWorkspaceChoices $workspaceDefaults})
+  $save.Add_Click({
+   $choices=@(WorkspaceChoices)
+   if(!(ValidWorkspace $choices)){return}
+   try{SaveThemeKey $script:themeKey $choices}
+   catch{$warning.Text='保存失败，请检查数据目录是否可写。';return}
+   $script:workspace=$choices
+   SyncWorkspace
+   SetStatus '工作台已保存。按 Alt+1、Alt+2 或 Alt+3 快速打开，Ctrl+Shift+P 查看全部操作。'
+   $editor.DialogResult='OK'
+  })
+  try{[void]$editor.ShowDialog($form)}finally{$editor.Dispose()}
+ }
  function ShowToolbox {
-  $commands=@(
-   @{label='查找待办';keys='搜索 任务';shortcut='Ctrl+F';run={SwitchTab 'today';[void]$findTask.Focus();$findTask.SelectAll()}}
-   @{label='随手添加';keys='快记 速记';shortcut='Ctrl+J';run={[void]$quickTitle.Focus();$quickTitle.SelectAll()}}
-   @{label='新建待办';keys='创建任务 截止 提醒';shortcut='Ctrl+N';run={ShowTaskDialog $null}}
-   @{label='排计划';keys='安排 今天 明天 日程';shortcut='Ctrl+P';run={ShowDayPlanner}}
-   @{label='每日计划';keys='今日 时间块';shortcut='Ctrl+G';run={ShowPlanCenterDialog 0}}
-   @{label='长期规划';keys='目标 长期计划';run={ShowPlanCenterDialog 1}}
-   @{label='待领池';keys='领取任务 灵感';shortcut='Ctrl+2';run={SwitchTab 'pool'}}
-   @{label='专注计时';keys='番茄钟 倒计时';run={SwitchTab 'today';[void]$focusToggle.Focus()}}
-   @{label='写手记';keys='新建 日记 记录 笔记 草稿';run={ShowExpDialog $null}}
-   @{label='搜索手记';keys='查找 日记 经历';shortcut='Ctrl+K';run={SwitchTab 'journal';[void]$jSearchBox.Focus();$jSearchBox.SelectAll()}}
-   @{label='今日复盘';keys='回顾 总结';shortcut='Ctrl+R';run={OpenDailyReflection}}
-   @{label='导出备份';keys='保存 json';run={$btnExportBk.PerformClick()}}
-   @{label='导入备份';keys='恢复 还原 json';run={$btnImportBk.PerformClick()}}
-  )
+  $commands=$script:workspaceCommands+@(@{label='自定义工作台';keys='快捷按钮 常用 设置';run={ShowWorkspaceEditor}})
   if($script:previousCount -gt 0){
    $commands+=@{label='之前未完成';keys='重新安排 昨天 遗留 改期';run={ShowDayPlanner -Review}}
   }
@@ -3394,6 +3503,11 @@ try{
  $quickNext.Add_Click({SaveQuickTask $true})
  $form.Add_KeyDown({
   param($s,$e)
+  if($e.Alt -and !$e.Control -and !$e.Shift -and $e.KeyCode -in @('D1','D2','D3')){
+   $target=$workspaceButtons[([int]$e.KeyCode-[int][Windows.Forms.Keys]::D1)]
+   if(!$script:taskDrag -and $target.Visible){$e.SuppressKeyPress=$true;$target.PerformClick()}
+   return
+  }
   if($e.Control -and $e.Shift -and $e.KeyCode -eq 'P'){
    $e.SuppressKeyPress=$true
    if(!$script:taskDrag){ShowToolbox}
@@ -4041,7 +4155,7 @@ try{
  })
 
  $side.Anchor='Top,Bottom,Left'
- foreach($ctrl in @($btnNewMain,$thLbl,$btnExportBk,$btnImportBk,$btnOpenDir,$sideStatus)+$thBtns){$ctrl.Anchor='Bottom,Left'}
+ foreach($ctrl in @($thLbl,$btnExportBk,$btnImportBk,$btnOpenDir,$sideStatus)+$thBtns){$ctrl.Anchor='Bottom,Left'}
  foreach($ctrl in @($canvas,$pnlToday,$pnlPool,$pnlJournal,$taskList,$deckPanel,$poolList,$expList)){
   $ctrl.Anchor='Top,Bottom,Left,Right'
  }
@@ -4056,7 +4170,7 @@ try{
  $script:exps=@(LoadExperiences)
  $script:pool=@(LoadPool)
  ApplyTheme $script:themeKey
- SetStatus '向内生长 v1.6.3 · 退出窗口后由 Windows 任务计划程序准点提醒 · Ctrl+G 每日与长期规划 · Ctrl+N 新建 · Ctrl+R 今日复盘'
+ SetStatus '向内生长 v1.7.0 · 退出窗口后由 Windows 任务计划程序准点提醒 · Ctrl+G 每日与长期规划 · Ctrl+N 新建 · Ctrl+R 今日复盘'
  $deadlineTimer=New-Object Windows.Forms.Timer
  $deadlineTimer.Interval=60000
  $deadlineTimer.Add_Tick({

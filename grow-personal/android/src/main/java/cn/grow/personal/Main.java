@@ -1480,7 +1480,7 @@ public class Main extends Activity {
                 .put("range", t.optLong("completedAt") > 0 ? clockOnly(t.optLong("completedAt")) : clockOnly(System.currentTimeMillis()))
                 .put("topic", t.optString("topic", "行动"))
                 .put("mood", "")
-                .put("title", "完成了「" + t.optString("title") + "」")
+                .put("title", (t.optBoolean("done") ? "完成了「" : "进展 · 「") + t.optString("title") + "」")
                 .put("body", "")
                 .put("fromTask", t.optString("title")).put("taskId", t.optString("id"));
             showExpDialog(draft);
@@ -1858,6 +1858,7 @@ public class Main extends Activity {
                     .put("topic", selTopic[0]).put("mood", selMood[0])
                     .put("title", tt).put("body", bd)
                     .put("fromTask", original != null ? original.optString("fromTask", "") : "")
+                    .put("taskId", original != null && !original.optString("fromTask").isEmpty() ? original.optString("taskId") : "")
                     .put("photos", phOut);
                 if (!Store.saveExperience(this, exp)) { note("未能保存，请检查存储空间。正文仍在编辑器中。"); return; }
                 if (tab == 3) {

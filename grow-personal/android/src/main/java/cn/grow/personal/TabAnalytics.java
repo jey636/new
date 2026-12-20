@@ -880,6 +880,26 @@ public class TabAnalytics {
             TextView source = m.text(card, "来自任务  " + fromTask, 12, m.SUB, false);
             highlight(m, source, query);
             source.setPadding(0, m.dp(8), 0, 0);
+            String taskId = ex.optString("taskId");
+            if (!taskId.isEmpty() && Alarms.db(m).contains(taskId)) {
+                source.setText("来自任务  " + fromTask + "  ›");
+                source.setTextColor(m.ACCENT);
+                highlight(m, source, query);
+                source.setMinHeight(m.dp(46));
+                source.setGravity(Gravity.CENTER_VERTICAL);
+                source.setLayoutParams(m.vParams(0, 0));
+                source.setContentDescription("查看关联任务 " + fromTask);
+                source.setOnClickListener(v -> {
+                    try {
+                        JSONObject task = new JSONObject(Alarms.db(m).getString(taskId, "{}"));
+                        if (taskId.equals(task.optString("id"))) {
+                            TabTodo.showTaskDetailModal(m, task, task.optInt("scene", 0));
+                            return;
+                        }
+                    } catch (org.json.JSONException ignored) {}
+                    m.note("原任务已移除，手记仍保留");
+                });
+            }
         }
 
         LinearLayout footer = new LinearLayout(m);

@@ -38,7 +38,7 @@ else
   test "$(printf '%s\n' "${previous_tag#v}" "$name" | sort -Vu | tail -1)" = "$name"
   test "$previous_tag" != "v$name"
 fi
-notes="1.6.3 在待办首页直接打字，回车保存，点详情可加提醒。点当前重点的日期排期，完成后可在顶部撤销或记心得。手记搜索预览命中段落，按日汇总专注。1.5、1.6 正式版可覆盖升级。1.3 或预览版请先保存草稿，导出完整 JSON 备份，在新应用「我的 → 从旧版迁移」导入。1.3 定时工作需手动重建。"
+notes="1.7.0 待办页点「布局」可隐藏、排序或置顶卡片。任务卡直接记录进展，点手记的来源可回看任务和相关手记。1.5、1.6 正式版可覆盖升级。1.3 或预览版请先保存草稿，导出完整 JSON 备份，在新应用「我的 → 从旧版迁移」导入。1.3 定时工作需手动重建。"
 jq -n --arg name "$name" --argjson code "$code" --arg package "$stable" \
   --arg notes "$notes" --argjson size "$(stat -c %s "$current")" \
   --arg hash "$(sha256sum "$current" | cut -d' ' -f1)" --arg cert "$(cat "$tmp/new.sha")" \

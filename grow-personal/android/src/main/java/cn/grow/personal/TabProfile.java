@@ -261,7 +261,7 @@ public class TabProfile {
         // 2.25 定时工作与截止预警
         addSettingRow(m, grpFocus, 0xFF2B8A6E, "clock", "定时工作与截止提醒", WorkSchedule.summaryForProfile(m), true, v -> WorkSchedule.showCenterSheet(m));
 
-        // 2.3 启动首屏 (Direct 1-Tap 4-Pill Strip)
+        addSettingRow(m, grpFocus, 0xFF5C6CE6, "home", "自定义工作台", "调整待办页卡片和顺序", true, v -> HomeLayout.edit(m));
         int stTab = Math.max(0, Math.min(3, Store.getStartupTab(m)));
         addInlineHeader(m, grpFocus, 0xFF5C6CE6, "home", "启动首屏", "下次打开应用时默认进入");
         addInlinePillStrip(m, grpFocus, new String[]{"待办", "待办集", "统计", "手记"}, stTab, idx -> {

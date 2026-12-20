@@ -22,6 +22,93 @@ final class QuickCapture {
         return bg;
     }
 
+    static void inline(Main m) {
+        String set = m.filterSetId;
+        String day = m.todoFilter == TaskQueue.TODAY ? Store.todayDate() : "";
+        SharedPreferences drafts = m.getSharedPreferences("capture_drafts", 0);
+        String key = "inline:" + set;
+        LinearLayout bar = new LinearLayout(m);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackground(m.round(m.ELEVATED, m.HAIRLINE, 17));
+        bar.setPadding(m.dp(4), m.dp(4), m.dp(4), m.dp(4));
+        m.page.addView(bar, m.vParams(0, 5));
+        EditText field = new EditText(m);
+        field.setSingleLine(true);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        field.setBackground(null);
+        field.setTextSize(15 * m.fontScale);
+        field.setTextColor(m.INK);
+        field.setHintTextColor(m.SUB);
+        field.setHint(!day.isEmpty() ? "添加到今天…" : set.isEmpty() ? "写下待办，回车添加" : "添加到这个待办集…");
+        field.setContentDescription("首页快记");
+        field.setPadding(m.dp(10), m.dp(9), m.dp(5), m.dp(9));
+        field.setMinimumHeight(m.dp(46));
+        field.setText(drafts.getString(key, ""));
+        field.setSelection(field.length());
+        bar.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
+
+        Button details = m.styledButton(bar, "详情", 0, m.ACCENT, 0, 12, 10, 10, v -> {
+            hideKeyboard(field);
+            m.createFromQuickEntry(field.getText().toString(), key);
+        });
+        details.setMinimumHeight(m.dp(46));
+        details.setContentDescription("补充时间与提醒");
+        Button save = m.styledButton(bar, "", m.ACCENT, m.ON_ACCENT, 0, 13, 13, 10, null);
+        save.setMinimumHeight(m.dp(46));
+        Runnable refresh = () -> {
+            boolean empty = field.length() == 0;
+            details.setVisibility(empty ? View.GONE : View.VISIBLE);
+            save.setText(empty ? "＋ 新建" : "添加");
+            save.setContentDescription(empty ? "新建待办" : "添加待办");
+        };
+        refresh.run();
+        field.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int i, int n, int after) {}
+            public void onTextChanged(CharSequence s, int i, int before, int n) {}
+            public void afterTextChanged(Editable value) {
+                if (value.length() == 0) drafts.edit().remove(key).apply();
+                else drafts.edit().putString(key, value.toString()).apply();
+                refresh.run();
+            }
+        });
+        save.setOnClickListener(v -> {
+            if (!field.isAttachedToWindow() || !v.isEnabled()) return;
+            if (field.length() == 0) {
+                hideKeyboard(field);
+                m.editTask(null);
+                return;
+            }
+            try {
+                TaskQueue.capture(m, field.getText().toString(), TaskQueue.Placement.END, "", set, day);
+            } catch (JSONException e) {
+                field.setError(e.getMessage());
+                return;
+            }
+            v.setEnabled(false);
+            drafts.edit().remove(key).apply();
+            hideKeyboard(field);
+            if (day.isEmpty()) m.todoFilter = 0;
+            m.home();
+            m.note(day.isEmpty() ? "已添加到清单末尾" : "已添加到今天");
+        });
+        field.setOnFocusChangeListener((v, focused) -> bar.setBackground(
+            m.round(m.ELEVATED, focused ? m.ACCENT : m.HAIRLINE, 17)));
+        field.setOnEditorActionListener((v, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_DONE && (event == null || event.getKeyCode() != KeyEvent.KEYCODE_ENTER)) return false;
+            if (event != null && (event.getAction() != KeyEvent.ACTION_DOWN || event.getRepeatCount() > 0)) return true;
+            if (android.view.inputmethod.BaseInputConnection.getComposingSpanStart(field.getText()) >= 0) return false;
+            if (field.length() == 0) hideKeyboard(field); else save.performClick();
+            return true;
+        });
+    }
+
+    private static void hideKeyboard(EditText field) {
+        InputMethodManager keyboard = field.getContext().getSystemService(InputMethodManager.class);
+        if (keyboard != null) keyboard.hideSoftInputFromWindow(field.getWindowToken(), 0);
+        field.clearFocus();
+    }
+
     static AlertDialog sheet(Activity a, Themes th, String currentId, String setId, String day, Runnable onSaved) {
         int gap = CraftViews.dp(a, 10);
         List<JSONObject> tasks = TaskQueue.load(a, false);

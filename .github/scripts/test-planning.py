@@ -155,6 +155,30 @@ def review_plans():
     assert snapshot() == rows
     assert not any("重新安排" in n.get("content-desc", "") for n in ui.screen().iter("node"))
     install(original)
+    ui.press(**ui.row("安排日期 " + template["title"]))
+    ui.locate(text="排期 · " + template["title"])
+    ui.device("input", "keyevent", "KEYCODE_BACK")
+    ui.press(**ui.row("今天的计划"))
+    ui.press(**ui.row("首页快记"))
+    ui.device("input", "text", "NextChapter")
+    ui.dismiss_keyboard()
+    ui.press(**ui.row("补充时间与提醒"))
+    ui.locate(text="新建待办 / 习惯")
+    ui.locate(text="NextChapter")
+    ui.press(text="取消")
+    assert snapshot() == original
+    ui.press(text="统计")
+    ui.press(text="待办")
+    assert ui.locate(**ui.row("首页快记")).get("text") == "NextChapter"
+    ui.press(**ui.row("添加待办"))
+    ui.locate(**ui.row("新建待办"))
+    current = snapshot()
+    new, = [item for item in current.values() if item["title"] == "NextChapter"]
+    assert len(current) == len(original) + 1
+    assert new["plannedDate"] == day and not new["leads"] and not new["hasDeadline"]
+    ui.screenshot("quick-entry.png")
+    install(original)
+    print("DIRECT_OK inline=ok details_cancel=ok draft=ok today=ok", flush=True)
     print("REVIEW_OK bulk deselect cancel scoped-search mixed-dates deadlines unchanged", flush=True)
 
 

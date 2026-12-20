@@ -106,7 +106,10 @@ public class PlanCenter {
         LinearLayout dailyZone = new LinearLayout(m);
         dailyZone.setOrientation(LinearLayout.VERTICAL);
         CraftViews.attachPressScale(dailyZone);
+        dailyZone.setMinimumHeight(m.dp(44));
+        dailyZone.setGravity(Gravity.CENTER_VERTICAL);
         dailyZone.setOnClickListener(v -> open(m, 0));
+        card.setOnClickListener(v -> open(m, 0));
 
         LinearLayout head = new LinearLayout(m);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -115,8 +118,12 @@ public class PlanCenter {
         String badge = totalBlocks > 0
             ? String.format(Locale.US, "今日 %d/%d 块 · 规划 %d ›", doneBlocks, totalBlocks, activeGoalCount)
             : (activeGoalCount > 0 ? String.format(Locale.US, "长期规划 %d 项 ›", activeGoalCount) : "开启规划 ›");
-        TextView cta = m.text(badge, 11.5f, m.MUTED, false);
+        int activeGoalsTarget = activeGoalCount > 0 ? 1 : 0;
+        TextView cta = m.text(badge, 12, m.SUB, false);
         cta.setFontFeatureSettings("tnum");
+        cta.setMinHeight(m.dp(44));
+        cta.setGravity(Gravity.CENTER_VERTICAL);
+        cta.setOnClickListener(v -> open(m, activeGoalsTarget));
         head.addView(cta);
         dailyZone.addView(head);
 
@@ -152,6 +159,8 @@ public class PlanCenter {
             LinearLayout goalZone = new LinearLayout(m);
             goalZone.setOrientation(LinearLayout.VERTICAL);
             CraftViews.attachPressScale(goalZone);
+            goalZone.setMinimumHeight(m.dp(44));
+            goalZone.setGravity(Gravity.CENTER_VERTICAL);
             goalZone.setOnClickListener(v -> open(m, 1));
 
             int pct = Store.computeGoalProgressPct(topGoal);

@@ -611,6 +611,7 @@ public class Main extends Activity {
             activeScroll.setClipToPadding(false);
             page = new LinearLayout(this);
             page.setOrientation(LinearLayout.VERTICAL);
+            page.setFocusableInTouchMode(true);
             page.setPadding(dp(18), dp(12), dp(18), dp(108));
             activeScroll.addView(page, new FrameLayout.LayoutParams(-1, -2));
             shell.addView(activeScroll, new FrameLayout.LayoutParams(-1, -1));
@@ -1136,6 +1137,14 @@ public class Main extends Activity {
     void editTask(JSONObject old) { editTask(old, false); }
 
     void editTask(JSONObject old, boolean defaultDeadlineOn) {
+        editTask(old, defaultDeadlineOn, null, null);
+    }
+
+    void createFromQuickEntry(String initialTitle, String draftKey) {
+        editTask(null, false, initialTitle, draftKey);
+    }
+
+    private void editTask(JSONObject old, boolean defaultDeadlineOn, String initialTitle, String draftKey) {
         if (isFinishing() || isDestroyed()) return;
         ScrollView formScroll = new ScrollView(this);
         LinearLayout form = new LinearLayout(this);
@@ -1156,6 +1165,10 @@ public class Main extends Activity {
         title.setBackground(round(RECESSED, HAIRLINE, 12));
         title.setPadding(dp(14), dp(11), dp(14), dp(11));
         if (old != null) title.setText(old.optString("title"));
+        else if (initialTitle != null) {
+            title.setText(initialTitle);
+            title.setSelection(title.length());
+        }
         form.addView(title, vParams(6, 12));
 
         final int[] selMins = {old != null ? Math.max(1, old.optInt("focusMins", 25)) : Store.getDefaultFocusMins(this)};
@@ -1442,6 +1455,7 @@ public class Main extends Activity {
                 if (!filterSetId.isEmpty() && !filterSetId.equals(selSetId[0])) filterSetId = "";
                 if (old == null && todoFilter != TaskQueue.TODAY) todoFilter = 0;
                 if (old == null) deckTaskId = id;
+                if (draftKey != null) getSharedPreferences("capture_drafts", 0).edit().remove(draftKey).apply();
                 dialog.dismiss();
                 home();
             } catch (Exception err) { note(err.getMessage()); }

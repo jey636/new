@@ -278,6 +278,7 @@ def test_experience():
     device("input", "text", "LastLine")
     dismiss_keyboard()
     press(text="查找")
+    locate(text="…ZLastLine")
     locate(text="展开全文")
     press(text="清除筛选")
     press(text="专注记录")
@@ -472,6 +473,12 @@ def test_form(apk):
     reminder_bounds = button_bounds(locate(text="提醒"))
     plan_bounds = button_bounds(locate(text="排计划"))
     assert reminder_bounds[2] <= plan_bounds[0] and reminder_bounds[2] - reminder_bounds[0] >= 40 * 520 / 160
+    start_rect = button_bounds(locate(**row("开始专注 " + first_task)))
+    done_rect = button_bounds(locate(**row("标记完成 " + first_task)))
+    assert start_rect[2] <= done_rect[0]
+    for rect in (start_rect, done_rect):
+        assert rect[3] - rect[1] >= 48 * 520 // 160 and rect[3] < 2400 - 80 * 520 // 160, rect
+    screenshot("compact-actions.png")
     test_music()
     device("wm", "density", "340")
     if Path("legacy.apk").is_file():

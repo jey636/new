@@ -15,13 +15,13 @@ import java.util.Map;
 final class TaskDeck extends SwipeSurface {
     private final Main m;
     private final List<JSONObject> tasks;
-    private final Map<String, Integer> minutes;
+    private final Map<String, Integer> seconds;
 
-    TaskDeck(Main m, List<JSONObject> tasks, Map<String, Integer> minutes) {
+    TaskDeck(Main m, List<JSONObject> tasks, Map<String, Integer> seconds) {
         super(m);
         this.m = m;
         this.tasks = tasks;
-        this.minutes = minutes;
+        this.seconds = seconds;
         if (tasks.size() > 1) gestures(null, null, direction -> move(-direction));
         setOrientation(VERTICAL);
         int index = Math.min(m.deckIndex, tasks.size() - 1);
@@ -31,13 +31,12 @@ final class TaskDeck extends SwipeSurface {
         show(index);
     }
 
-    private Button nav(LinearLayout bar, String label, int delta) {
+    private void nav(LinearLayout bar, String label, int delta) {
         Button b = m.styledButton(bar, label, m.RECESSED, m.ACCENT, 0, 14, 10, 8, v -> move(delta));
         b.setMinimumHeight(m.dp(44));
         b.setContentDescription(delta > 0 ? "下一项" : "上一项");
-        b.setEnabled(valid(m.deckIndex + delta));
+        b.setEnabled(delta > 0 || valid(m.deckIndex + delta));
         if (!b.isEnabled()) b.setAlpha(.42f);
-        return b;
     }
 
     private boolean valid(int i) { return i >= 0 && i < tasks.size(); }
@@ -58,7 +57,25 @@ final class TaskDeck extends SwipeSurface {
             position.setLayoutParams(new LayoutParams(0, -2, 1));
             nav(bar, "下一项 ›", 1);
         }
-        TabTodo.addScenicTaskCard(m, this, task, true, minutes.getOrDefault(m.deckTaskId, 0));
+        TabTodo.addScenicTaskCard(m, this, task, true, seconds.getOrDefault(m.deckTaskId, 0));
+        if (tasks.size() > 1) {
+            int following = (index + 1) % tasks.size();
+            JSONObject next = tasks.get(following);
+            String name = next.optString("title");
+            LinearLayout preview = new LinearLayout(m);
+            preview.setBackground(m.ripple(m.ACCENT_SOFT, 0, 14, 0x16808080));
+            preview.setGravity(Gravity.CENTER_VERTICAL);
+            preview.setPadding(m.dp(12), m.dp(6), m.dp(12), m.dp(6));
+            preview.setMinimumHeight(m.dp(48));
+            preview.setContentDescription("查看下一项 " + name);
+            preview.setOnClickListener(v -> move(1));
+            addView(preview, m.vParams(0, 10));
+            TextView title = m.text(preview, "下一项  ·  " + name, 14, m.INK, true);
+            title.setMaxLines(2);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            title.setLayoutParams(new LayoutParams(0, -2, 1));
+            m.text(preview, "  " + Math.max(1, next.optInt("focusMins", 25)) + " 分钟  ›", 12, m.ACCENT, true);
+        }
         String today = Store.todayDate(), tomorrow = DayPlan.tomorrow(today);
         String current = task.optString("plannedDate");
         String date = current.isEmpty() ? "未安排" : current.equals(today) ? "今天" : current.equals(tomorrow) ? "明天" : current;
@@ -91,8 +108,9 @@ final class TaskDeck extends SwipeSurface {
 
     private void move(int delta) {
         animate().cancel();
-        if (delta != 0 && valid(m.deckIndex + delta)) {
-            show(m.deckIndex + delta);
+        int dest = (m.deckIndex + delta) % tasks.size();
+        if (dest != m.deckIndex && valid(dest)) {
+            show(dest);
             announceForAccessibility((m.deckIndex + 1) + " / " + tasks.size() + "  " + tasks.get(m.deckIndex).optString("title"));
             setTranslationX(delta * m.dp(18));
         }

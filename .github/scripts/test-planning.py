@@ -221,7 +221,10 @@ def review_plans():
     tap([n for n in ui.screen().iter("node") if n.get("text") == "待办"][-1])
     ui.locate(**ui.row("当前清单视图"))
     ui.press(**ui.row("切换到重点视图"))
+    ui.locate(**ui.row("当前重点视图"))
+    assert ui.prefs("settings").find("boolean[@name='taskListMode']").get("value") == "false"
     install(original)
+    ui.locate(**ui.row("当前重点视图"))
     print("FINISH_FLOW_OK scoped_next=ok last=ok long_list=60 peek=ok undo=ok", flush=True)
     print("DIRECT_OK inline=ok details_cancel=ok draft=ok today=ok", flush=True)
     print("REVIEW_OK bulk deselect cancel scoped-search mixed-dates deadlines unchanged", flush=True)

@@ -1227,6 +1227,13 @@ try{
  $quickTitle.BorderStyle='FixedSingle';$quickTitle.AccessibleName='快记标题'
  $quickEnd=AddCtrl $side Button '先记下' 16 284 77 32
  $quickNext=AddCtrl $side Button '接着做' 99 284 77 32
+ $quickDetails=AddCtrl $side Button '补充时间与提醒' 16 323 160 32
+ $quickDetails.Visible=$false
+ $quickTitle.Add_TextChanged({
+  $quickDetails.Visible=[bool]$quickTitle.Text.Trim()
+  $quickHelp.Visible=!$quickDetails.Visible
+ })
+ $quickDetails.Add_Click({ShowTaskDialog $null -FromQuick})
  $quickHelp=AddCtrl $side Label "Enter 记到末尾`r`nCtrl+Enter 排到当前项后" 18 324 160 44
  $quickHelp.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
  $planOpen=AddCtrl $side Button '排计划    今天 / 明天' 16 382 160 36
@@ -2209,6 +2216,7 @@ try{
   StyleBtn $reviewPrevious $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $planCenterBtn $C_CARD $C_ACCENT $C_LINE
   StyleBtn $launcherBtn $C_ACCENT_SOFT $C_ACCENT $C_LINE
+  StyleBtn $quickDetails $C_ACCENT_SOFT $C_ACCENT $null
   $quickLabel.ForeColor=$C_INK;$quickHelp.ForeColor=$C_MUTED
   $quickTitle.BackColor=$C_CARD;$quickTitle.ForeColor=$C_INK
   StyleBtn $quickEnd $C_ACCENT $C_ON_ACCENT $null;StyleBtn $quickNext $C_CARD $C_ACCENT $C_LINE
@@ -2586,13 +2594,15 @@ try{
  }
 
  # ---- Task Dialog (New / Edit) ----
- function ShowTaskDialog($old){
+ function ShowTaskDialog($old,[switch]$FromQuick){
+  $initialTitle=if($old){[string]$old.title}elseif($FromQuick){$quickTitle.Text.Trim()}else{''}
+  if($FromQuick -and $initialTitle.Length -gt 100){Message '请输入 1 至 100 字的待办。';return}
   $d=New-Object Windows.Forms.Form
   $d.Text=if($old){'编辑任务与系统提醒'}else{'新建任务与系统提醒'}
   $d.ClientSize=New-Object Drawing.Size(500,536);$d.StartPosition='CenterParent';$d.FormBorderStyle='FixedDialog';$d.MaximizeBox=$false;$d.MinimizeBox=$false
   $d.BackColor=$C_CANVAS;$d.ForeColor=$C_INK;$d.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
   $l1=AddCtrl $d Label '任务名称' 20 16 120 20;$l1.ForeColor=$C_SUB;$l1.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
-  $tbTitle=AddCtrl $d TextBox $(if($old){[string]$old.title}else{''}) 20 38 460 28;$tbTitle.MaxLength=100;$tbTitle.BorderStyle='FixedSingle';$tbTitle.BackColor=$C_CARD;$tbTitle.ForeColor=$C_INK
+  $tbTitle=AddCtrl $d TextBox $initialTitle 20 38 460 28;$tbTitle.MaxLength=100;$tbTitle.BorderStyle='FixedSingle';$tbTitle.BackColor=$C_CARD;$tbTitle.ForeColor=$C_INK
   $l2=AddCtrl $d Label '主题 · 时段 · 预计时长(分)' 20 76 260 20;$l2.ForeColor=$C_SUB;$l2.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
   $cbTopic=AddCtrl $d ComboBox '' 20 98 140 26;$cbTopic.DropDownStyle='DropDownList';$cbTopic.FlatStyle='Flat';$cbTopic.BackColor=$C_CARD;$cbTopic.ForeColor=$C_INK
   foreach($tp in @('行动','阅读','觉察','身体','节律')){[void]$cbTopic.Items.Add($tp)}
@@ -2609,26 +2619,68 @@ try{
   $tbLeads=AddCtrl $d TextBox $(if($old){$old.leads -join ', '}else{'60, 10'}) 246 156 234 28;$tbLeads.BorderStyle='FixedSingle';$tbLeads.BackColor=$C_CARD;$tbLeads.ForeColor=$C_INK
   $deadlineBox=AddCtrl $d CheckBox '设置截止时间' 20 230 150 26
   $deadlineBox.Checked=(!$old -or (HasTaskDeadline $old))
-  $deadlineHint=AddCtrl $d Label '提醒留空时，只显示截止时间。' 200 234 280 22
+  $deadlineHint=AddCtrl $d Label '' 160 228 322 31
+  $deadlineHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+  $deadlineHint.TextAlign='MiddleLeft'
+  $deadlineHint.AccessibleName='实际提醒时间'
   $deadlineHint.ForeColor=$C_MUTED
   $deadlineControls=@($dtp,$tbLeads)
+  $leadState=@{automatic=(!$old);updating=$false}
+  $leadPresets=@()
   $qx=20
   foreach($qt in @(@('+5分',5),@('+30分',30),@('+2小时',120),@('今晚20点',-20))){
-   $qb=AddCtrl $d Button $qt[0] $qx 192 50 24;StyleBtn $qb $C_ACCENT_SOFT $C_ACCENT $null;$qb.Font=New-Object Drawing.Font('Microsoft YaHei UI',7.5);$qb.Tag=$qt[1]
+   $qb=AddCtrl $d Button $qt[0] $qx 188 52 32;StyleBtn $qb $C_ACCENT_SOFT $C_ACCENT $null;$qb.Font=New-Object Drawing.Font('Microsoft YaHei UI',7.5);$qb.Tag=$qt[1]
    $qb.Add_Click({param($s,$e)$m=[int]$s.Tag;if($m -gt 0){$dtp.Value=(Get-Date).AddMinutes($m)}else{$t=(Get-Date).Date.AddHours(20);if($t -le (Get-Date)){$t=$t.AddDays(1)};$dtp.Value=$t}})
    $deadlineControls+=$qb;$qx+=54
   }
   $lx=246
   foreach($ql in @('3, 1','10','30, 10','60, 10')){
-   $lb=AddCtrl $d Button $ql $lx 192 54 24;StyleBtn $lb $C_ACCENT_SOFT $C_ACCENT $null;$lb.Font=New-Object Drawing.Font('Microsoft YaHei UI',7.5);$lb.Tag=$ql
-   $lb.Add_Click({param($s,$e)$tbLeads.Text=[string]$s.Tag})
+   $lb=AddCtrl $d Button $ql $lx 188 55 32;StyleBtn $lb $C_ACCENT_SOFT $C_ACCENT $null;$lb.Font=New-Object Drawing.Font('Microsoft YaHei UI',7.5);$lb.Tag=$ql
+   $leadPresets+=$lb
+   $lb.Add_Click({param($s,$e)$leadState.automatic=$false;$tbLeads.Text=[string]$s.Tag})
    $deadlineControls+=$lb;$lx+=58
   }
-  function SyncDeadlineFields{
-   foreach($c in $deadlineControls){$c.Enabled=$deadlineBox.Checked}
-   $deadlineHint.Text=if($deadlineBox.Checked){'提醒留空时，只显示截止时间。'}else{'只记待办，不设置系统提醒。'}
+  function ReadReminderMinutes([datetime]$dt){
+    $bits=@()
+    if($deadlineBox.Checked){$bits=@($tbLeads.Text.Trim() -split '[,，、;；\s]+' | Where-Object {$_})}
+    if($bits.Count -gt 8 -or @($bits|Where-Object {$_ -notmatch '^[1-9][0-9]{0,5}$' -or [int]$_ -gt 525600}).Count){throw '提醒可留空，或填写最多 8 个 1 到 525600 之间的整数分钟数。'}
+    $ns=@($bits|ForEach-Object {[int]$_}|Sort-Object -Unique)
+    if($ns.Count -ne $bits.Count){throw '提醒分钟数不能重复。'}
+    foreach($n in $ns){if($dt.AddMinutes(-$n) -le (Get-Date)){throw '提醒时间已过，请减少提前分钟或推迟截止时间。'}}
+    return $ns
   }
-  $deadlineBox.Add_CheckedChanged({SyncDeadlineFields});SyncDeadlineFields
+  function SyncDeadlineFields {
+   if($leadState.updating){return}
+   foreach($c in $deadlineControls){$c.Enabled=$deadlineBox.Checked}
+   $deadlineHint.ForeColor=$C_SUB
+   if(!$deadlineBox.Checked){$deadlineHint.Text='只记待办，不设截止时间和提醒。';return}
+   $at=Get-Date -Date $dtp.Value -Second 0 -Millisecond 0
+   $left=($at-(Get-Date)).TotalMinutes
+   foreach($preset in $leadPresets){
+    $maxLead=[int](([string]$preset.Tag -split ',')[0])
+    $preset.Enabled=$left -gt $maxLead
+   }
+   if($leadState.automatic){
+    $leadState.updating=$true
+    try{
+     $tbLeads.Text=if($left -gt 60){'60, 10'}elseif($left -gt 10){'10'}elseif($left -gt 3){'3, 1'}elseif($left -gt 1){'1'}else{''}
+    }finally{$leadState.updating=$false}
+   }
+   try{
+    $leads=@(ReadReminderMinutes $at)
+    if(!$leads.Count){$deadlineHint.Text='仅显示截止时间，不发送提前提醒。';return}
+    $times=@($leads|Sort-Object -Descending|ForEach-Object {
+     $when=$at.AddMinutes(-$_)
+     if($when.Date -eq (Get-Date).Date){$when.ToString('HH:mm')}else{$when.ToString('MM-dd HH:mm')}
+    })
+    $deadlineHint.Text='提醒  '+($times -join '  ·  ')
+    if($times.Count -gt 3){$deadlineHint.Text='共 '+$times.Count+' 次，首次 '+$times[0]+'，最后 '+$times[-1]}
+   }catch{$deadlineHint.Text=$_.Exception.Message;$deadlineHint.ForeColor=$C_URGENT}
+  }
+  $dtp.Add_ValueChanged({SyncDeadlineFields})
+  $tbLeads.Add_TextChanged({if(!$leadState.updating){$leadState.automatic=$false;SyncDeadlineFields}})
+  $deadlineBox.Add_CheckedChanged({SyncDeadlineFields})
+  SyncDeadlineFields
   $noteLabel=AddCtrl $d Label '任务备注（舒展多行，可选）' 20 262 340 20;$noteLabel.ForeColor=$C_SUB
   $btnNoteFull=AddCtrl $d Button '⤢ 全屏书写' 388 258 92 22;StyleBtn $btnNoteFull $C_ACCENT_SOFT $C_ACCENT $null;$btnNoteFull.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold)
   $tbNote=AddCtrl $d TextBox $(if($old -and $old.note){[string]$old.note}else{''}) 20 284 460 66
@@ -2652,13 +2704,8 @@ try{
     if(!$tbTitle.Text.Trim()){throw '请输入任务名称。'}
     $stepsChanged=($originalSteps -cne $tbSteps.Text)
     if($stepsChanged){$editedSteps=@(StepsFromText $old.subtasks $tbSteps.Text)}
-    $bits=@()
-    if($deadlineBox.Checked){$bits=@($tbLeads.Text.Trim() -split '[,，、;；\s]+' | Where-Object {$_})}
-    if($bits.Count -gt 8 -or @($bits|Where-Object {$_ -notmatch '^[1-9][0-9]{0,5}$' -or [int]$_ -gt 525600}).Count){throw '提醒可留空，或填写最多 8 个 1 到 525600 之间的整数分钟数。'}
-    $ns=@($bits|ForEach-Object {[int]$_}|Sort-Object -Unique)
-    if($ns.Count -ne $bits.Count){throw '提醒分钟数不能重复。'}
     $dt=Get-Date -Date $dtp.Value -Second 0 -Millisecond 0
-    foreach($n in $ns){if($dt.AddMinutes(-$n) -le (Get-Date)){throw '有提醒时间已过，请修改结束时间或提前分钟数。'}}
+    $ns=@(ReadReminderMinutes $dt)
     $fm=25;if($tbFocusMins.Text.Trim() -match '^[1-9][0-9]{0,3}$'){$fm=[Math]::Min(1440,[int]$tbFocusMins.Text.Trim())}
     $slotVal=if($cbSlot.SelectedIndex -eq 1){'evening'}else{'day'}
     $keepId=if($old -and $old.id){[string]$old.id}else{[guid]::NewGuid().ToString('N')}
@@ -2679,7 +2726,13 @@ try{
     SetStatus $(if($ns.Count){'已保存并登记 '+$ns.Count+' 次系统提醒。'}else{'待办已保存，不设提醒。'})
    }catch{Message $_.Exception.Message}
   })
-  if($d.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK){SwitchTab 'today'}
+  try{
+   $taskResult=$d.ShowDialog($form)
+   if($taskResult -eq [Windows.Forms.DialogResult]::OK){
+    if($FromQuick -and $quickTitle.Text.Trim() -ceq $initialTitle){$quickTitle.Clear()}
+    SwitchTab 'today'
+   }
+  }finally{$d.Dispose()}
  }
 
  # ---- Wire Core Interactions ----

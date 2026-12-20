@@ -73,6 +73,26 @@ $toolProbe = @'
 $pattern = '   $result=$palette.ShowDialog($form)'
 if (!$body.Contains($pattern)) { throw 'Missing toolbox entry point' }
 $body = $body.Replace($pattern, $toolProbe)
+$taskProbe = @'
+   $d.Show($form)
+   if(!$FromQuick -or $tbTitle.Text -cne '周五整理读书笔记'){throw 'Lost the quick title'}
+   $deadlineControls[2].PerformClick()
+   if($tbLeads.Text -ne '3, 1' -or $leadPresets[3].Enabled -or !$leadPresets[0].Enabled){throw 'Five-minute defaults or disabled presets incorrect'}
+   if(!$deadlineHint.Text.Contains($dtp.Value.AddMinutes(-3).ToString('HH:mm'))){throw 'Reminder preview missing'}
+   $tbLeads.Text='10, 2'
+   SyncDeadlineFields
+   if($deadlineHint.Text -notlike '提醒时间已过*'){throw 'Expired reminders not flagged'}
+   $deadlineControls[4].PerformClick()
+   if($tbLeads.Text -ne '10, 2' -or !$leadPresets[3].Enabled){throw 'Custom reminders changed'}
+   $tbLeads.Text='1, 1'
+   if($deadlineHint.Text -notlike '*重复*'){throw 'Duplicate reminders not flagged'}
+   $deadlineBox.Checked=$false
+   if(@(ReadReminderMinutes $dtp.Value).Count -or $tbLeads.Enabled){throw 'Disabled reminders must not be scheduled'}
+   $taskResult=[Windows.Forms.DialogResult]::Cancel
+'@
+$pattern='   $taskResult=$d.ShowDialog($form)'
+if(!$body.Contains($pattern)){throw 'Missing task editor'}
+$body=$body.Replace($pattern,$taskProbe)
 $probe = @'
  function Sweep { return 0 }
  function PointerEvent($ctrl,$evt,[int]$x,[int]$y,[int]$clicks=1){
@@ -94,6 +114,10 @@ $probe = @'
    if(!$pnlJournal.Visible -or @(Records).Count){throw 'Expected search without saving a task'}
    $navToday.PerformClick()
    $quickTitle.Text = '周五整理读书笔记'
+   if(!$quickDetails.Visible -or $quickHelp.Visible){throw 'Expected quick details'}
+   $quickDetails.PerformClick()
+   if($quickTitle.Text -cne '周五整理读书笔记' -or @(Records).Count){throw 'Cancel changed task or quick text'}
+   Write-Host 'REMINDER_EDITOR_PASS'
    $quickEnd.PerformClick()
    $savedTasks = @(Records)
    if ($savedTasks.Count -ne 1 -or $savedTasks[0].title -ne '周五整理读书笔记') { throw 'Quick task was not persisted' }

@@ -192,19 +192,42 @@ public class TabAnalytics {
     }
 
     private static void showDetail(Main m, Store.GlobalStats g, String title) {
+        ArrayList<JSONObject> sessions = new ArrayList<>(g.rangeSessions);
+        String subtitle = "";
+        if (title != null) {
+            sessions.removeIf(s -> !title.equals(s.optString("taskTitle", "专注")));
+            int minutes = g.distByTitle.get(title);
+            subtitle = Store.formatDurationCn(minutes) + "  ·  占本期 " + Math.round(100f * minutes / Math.max(1, g.rangeMins)) + "%";
+        }
+        sessionSheet(m, title == null ? "专注明细" : title, subtitle, sessions, null);
+    }
+
+    static void taskHistory(Main m, JSONObject task) {
+        String id = task.optString("id");
+        ArrayList<JSONObject> sessions = Store.loadSessions(m);
+        sessions.removeIf(s -> id.isEmpty() || !id.equals(s.optString("taskId")));
+        int mins = 0;
+        for (JSONObject s : sessions) mins += sessionMinutes(s);
+        String summary = sessions.isEmpty() ? "这项任务还没有专注记录" :
+            "共 " + sessions.size() + " 次  ·  " + Store.formatDurationCn(mins);
+        sessionSheet(m, task.optString("title"), summary, sessions, task);
+    }
+
+    private static void sessionSheet(Main m, String title, String summary, List<JSONObject> sessions, JSONObject task) {
+        LinearLayout box = new LinearLayout(m);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(m.dp(18), m.dp(12), m.dp(18), m.dp(16));
+        AlertDialog sheet = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);
+        TextView heading = m.text(box, title, 18, m.INK, true);
+        heading.setMaxLines(2);
+        heading.setEllipsize(TextUtils.TruncateAt.END);
+        if (!summary.isEmpty()) m.text(box, summary, 13, m.ACCENT, true).setPadding(0, m.dp(6), 0, m.dp(4));
         ScrollView scroll = new ScrollView(m);
         LinearLayout list = new LinearLayout(m);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(m.dp(18), m.dp(12), m.dp(18), m.dp(20));
         scroll.addView(list);
-        AlertDialog sheet = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, scroll, true, true);
-        m.text(list, title == null ? "专注明细" : title, 18, m.INK, true);
-        if (title != null) {
-            int minutes = g.distByTitle.get(title);
-            m.text(list, Store.formatDurationCn(minutes) + "  ·  占本期 " + Math.round(100f * minutes / Math.max(1, g.rangeMins)) + "%", 13, m.ACCENT, true);
-        }
-        for (JSONObject s : g.rangeSessions) {
-            if (title != null && !title.equals(s.optString("taskTitle", "专注"))) continue;
+        box.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
+        for (JSONObject s : sessions) {
             String when = Main.shortTime(s.optLong("endMs"));
             int mins = Math.max(1, Math.round(s.optInt("durationSec", 60) / 60f));
             TextView item = m.text(list, s.optString("taskTitle", "专注") + "\n" + when + "   ·   " + mins + " 分钟   ·   查看心得 ›", 14, m.INK, false);
@@ -213,7 +236,21 @@ public class TabAnalytics {
             item.setLayoutParams(m.vParams(10, 0));
             item.setOnClickListener(v -> { sheet.dismiss(); showSessionReflectionDialog(m, s); });
         }
-        m.styledButton(list, "关闭", m.ACCENT_SOFT, m.ACCENT, 0, 12, 12, 10, v -> sheet.dismiss()).setLayoutParams(m.vParams(12, 0));
+        LinearLayout footer = new LinearLayout(m);
+        box.addView(footer, m.vParams(12, 0));
+        Button close = m.styledButton(footer, "关闭", m.ACCENT_SOFT, m.ACCENT, 0, 12, 12, 10, v -> sheet.dismiss());
+        close.setMinimumHeight(m.dp(48));
+        close.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        if (task != null) {
+            Button add = m.styledButton(footer, "补录专注", m.ACCENT, m.ON_ACCENT, 0, 12, 12, 10, v -> {
+                sheet.dismiss();
+                TabTodo.showQuickLogFocusDialog(m, task);
+            });
+            add.setMinimumHeight(m.dp(48));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -2, 1);
+            size.leftMargin = m.dp(8);
+            add.setLayoutParams(size);
+        }
         m.trackDialog(sheet);
         sheet.show();
     }

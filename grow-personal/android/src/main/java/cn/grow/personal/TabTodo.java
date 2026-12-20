@@ -1084,10 +1084,9 @@ public class TabTodo {
         LinearLayout hRow = new LinearLayout(m);
         hRow.setOrientation(LinearLayout.HORIZONTAL);
         hRow.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(hRow);
-
-        TextView hTitle = m.text(hRow, t.optString("title"), 20, Color.WHITE, true);
-        hTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView hTitle = m.text(head, t.optString("title"), 21, Color.WHITE, true);
+        hTitle.setLayoutParams(m.vParams(0, 10));
+        head.addView(hRow, m.vParams(0, 0));
         hTitle.setShadowLayer(4f, 0f, 1.5f, 0x55000000);
 
         final AlertDialog[] holder = new AlertDialog[1];
@@ -1120,7 +1119,9 @@ public class TabTodo {
             } catch (Exception ignored) {}
         });
         CraftViews.attachPressScale(btnScene);
-        hRow.addView(btnScene);
+        btnScene.setMaxLines(2);
+        btnScene.setEllipsize(TextUtils.TruncateAt.END);
+        hRow.addView(btnScene, new LinearLayout.LayoutParams(0, -2, 1));
 
         TextView btnDone = miniScenicChip(m, t.optBoolean("done") ? "恢复待办" : "完成", v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -1203,9 +1204,10 @@ public class TabTodo {
 
         LinearLayout bHist = m.iconPillButton(r2, "list", "专注历史记录", m.RECESSED, m.INK, 0, 16, 12, 12, 13f, v -> {
             if (holder[0] != null) holder[0].dismiss();
-            m.tab = 3;
-            m.home();
+            TabAnalytics.taskHistory(m, t);
         });
+        bHist.setContentDescription("查看本任务专注记录");
+        bHist.setMinimumHeight(m.dp(48));
         LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         hLp.setMargins(0, 0, m.dp(8), 0);
         bHist.setLayoutParams(hLp);
@@ -1386,6 +1388,7 @@ public class TabTodo {
             m.home();
         });
         bToPlan.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (t.optBoolean("done")) bToPlan.setVisibility(View.GONE);
 
         // Cumulative Stats + Reminder + Habit Cycle Card (Screenshot 2 bottom card)
         LinearLayout infoCard = new LinearLayout(m);
@@ -1867,7 +1870,10 @@ public class TabTodo {
             int mv = mins[which];
             long endMs = System.currentTimeMillis();
             long startMs = endMs - mv * 60000L;
-            Store.recordFocusSession(m, t.optString("id"), t.optString("title"), t.optString("topic", "专注"), startMs, endMs, mv * 60, "");
+            if (Store.recordFocusSession(m, t.optString("id"), t.optString("title"), t.optString("topic", "专注"), startMs, endMs, mv * 60, "") == null) {
+                m.note("未能保存专注记录，请检查存储空间");
+                return;
+            }
             GrowWidget.refreshAll(m);
             m.note("已补录 " + mv + " 分钟，热力图与统计已更新");
             m.home();
@@ -1886,6 +1892,8 @@ public class TabTodo {
         bg.setCornerRadius(m.dp(12));
         tv.setBackground(bg);
         tv.setPadding(m.dp(10), m.dp(5), m.dp(10), m.dp(5));
+        tv.setMinHeight(m.dp(44));
+        tv.setGravity(Gravity.CENTER);
         tv.setOnClickListener(click);
         return tv;
     }

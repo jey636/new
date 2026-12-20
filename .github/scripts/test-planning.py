@@ -213,7 +213,7 @@ def workspace():
     assert top(ui.locate(text="统计  ›")) < top(ui.locate(text=task))
     ui.press(**ui.row("自定义工作台"))
     ui.locate(**ui.row("显示待领任务"))
-    assert not ui.locate(**ui.row("上移今日进度")).get("enabled") == "true"
+    assert ui.locate(**ui.row("上移今日进度")).get("enabled") == "false"
     ui.press(text="仅看任务")
     ui.press(text="应用布局")
     assert ui.find(ui.screen(), text="每日计划 · 长期规划") is None
@@ -224,11 +224,23 @@ def workspace():
     ui.device("input", "text", "ChapterOneDone")
     ui.dismiss_keyboard()
     ui.press(text="‹ 返回")
-    ui.press(text="继续写")
+    ui.locate(text="继续写")
+    ui.press(**ui.row("记录进展 " + task))
     assert ui.locate(**ui.row("手记正文")).get("text") == "ChapterOneDone"
     ui.dismiss_keyboard()
     ui.press(text="保存手记")
     ui.press(text="手记")
+    ui.press(**ui.row("查看关联任务 " + task))
+    ui.press(**ui.row("查看本任务专注记录"))
+    ui.locate(text="这项任务还没有专注记录")
+    ui.press(text="补录专注")
+    ui.press(text="10 分钟")
+    ui.press(**ui.row("查看关联任务 " + task))
+    ui.press(**ui.row("查看本任务专注记录"))
+    ui.locate(text="共 1 次  ·  10 分钟")
+    entry, = records("focus_sessions")
+    assert entry["taskId"] == "seed_focus_1" and entry["durationSec"] == 600
+    ui.press(text="关闭")
     ui.press(**ui.row("查看关联任务 " + task))
     ui.press(text="相关手记 1  ›")
     ui.locate(text="ChapterOneDone")

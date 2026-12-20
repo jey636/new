@@ -1,0 +1,37 @@
+name: Decode licensed offline selection
+on:
+  push:
+    branches: [feat/offline-180]
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get -o Acquire::Retries=1 update -qq || true
+          sudo apt-get install -y -qq ffmpeg >/dev/null
+          mkdir recordings
+          cd recordings
+          while read -r id hash url; do
+            echo "TRACK $id"
+            curl -fsS --proto '=https' --max-time 35 --max-filesize 16000000 "$url" -o /tmp/input.mp3
+            test "$(git hash-object /tmp/input.mp3)" = "$hash"
+            ffprobe -v error -f mp3 -show_entries format=duration,bit_rate:format_tags=title,artist,comment,copyright -of default /tmp/input.mp3
+            ffmpeg -nostdin -v error -xerror -f mp3 -i /tmp/input.mp3 -map 0:a -f null -
+            mv /tmp/input.mp3 "$id.mp3"
+          done <<'LIST'
+          bossa_antigua 892e53262c9d5f2cbeb983ecb3915ac73d62b81c https://raw.githubusercontent.com/seanpm2001/Kevin-MacLeod_SoftwareRadioLIBrary/0be18be6b44cb5e523d6c089b442542978fcc40c/Kevin-MacLeod-Software-Radio/Stations/Teh%20Jazzes/Kevin%20MacLeod%20-%2002%20-%20Bossa%20Antigua.mp3
+          clear_air 034f4ca44a07488b2131ae6a12c40328d97b1624 https://raw.githubusercontent.com/seanpm2001/Kevin-MacLeod_SoftwareRadioLIBrary/0be18be6b44cb5e523d6c089b442542978fcc40c/Kevin-MacLeod-Software-Radio/Stations/Somewhere%20Sunny/Kevin%20MacLeod%20-%2002%20-%20Clear%20Air.mp3
+          deliberate_thought f9aa8310cb90eac3138f7faf7bdf3246d97e1f5e https://raw.githubusercontent.com/seanpm2001/Kevin-MacLeod_SoftwareRadioLIBrary/0be18be6b44cb5e523d6c089b442542978fcc40c/Kevin-MacLeod-Software-Radio/Stations/Light%20Electronic/Kevin%20MacLeod%20-%2002%20-%20Deliberate%20Thought.mp3
+          nightdreams 0cad24c40ff2c127a875333adcd7ce78ffd83896 https://raw.githubusercontent.com/seanpm2001/Kevin-MacLeod_SoftwareRadioLIBrary/0be18be6b44cb5e523d6c089b442542978fcc40c/Kevin-MacLeod-Software-Radio/Stations/Spirit/Kevin%20MacLeod%20-%2001%20-%20Nightdreams.mp3
+          jazz_brunch 072b20aaca10d077e01cc6ada4f2a933a1aa093f https://raw.githubusercontent.com/seanpm2001/Kevin-MacLeod_SoftwareRadioLIBrary/0be18be6b44cb5e523d6c089b442542978fcc40c/Kevin-MacLeod-Software-Radio/Stations/Teh%20Jazzes/Kevin%20MacLeod%20-%2007%20-%20Jazz%20Brunch.mp3
+          northern_glade 7e5883025434b7b7dbb4452d313255cc7f83a96e https://raw.githubusercontent.com/seanpm2001/Kevin-MacLeod_SoftwareRadioLIBrary/0be18be6b44cb5e523d6c089b442542978fcc40c/Kevin-MacLeod-Software-Radio/Stations/Magic%20Scout_%20A%20Calm%20Experience/Kevin%20MacLeod%20-%2004%20-%20Northern%20Glade.mp3
+          LIST
+          sha256sum *.mp3
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add *.mp3
+          git commit -m 'Collect verified audio for offline selection'
+          git push origin HEAD:feat/offline-180

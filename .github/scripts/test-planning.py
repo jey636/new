@@ -197,8 +197,12 @@ def review_plans():
                               sortOrder=i, plannedDate="") for i in range(60)}
     install(long_list)
     ui.press(**ui.row("切换到清单视图"))
-    ui.device("input", "swipe", 430, 1970, 430, 370, 650)
-    page = ui.screen()
+    ui.locate(**ui.row("拖动排序 Line0"))
+    for _ in range(3):
+        ui.device("input", "swipe", 470, 1790, 470, 530, 780)
+        page = ui.screen()
+        if ui.find(page, **ui.row("首页快记")) is None:
+            break
     label = next(n for n in page.iter("node") if n.get("text", "").startswith("Line")
                  and 650 <= int(re.findall(r"-?\d+", n.get("bounds"))[1]) < 1500)
     name = label.get("text")
@@ -213,7 +217,8 @@ def review_plans():
     ui.screenshot("finish-at-scroll.png")
     ui.press(text="撤销")
     assert abs(int(re.findall(r"-?\d+", ui.locate(text=name).get("bounds"))[1]) - before_y) < 10
-    ui.press(text="待办")
+    tap([n for n in ui.screen().iter("node") if n.get("text") == "待办"][-1])
+    ui.locate(**ui.row("当前清单视图"))
     ui.press(**ui.row("切换到重点视图"))
     install(original)
     print("FINISH_FLOW_OK scoped_next=ok last=ok long_list=60 peek=ok undo=ok", flush=True)

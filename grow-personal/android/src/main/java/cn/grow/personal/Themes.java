@@ -63,11 +63,11 @@ public class Themes {
         return AURORA;
     }
 
-    /** Atmospheric Scenic Card Palettes (sky gradient + mountain/cloud silhouette tints) */
+    /** The scene index is stored on tasks. Keep the six entries in this order. */
     static final class Scene {
         final String name;
         final int top, mid, bottom, hillFar, hillNear, accentGlow;
-        final int style; // 0=ocean/horizon, 1=mist peaks, 2=meadow/clouds, 3=twilight, 4=alpine dusk, 5=aurora night
+        final int style;
         Scene(String name, int top, int mid, int bottom, int hillFar, int hillNear, int accentGlow, int style) {
             this.name = name; this.top = top; this.mid = mid; this.bottom = bottom;
             this.hillFar = hillFar; this.hillNear = hillNear; this.accentGlow = accentGlow; this.style = style;
@@ -75,12 +75,12 @@ public class Themes {
     }
 
     static final Scene[] SCENES = {
-        new Scene("晴空蓝", 0xFF5A9AE4, 0xFF79B3ED, 0xFF9ACCF5, 0x38386DA8, 0x5628568A, 0x68FFFFFF, 0),
-        new Scene("薄雾晨", 0xFF8EAEC9, 0xFFB1C8DC, 0xFFD1E0EC, 0x4858738E, 0x6C425B76, 0x72FFFFFF, 1),
-        new Scene("青岚风", 0xFF68BEB0, 0xFF88D0C0, 0xFFA9E1D2, 0x383B827A, 0x582B6560, 0x68F7FFEE, 2),
-        new Scene("晚霞紫", 0xFF8D7EC6, 0xFFB195D0, 0xFFDAB4D0, 0x40654F91, 0x644E3B74, 0x6CFFE6DE, 3),
-        new Scene("暮雪山", 0xFF9D8B99, 0xFFB7A3AD, 0xFFCDBCC2, 0x5A4C5574, 0x9438415E, 0x62FFF2E6, 4),
-        new Scene("松海青", 0xFF3D7A82, 0xFF5D9BA1, 0xFF85BCB9, 0x4422545A, 0x6E183F45, 0x5AD6FFF5, 5)
+        new Scene("海上帆", 0xFF337AC1, 0xFF8DD8EF, 0xFFFFEDCA, 0xFF358EB6, 0xFF124B82, 0xB8FFF7C5, 0),
+        new Scene("水乡桥", 0xFF708DA1, 0xFFB1CBC6, 0xFFFFEDCF, 0xFF749997, 0xFF244B56, 0xB6FFDDAB, 1),
+        new Scene("风车田", 0xFF3C9EAC, 0xFFAADECA, 0xFFFFEDAD, 0xFFA8C85D, 0xFF24634A, 0xB2FFF3B5, 2),
+        new Scene("落日城", 0xFF63499A, 0xFFEF8090, 0xFFFFB85F, 0xFF9A5685, 0xFF2A254E, 0xF4FF9A4B, 3),
+        new Scene("雪中屋", 0xFF7589C2, 0xFFE3B8C4, 0xFFFFDCB7, 0xFF7584A9, 0xFF2C4367, 0xD8FFCAA7, 4),
+        new Scene("极光林", 0xFF111339, 0xFF283E79, 0xFF42AFAC, 0xFF185266, 0xFF071931, 0xA66CFFD0, 5)
     };
 
     static Scene sceneAt(int idx) {

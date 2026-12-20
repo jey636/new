@@ -23,7 +23,7 @@ import java.util.*;
 /**
  * Pure Android Canvas UI Craft Library:
  * - Luminous Aurora flow background & multi-layer Liquid Glass frosted cards (Screenshot 1)
- * - Scenic atmospheric mountain/sky Todo cards (Video 00:00)
+ * - Six vector landscapes for task cards and immersive focus
  * - Colored squircle settings icons & iOS/HarmonyOS toggle switches (Screenshot 1)
  * - Giant luminous focus timer ring with dual breathing halo & smooth sweep (Video 00:29)
  * - Animated weekly heatmap, habit ring, hourly bar chart, Bezier trend curve, donut chart
@@ -180,221 +180,680 @@ public class CraftViews {
         @Override public int getOpacity() { return PixelFormat.OPAQUE; }
     }
 
-    /** Atmospheric Scenic Card Drawable (Video 00:00), bounds-cached for zero-jank 120Hz scrolling */
+    /** Record vector paths and shaders only when the drawable changes size. */
     static class ScenicCardDrawable extends Drawable {
-        final Themes.Scene sc;
-        final float radiusPx;
-        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        final Path clip = new Path();
-        final Path farHill = new Path();
-        final Path nearHill = new Path();
-        final Path ridge = new Path();
-        final Path snowCap = new Path();
-        final Path fir = new Path();
-        final RectF rect = new RectF();
-        float lastW = -1, lastH = -1;
-        Shader skySh, sunSh, veilSh;
+        private final Themes.Scene sc;
+        private final float radiusPx;
+        private final boolean focus;
+        private final Picture picture = new Picture();
+        private int lastW = -1, lastH = -1;
 
         ScenicCardDrawable(Themes.Scene sc, float radiusPx) {
-            this.sc = sc;
-            this.radiusPx = radiusPx;
-            fir.moveTo(0, -1);
-            for (int i = 1; i <= 3; i++) {
-                fir.lineTo(.055f * i, i / 3f - 1);
-                fir.lineTo(.022f * i, i / 3f - 1);
-            }
-            fir.lineTo(.018f, .15f);
-            fir.lineTo(-.018f, .15f);
-            for (int i = 3; i >= 1; i--) {
-                fir.lineTo(-.022f * i, i / 3f - 1);
-                fir.lineTo(-.055f * i, i / 3f - 1);
-            }
-            fir.close();
+            this(sc, radiusPx, false);
         }
 
-        private void rebuildCache(Rect b, float w, float h) {
-            lastW = w; lastH = h;
-            rect.set(b);
-            clip.reset();
-            clip.addRoundRect(rect, radiusPx, radiusPx, Path.Direction.CW);
-            skySh = new LinearGradient(0, 0, w * 0.85f, h,
-                new int[]{sc.top, sc.mid, sc.bottom}, new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP);
-            float sunX = w * (sc.style % 2 == 0 ? 0.76f : 0.64f);
-            float sunY = h * 0.28f;
-            sunSh = new RadialGradient(sunX, sunY, h * 0.95f, sc.accentGlow, sc.accentGlow & 0x00FFFFFF, Shader.TileMode.CLAMP);
-            veilSh = new LinearGradient(0, 0, 0, h, 0x06000000, 0x20000000, Shader.TileMode.CLAMP);
+        ScenicCardDrawable(Themes.Scene sc, float radiusPx, boolean focus) {
+            this.sc = sc;
+            this.radiusPx = radiusPx;
+            this.focus = focus;
+        }
 
-            farHill.reset();
-            farHill.moveTo(0, h);
-            if (sc.style == 4 || sc.style == 1) {
-                farHill.lineTo(w * 0.36f, h);
-                farHill.lineTo(w * 0.56f, h * 0.24f);
-                farHill.lineTo(w * 0.76f, h * 0.74f);
-                farHill.lineTo(w * 0.88f, h * 0.52f);
-                farHill.lineTo(w, h * 0.80f);
-            } else {
-                farHill.lineTo(0, h * 0.76f);
-                farHill.cubicTo(w * 0.22f, h * 0.52f, w * 0.44f, h * 0.84f, w * 0.68f, h * 0.56f);
-                farHill.cubicTo(w * 0.82f, h * 0.42f, w * 0.92f, h * 0.62f, w, h * 0.54f);
+        private void rebuildCache(int w, int h) {
+            Canvas c = picture.beginRecording(w, h);
+            try {
+                if (radiusPx > 0) {
+                    Path clip = new Path();
+                    clip.addRoundRect(0, 0, w, h, radiusPx, radiusPx, Path.Direction.CW);
+                    c.clipPath(clip);
+                }
+                // The small selector has a centered white label and no external scrim.
+                boolean chip = radiusPx > 0 && h < radiusPx * 4.5f;
+                float x = w * (chip ? .86f : .79f);
+                float y = h * (focus && h > w ? .25f : .47f);
+                float scale = Math.min(h, w * (chip ? .44f : .66f)) / 100f;
+                int save = c.save();
+                c.translate(x, y);
+                c.scale(scale, scale);
+                new SceneArt(c, sc, -x / scale, -y / scale, (w - x) / scale, (h - y) / scale).paint();
+                c.restoreToCount(save);
+
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                if (focus) {
+                    // Keep the upper illustration visible and darken the central timer and footer.
+                    p.setShader(new LinearGradient(0, 0, 0, h,
+                        new int[]{0xAD0B1E34, 0x720B1E34, 0xAF0B1E34, 0xBA0B1E34},
+                        new float[]{0, .25f, .46f, 1}, Shader.TileMode.CLAMP));
+                } else if (chip) {
+                    p.setShader(new LinearGradient(w * .58f, 0, w, 0,
+                        0xAD0C2439, 0x280C2439, Shader.TileMode.CLAMP));
+                }
+                if (focus || chip) c.drawRect(0, 0, w, h, p);
+                if (radiusPx > 0) {
+                    p.setShader(null);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(Math.max(1, radiusPx * .08f));
+                    p.setColor(0x40FFFFFF);
+                    c.drawRoundRect(0, 0, w, h, radiusPx, radiusPx, p);
+                }
+            } finally {
+                picture.endRecording();
             }
-            farHill.lineTo(w, h);
-            farHill.close();
-
-            nearHill.reset();
-            nearHill.moveTo(0, h);
-            if (sc.style == 4 || sc.style == 1) {
-                nearHill.lineTo(w * 0.48f, h);
-                nearHill.lineTo(w * 0.66f, h * 0.30f);
-                nearHill.lineTo(w * 0.84f, h);
-            } else {
-                nearHill.lineTo(0, h * 0.88f);
-                nearHill.cubicTo(w * 0.28f, h * 0.70f, w * 0.56f, h * 0.94f, w, h * 0.70f);
-                nearHill.lineTo(w, h);
-            }
-            nearHill.close();
-
-            ridge.reset();
-            ridge.moveTo(w * .54f, h);
-            ridge.lineTo(w * .54f, h * .62f);
-            ridge.cubicTo(w * .68f, h * .42f, w * .74f, h * .55f, w * .82f, h * .39f);
-            ridge.cubicTo(w * .90f, h * .28f, w * .94f, h * .41f, w, h * .24f);
-            ridge.lineTo(w, h);
-            ridge.close();
-
-            snowCap.reset();
-            snowCap.moveTo(w * 0.56f, h * 0.24f);
-            snowCap.lineTo(w * 0.525f, h * 0.37f);
-            snowCap.lineTo(w * 0.595f, h * 0.36f);
-            snowCap.close();
+            lastW = w;
+            lastH = h;
         }
 
         @Override public void draw(Canvas canvas) {
             Rect b = getBounds();
-            float w = b.width(), h = b.height();
+            int w = b.width(), h = b.height();
             if (w <= 0 || h <= 0) return;
-            if (w != lastW || h != lastH || skySh == null) rebuildCache(b, w, h);
-
+            if (w != lastW || h != lastH) rebuildCache(w, h);
             int save = canvas.save();
-            canvas.clipPath(clip);
-
-            p.setStyle(Paint.Style.FILL);
-            p.setAlpha(255);
-            p.setShader(skySh);
-            canvas.drawRect(rect, p);
-
-            float sunX = w * (sc.style % 2 == 0 ? 0.76f : 0.64f);
-            p.setShader(sunSh);
-            canvas.drawCircle(sunX, h * 0.28f, h * 0.95f, p);
-            p.setShader(null);
-
-            float unit = Math.min(w, h);
-            p.setColor(0x24FFF1C3);
-            canvas.drawCircle(w * .84f, h * .26f, unit * .137f, p);
-            p.setColor(0xCCFFF0C9);
-            canvas.drawCircle(w * .84f, h * .26f, unit * .089f, p);
-            p.setColor(sc.hillFar | 0x80000000);
-            canvas.drawPath(ridge, p);
-
-            p.setColor(sc.hillFar);
-            canvas.drawPath(farHill, p);
-            p.setColor(sc.hillNear);
-            canvas.drawPath(nearHill, p);
-            if (sc.style == 4 || sc.style == 1) {
-                // Crisp sunlit snow-peak facets on alpine cards (cached Path)
-                p.setColor(0x52FFFFFF);
-                canvas.drawPath(snowCap, p);
-            } else if (sc.style == 3 || sc.style == 5) {
-                // Subtle twilight stars
-                p.setColor(0x88FFFFFF);
-                canvas.drawCircle(w * 0.62f, h * 0.20f, Math.max(1.6f, unit * 0.015f), p);
-                canvas.drawCircle(w * 0.72f, h * 0.14f, Math.max(1.2f, unit * 0.011f), p);
-                canvas.drawCircle(w * 0.51f, h * 0.27f, Math.max(1.1f, unit * 0.010f), p);
-            }
-            p.setColor(0x61304557);
-            for (int i = 0; i < 34; i++) {
-                float x = w * (.63f + .012f * i);
-                float y = h * (.78f - .22f * i / 33 + .023f * (float)Math.sin(i * .46f));
-                float height = unit * (.08f + .12f * ((i * 17) % 11) / 10f);
-                canvas.save();
-                canvas.translate(x, y);
-                canvas.scale(height, height);
-                canvas.drawPath(fir, p);
-                canvas.restore();
-            }
-
-            if (sc.style == 2) {
-                // Delicate minimalist flying birds on mint breeze card
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(Math.max(1.8f, h * 0.015f));
-                p.setColor(0x55224A45);
-                canvas.drawArc(w * 0.42f, h * 0.36f, w * 0.46f, h * 0.42f, 200, 120, false, p);
-                canvas.drawArc(w * 0.46f, h * 0.36f, w * 0.50f, h * 0.42f, 220, 120, false, p);
-                canvas.drawArc(w * 0.53f, h * 0.25f, w * 0.56f, h * 0.30f, 200, 120, false, p);
-                canvas.drawArc(w * 0.56f, h * 0.25f, w * 0.59f, h * 0.30f, 220, 120, false, p);
-                p.setStyle(Paint.Style.FILL);
-            }
-
-            p.setAlpha(255);
-            p.setShader(veilSh);
-            canvas.drawRect(rect, p);
-            p.setShader(null);
-
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(Math.max(1.5f, radiusPx * 0.08f));
-            p.setColor(0x40FFFFFF);
-            canvas.drawRoundRect(rect, radiusPx, radiusPx, p);
+            canvas.translate(b.left, b.top);
+            canvas.drawPicture(picture);
             canvas.restoreToCount(save);
         }
+
         @Override public void setAlpha(int a) {}
         @Override public void setColorFilter(ColorFilter cf) {}
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
-    /** Full-Screen Scenic Backdrop for Immersive FocusActivity (bounds-cached shaders) */
-    static class FullSceneDrawable extends Drawable {
-        final Themes.Scene sc;
-        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        final Path hill = new Path();
-        float lastW = -1, lastH = -1;
-        Shader skySh, glowSh, veilSh;
-        FullSceneDrawable(Themes.Scene sc) { this.sc = sc; }
-        @Override public void draw(Canvas canvas) {
-            Rect b = getBounds();
-            float w = b.width(), h = b.height();
-            if (w <= 0 || h <= 0) return;
-            if (w != lastW || h != lastH || skySh == null) {
-                lastW = w; lastH = h;
-                skySh = new LinearGradient(0, 0, w * 0.35f, h,
-                    new int[]{sc.top, sc.mid, sc.bottom}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
-                glowSh = new RadialGradient(w * 0.5f, h * 0.44f, w * 0.92f, sc.accentGlow, sc.accentGlow & 0x00FFFFFF, Shader.TileMode.CLAMP);
-                veilSh = new LinearGradient(0, 0, 0, h, 0x9C0A253A, 0xAB0D263B, Shader.TileMode.CLAMP);
-                hill.reset();
-                hill.moveTo(0, h);
-                hill.lineTo(0, h * 0.80f);
-                hill.cubicTo(w * 0.25f, h * 0.73f, w * 0.55f, h * 0.86f, w, h * 0.76f);
-                hill.lineTo(w, h);
-                hill.close();
-            }
-            p.setStyle(Paint.Style.FILL);
-            p.setAlpha(255);
-            p.setShader(skySh);
-            canvas.drawRect(b, p);
-            p.setShader(glowSh);
-            canvas.drawCircle(w * 0.5f, h * 0.44f, w * 0.92f, p);
+    static final class FullSceneDrawable extends ScenicCardDrawable {
+        FullSceneDrawable(Themes.Scene sc) { super(sc, 0, true); }
+        @Override public int getOpacity() { return PixelFormat.OPAQUE; }
+    }
+
+    /** The origin follows the subject. Extend the scenery to the edges without stretching it. */
+    private static final class SceneArt {
+        private final Canvas c;
+        private final Themes.Scene sc;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final float left, top, right, bottom;
+
+        SceneArt(Canvas c, Themes.Scene sc, float left, float top, float right, float bottom) {
+            this.c = c;
+            this.sc = sc;
+            this.left = left;
+            this.top = top;
+            this.right = right;
+            this.bottom = bottom;
+        }
+
+        void paint() {
+            p.setShader(new LinearGradient(0, top, 0, 16, new int[]{sc.top, sc.mid, sc.bottom},
+                new float[]{0, .65f, 1}, Shader.TileMode.CLAMP));
+            c.drawRect(left, top, right, bottom, p);
             p.setShader(null);
-            p.setColor(0x20FFFFFF);
-            canvas.drawOval(-w * 0.1f, h * 0.68f, w * 0.65f, h * 0.88f, p);
-            canvas.drawOval(w * 0.35f, h * 0.72f, w * 1.15f, h * 0.94f, p);
-            p.setColor(sc.hillFar);
-            canvas.drawPath(hill, p);
-            p.setAlpha(255);
-            p.setShader(veilSh);
-            canvas.drawRect(b, p);
+            switch (sc.style) {
+                case 0: sail(); break;
+                case 1: canal(); break;
+                case 2: meadow(); break;
+                case 3: skyline(); break;
+                case 4: cabin(); break;
+                case 5: aurora(); break;
+            }
+        }
+
+        private void box(int color, float x, float y, float endX, float endY) {
+            p.setColor(color);
+            c.drawRect(x, y, endX, endY, p);
+        }
+
+        private void ground(float y, int near, int deep) {
+            p.setShader(new LinearGradient(0, y, 0, bottom, near, deep, Shader.TileMode.CLAMP));
+            c.drawRect(left, y, right, bottom, p);
             p.setShader(null);
         }
-        @Override public void setAlpha(int a) {}
-        @Override public void setColorFilter(ColorFilter cf) {}
-        @Override public int getOpacity() { return PixelFormat.OPAQUE; }
+
+        private void dot(int color, float x, float y, float r) {
+            p.setColor(color);
+            c.drawCircle(x, y, r, p);
+        }
+
+        private void light(float x, float y, float radius) {
+            p.setShader(new RadialGradient(x, y, radius, sc.accentGlow,
+                sc.accentGlow & 0xFFFFFF, Shader.TileMode.CLAMP));
+            c.drawCircle(x, y, radius, p);
+            p.setShader(null);
+        }
+
+        private void start(float x, float y) {
+            path.rewind();
+            path.moveTo(x, y);
+        }
+
+        private void fill(int color) {
+            path.close();
+            p.setColor(color);
+            c.drawPath(path, p);
+        }
+
+        private void poly(int color, float x, float y, float... points) {
+            start(x, y);
+            for (int i = 0; i < points.length; i += 2) path.lineTo(points[i], points[i + 1]);
+            fill(color);
+        }
+
+        private void stroke(int color, float width) {
+            p.setColor(color);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth(width);
+            c.drawPath(path, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+
+        private void cloud(float x, float y, float size) {
+            int save = c.save();
+            c.translate(x, y);
+            c.scale(size, size);
+            start(-22, 0);
+            path.quadTo(-20, -3, -12, -3);
+            path.cubicTo(-10, -10, -5, -7, -4, -7);
+            path.cubicTo(0, -17, 14, -12, 13, -4);
+            path.quadTo(20, -5, 23, 0);
+            fill(0xAAFFFFFF);
+            c.restoreToCount(save);
+        }
+
+        private void gull(float x, float y, float span) {
+            start(x - span, y);
+            path.quadTo(x - span / 2, y - span * .35f, x, y + span * .32f);
+            path.quadTo(x + span * .23f, y - span * .5f, x + span, y - span * .52f);
+            stroke(0xFF264461, span * .16f);
+        }
+
+        private void sail() {
+            light(19, -14, 35);
+            dot(0xFFFFF4C8, 19, -14, 9);
+            cloud(-38, -19, .92f);
+            cloud(30, -28, .55f);
+            gull(-21, -12, 5);
+            gull(-31, -5, 3.5f);
+            gull(13, -30, 3);
+            poly(0xFF648FA8, left, 11, left, -8, -57, 4, -43, 1, -20, 11);
+            ground(10, 0xFF22BEC8, sc.hillNear);
+            box(0xA5FFFCD7, left, 10, right, 10.8f);
+            for (int i = 0; i < 10; i++) {
+                float x = 17 + i * 13 % 7;
+                box(0x9FFFF4C8, x - 5, 11 + i * 2, x + 7 - i, 11.8f + i * 2);
+            }
+
+            // Split ivory sails, coral pennant and a narrow stripe along the hull.
+            box(0xFF324469, -1, -30, .4f, 17);
+            poly(0xFFFF603E, -1, -30, -12, -28, -1, -25);
+            start(-2, -24);
+            path.quadTo(-21, -4, -22, 11);
+            path.quadTo(-13, 8, -2, 12);
+            fill(0xFFFFFFF5);
+            start(-2, -24);
+            path.quadTo(-16, -5, -15, 9.8f);
+            path.lineTo(-22, 11);
+            path.quadTo(-21, -4, -2, -24);
+            fill(0xFFBEEAF4);
+            start(1.5f, -21);
+            path.quadTo(16, -4, 18, 12);
+            path.lineTo(1.5f, 10);
+            fill(0xFFFFC45F);
+            poly(0xFFFF7847, 1.5f, 3, 15, 1, 17, 7, 1.5f, 8);
+            poly(0xFF142F52, -24, 14, 23, 14, 15, 21, -18, 21);
+            poly(0xFFFFFCE5, -24, 14, 23, 14, 21, 16, -22, 16);
+            for (int i = 0; i < 3; i++) dot(0xFFFFD589, -12 + i * 6, 18.5f, 1);
+
+            start(left, 24);
+            path.cubicTo(-75, 16, -49, 32, -22, 21);
+            path.cubicTo(-4, 14, 5, 28, 22, 19);
+            path.lineTo(right, 15);
+            path.lineTo(right, bottom);
+            path.lineTo(left, bottom);
+            fill(sc.hillFar);
+            start(-33, 24);
+            path.cubicTo(-6, 9, 3, 32, 29, 16);
+            stroke(0xFFDEFFF8, 1.5f);
+            start(left, 37);
+            path.cubicTo(-49, 22, -24, 49, 5, 32);
+            path.quadTo(24, 21, right, 34);
+            path.lineTo(right, bottom);
+            path.lineTo(left, bottom);
+            fill(sc.hillNear);
+            for (int i = 0; i < 19; i++) {
+                float x = 31 - i * 47 % 130;
+                float y = 27 + i * 13 % 31;
+                box(0x8C8EECFF, x - 6, y, x + 2, y + .8f);
+            }
+            if (bottom > 100) {
+                for (int i = 0; i < 4; i++) {
+                    float y = 46 + (bottom - 44) * i / 4;
+                    start(left, y);
+                    path.cubicTo(-66, y - 35, -46, y + 30, right, y - 4);
+                    path.lineTo(right, bottom);
+                    path.lineTo(left, bottom);
+                    fill(i % 2 == 0 ? 0x553AB3BD : 0x61053066);
+                }
+                for (int i = 0; i < 30; i++) {
+                    float x = right - i * 43 % 139;
+                    float y = 50 + (bottom - 50) * (i * 13 % 31) / 31;
+                    start(x - 10, y);
+                    path.quadTo(x - 4, y - 2, x + 7, y);
+                    stroke(0x5087EDE7, 1);
+                }
+            }
+        }
+
+        private void tileRoof(float x, float base, float width, float height) {
+            box(0xFFFFF3D9, x - width, base - height, x + width, base);
+            for (int i = -1; i <= 1; i++) {
+                float wx = x + width * i * .55f;
+                box(sc.hillNear, wx - 1, base - height + 2, wx + 1, base - height + 6);
+            }
+            start(x - width - 4, base - height - 2);
+            path.quadTo(x - width, base - height, x - width / 2, base - height - 6);
+            path.lineTo(x + width / 2, base - height - 6);
+            path.quadTo(x + width, base - height, x + width + 4, base - height - 2);
+            path.quadTo(x, base - height + 2, x - width - 4, base - height - 2);
+            fill(sc.hillNear);
+        }
+
+        private void canal() {
+            light(-13, -17, 36);
+            dot(0xFFFA976C, -13, -17, 8);
+            start(left, -21);
+            path.cubicTo(-64, -7, -52, -42, -20, -9);
+            path.cubicTo(4, 8, 9, -29, right, -15);
+            path.lineTo(right, 16);
+            path.lineTo(left, 16);
+            fill(0x6B487B7D);
+            box(0x58FFFBDF, left, -6, right, -3);
+            box(0x78FFFBDF, -58, -10, -3, -9);
+            tileRoof(-48, 15, 12, 19);
+            tileRoof(-30, 15, 10, 12);
+            tileRoof(23, 15, 11, 21);
+            tileRoof(23, -6, 8, 9);
+            for (int side = -1; side <= 1; side += 2) {
+                float x = side * 24;
+                box(sc.hillNear, x - .6f, -2, x + .6f, 2);
+                dot(0xFFE05035, x, 2, 2.4f);
+                dot(0xFFFFB251, x, 2, 1.35f);
+            }
+            ground(15, 0xFFADDCD0, sc.hillNear);
+
+            // Mirror the bridge arch in the canal.
+            start(-24, 15);
+            path.quadTo(0, 55, 24, 15);
+            path.lineTo(15, 15);
+            path.cubicTo(14, 33, -14, 33, -15, 15);
+            fill(0x88537878);
+            start(left, 16);
+            path.lineTo(-34, 12);
+            path.cubicTo(-13, -9, 13, -9, 34, 12);
+            path.lineTo(right, 16);
+            path.lineTo(15, 16);
+            path.cubicTo(14, -5, -14, -5, -15, 16);
+            fill(sc.hillNear);
+            start(-16, 15);
+            path.cubicTo(-14, -6, 14, -6, 16, 15);
+            stroke(0xFF97B6AF, 1.4f);
+            for (int i = -4; i <= 4; i++) {
+                float x = i * 7;
+                float y = .014f * x * x - 4;
+                box(sc.hillNear, x - .75f, y - 5, x + .75f, y + 2);
+                dot(0xFFFFEAB4, x, y - 5, 1.1f);
+            }
+            start(-29, 5);
+            path.quadTo(0, -19, 29, 5);
+            stroke(sc.hillNear, 1.3f);
+            start(-31, 10);
+            path.quadTo(0, -18, 31, 10);
+            stroke(0xFFFFE8C1, 1.1f);
+            for (int i = 0; i < 16; i++) {
+                float x = 29 - i * 31 % 67;
+                float y = 18 + i * 11 % 28;
+                box(0xA8F1FFEB, x - 13, y, x, y + .8f);
+            }
+
+            // Covered skiff and its pole.
+            poly(sc.hillNear, -27, 33, 2, 33, -4, 36, -23, 36);
+            start(-21, 33);
+            path.cubicTo(-20, 23, -9, 23, -8, 33);
+            fill(0xFF845A3A);
+            box(0xFFFFD57F, -19, 30, -12, 33);
+            start(-6, 26);
+            path.lineTo(-2, 38);
+            stroke(sc.hillNear, 1);
+            start(right, -42);
+            path.quadTo(25, -42, 6, -36);
+            stroke(sc.hillNear, 2);
+            for (int i = 0; i < 8; i++) {
+                float x = 10 + i * 3.7f;
+                float y = -25 + i * 7 % 14;
+                start(x + 2, -37 - i * .65f);
+                path.quadTo(x - 5, -34, x, y);
+                stroke(sc.hillFar, .7f);
+                for (int j = 0; j < 5; j++) {
+                    float yy = y - j * 4;
+                    poly(sc.hillNear, x, yy - 4, x + (j % 2 == 0 ? 2 : -2), yy - 2, x + 1, yy + 3);
+                }
+            }
+            if (bottom > 100) {
+                for (int i = 0; i < 11; i++) {
+                    float x = left + i * 23 % 63;
+                    float y = bottom - 6 - i * 13 % 38;
+                    p.setColor(i % 2 == 0 ? 0xFF225258 : 0xFF437F71);
+                    c.drawArc(x - 15, y - 5, x + 15, y + 5, 8, 325, true, p);
+                    if (i % 4 == 1) {
+                        for (int j = -1; j <= 1; j++)
+                            poly(0xFFFCBBAC, x, y, x + j * 7, y - 7, x + j * 4, y - 1);
+                        dot(0xFFFFE7A4, x, y - 1, 1.5f);
+                    }
+                }
+                for (int i = 0; i < 12; i++) {
+                    float x = right - i * 2;
+                    start(x, bottom);
+                    path.quadTo(x - 4, bottom - 25, x - i, bottom - 18 - i * 17 % 37);
+                    path.quadTo(x + 1, bottom - 21, x + 3, bottom);
+                    fill(i % 2 == 0 ? 0xFF153D44 : sc.hillNear);
+                }
+            }
+        }
+
+        private void meadow() {
+            light(6, -13, 50);
+            cloud(-38, -10, 1);
+            cloud(24, -19, .83f);
+            gull(-23, -27, 4);
+            gull(-31, -22, 3);
+            start(left, 6);
+            path.cubicTo(-60, -12, -31, 20, 3, 8);
+            path.quadTo(26, -1, right, 6);
+            path.lineTo(right, bottom);
+            path.lineTo(left, bottom);
+            fill(sc.hillFar);
+
+            // Whitewashed tower, shaded flank and four offset wooden sails.
+            poly(0xFFFFF2CE, -8, -7, 8, -7, 13, 23, -13, 23);
+            poly(0xFFE3B172, 3, -7, 8, -7, 13, 23, 5, 23);
+            poly(0xFFBA4A32, -12, -6, 0, -18, 12, -6);
+            box(0xFF573B37, -11, -6, 11, -4);
+            box(0xFF573B37, -2, 1, 2, 6);
+            dot(0xFF573B37, 0, 14, 3);
+            box(0xFF573B37, -3, 14, 3, 23);
+            int save = c.save();
+            c.translate(0, -8);
+            c.rotate(31);
+            for (int i = 0; i < 4; i++) {
+                poly(0xFFFFFCDB, 0, -26, 6, -26, 4, -7, 0, -6);
+                box(0xFF503D36, -1, -27, 1, 0);
+                for (int j = 0; j < 4; j++) box(0xFFCB9158, 1, -24 + j * 5, 5, -23 + j * 5);
+                c.rotate(90);
+            }
+            c.restoreToCount(save);
+            dot(0xFF793927, 0, -8, 3.3f);
+            dot(0xFFFFB63C, 0, -8, 1.5f);
+
+            start(left, 15);
+            path.cubicTo(-48, 31, -12, 9, right, 22);
+            path.lineTo(right, bottom);
+            path.lineTo(left, bottom);
+            fill(0xFF73A843);
+            start(left, 25);
+            path.quadTo(-30, 55, right, 19);
+            path.lineTo(right, bottom);
+            path.lineTo(left, bottom);
+            fill(sc.hillNear);
+            start(0, 18);
+            path.cubicTo(37, 24, -29, 29, 19, 54);
+            if (bottom > 95) {
+                path.cubicTo(65, 79, -48, bottom * .62f, -7, bottom);
+                path.lineTo(-76, bottom);
+                path.cubicTo(-76, bottom * .65f, 4, 81, -14, 54);
+            } else {
+                path.lineTo(19, bottom);
+                path.lineTo(-14, bottom);
+                path.lineTo(-14, 54);
+            }
+            path.cubicTo(-34, 30, 25, 24, -2, 18);
+            fill(0xFFFFDA7E);
+            for (int i = 0; i < 40; i++) {
+                float x = i % 2 == 0 ? -17 - i * 13 % 45 : 14 + i * 7 % 18;
+                float y = 22 + i * 17 % 31;
+                dot(i % 3 == 0 ? 0xFFFF8562 : 0xFFFFEE94, x, y, .7f + (y - 22) * .035f);
+            }
+            if (bottom > 95) {
+                for (int i = 0; i < 64; i++) {
+                    float x = i % 2 == 0 ? left + i * 13 % 36 : right - i * 7 % 26;
+                    float y = bottom - i * 23 % 70;
+                    start(x, y);
+                    path.quadTo(x + 4, y + 8, x + 3, y + 17);
+                    stroke(0xAA8DC746, 1);
+                    dot(i % 3 == 0 ? 0xFFFF7D4D : 0xFFFFFDE3, x, y, 2.2f);
+                    dot(0xFFFFB953, x, y, 1);
+                }
+            }
+        }
+
+        private void skyline() {
+            light(3, -10, 42);
+            dot(0xFFFFDD85, 3, -10, 18);
+            dot(0xFFFFEBA7, 3, -10, 15);
+            poly(0xBFFFAB87, -64, -16, -15, -18, 6, -16);
+            poly(0x99FF8081, -5, -7, right, -9, right, -7);
+            poly(0xFFFFBC8C, -59, -28, -12, -26, -47, -26);
+            for (int i = 0; i < 20; i++) {
+                float x = right - i * (right - left) / 20;
+                float y = 6 - i * 11 % 17;
+                box(sc.hillFar, x - (right - left) / 20 - .4f, y, x, 23);
+            }
+            // A stepped observation tower, with a lit deck and radio beacon.
+            box(sc.hillNear, 6.4f, -30, 7.6f, -14);
+            dot(0xFFFF704E, 7, -30, 1.6f);
+            poly(sc.hillNear, 5, -21, 9, -21, 12, 23, 2, 23);
+            poly(sc.hillNear, -1, -15, 15, -15, 11, -8, 3, -8);
+            box(0xFFFFAC52, .4f, -13, 13.6f, -11.5f);
+            box(0xFFFEAB6F, 7.7f, -7, 8.5f, 13);
+            for (int i = 0; i < 12; i++) {
+                float x = 29 - i * 12;
+                float y = i == 2 ? 7 : 8 - i * 7 % 25;
+                box(sc.hillNear, x - 6, y, x + 5, 24);
+                box(sc.hillNear, x - 5, y - 2, x - 1, y);
+                box(0xFF714774, x + 2, y, x + 5, 24);
+                for (int row = 0; row < 8 && y + row * 4 < 20; row++) {
+                    for (int col = 0; col < 3; col++) {
+                        float wx = x - 5 + 3 * col;
+                        float wy = y + 2 + row * 4;
+                        if ((row * 3 + col * 7 + i) % 5 < 2)
+                            box(0xFFFFCA78, wx, wy, wx + 1.6f, wy + 1.9f);
+                    }
+                }
+            }
+            box(sc.hillNear, left, 20, right, 24);
+            ground(24, 0xFFB65680, sc.hillNear);
+            box(0xFFFF995E, left, 24, right, 25);
+            for (int i = 0; i < 40; i++) {
+                float x = 27 - i * 17 % 87;
+                float y = 26 + i * 13 % 24;
+                box(0xB5432457, x - 13, y, x, y + 1.7f);
+                if (i % 2 == 0) {
+                    x = 3 + i * 7 % 9;
+                    box(0xFFFFAA65, x - 8, y, x + 4, y + 1.1f);
+                }
+            }
+            if (bottom > 100) {
+                for (int i = 0; i < 30; i++) {
+                    float y = 50 + (bottom - 50) * (i * 11 % 31) / 31;
+                    float x = 19 - i * 7 % 32;
+                    box(0x70FFB46D, x - 17, y, x + 9, y + 1.2f);
+                }
+                // A suspension bridge enters the foreground on tall displays.
+                float deck = bottom - 18;
+                box(sc.hillNear, left, deck, right, deck + 5);
+                for (int i = 0; i < 2; i++) {
+                    float x = i == 0 ? -87 : 3;
+                    box(sc.hillNear, x - 3, deck - 36, x + 3, bottom);
+                    dot(0xFFFF735D, x, deck - 37, 1.7f);
+                }
+                start(left, deck - 10);
+                path.lineTo(-87, deck - 33);
+                path.quadTo(-42, deck + 21, 3, deck - 33);
+                path.lineTo(right, deck - 9);
+                stroke(sc.hillNear, 1.6f);
+                for (int i = -5; i <= 5; i++) {
+                    float x = -42 + i * 8;
+                    box(sc.hillNear, x, deck - 6 - i * i * .85f, x + 1, deck);
+                    dot(0xFFFFD393, x, deck, 1.3f);
+                }
+            }
+        }
+
+        private void pine(int color, float x, float y, float height) {
+            float r = height * .22f;
+            box(color, x - r / 9, y - height / 2, x + r / 9, y);
+            for (int i = 0; i < 3; i++) {
+                float tip = y - height * (1 - i * .23f);
+                float base = tip + height * .45f;
+                float span = r * (.6f + .2f * i);
+                poly(color, x, tip, x + span, base, x - span, base);
+            }
+        }
+
+        private void cabin() {
+            light(17, -20, 42);
+            dot(0xFFFFE9B1, 17, -20, 8);
+            poly(sc.hillFar, left, 14, left, -3, -58, -20, -45, -9,
+                -20, -35, 3, -7, 11, -12, right, 3, right, 16);
+            poly(0xFFFAF7FF, -45, -9, -20, -35, -2, -13, -14, -20, -13, -16,
+                -21, -22, -26, -15, -27, -19);
+            poly(0xFF52658E, -20, -35, 4, -6, 8, 6, -12, -10);
+            poly(0xFFFFDEC8, -20, -35, -2, -13, -14, -20);
+            for (int i = 0; i < 14; i++) {
+                pine(0xFF425F83, 32 - i * 7, 13, 12 + i * 11 % 16);
+            }
+            ground(12, 0xFFE6EFFD, 0xFF8CA6CF);
+            pine(sc.hillNear, -25, 19, 34);
+            pine(sc.hillNear, 24, 19, 42);
+            pine(0xFF46668F, 30, 24, 26);
+
+            // Stove flue, roof, timber siding and honey-colored light in the snow.
+            start(9, -10);
+            path.cubicTo(15, -19, -6, -17, 2, -27);
+            stroke(0xA9FFFFFF, 2.4f);
+            box(0xFF673C3D, 7, -12, 11, 2);
+            box(0xFFFFFBF5, 6, -13, 12, -11);
+            poly(0xFF603139, -15, 6, -4, -5, 7, 6, 7, 20, -15, 20);
+            box(0xFF91443C, 7, 5, 17, 20);
+            for (int i = 0; i < 4; i++) box(0x69532E3B, -15, 8 + 3 * i, 17, 9 + 3 * i);
+            poly(0xFF7B3943, -4, -9, 9, -9, 20, 7, 6, 7);
+            poly(0xFFFFF8EE, -20, 6, -5, -11, 9, -11, 21, 4, 8, 4, -4, -6, -18, 9);
+            light(-5, 12, 10);
+            box(0xFFFFBA42, -11, 8, -3, 15);
+            box(0xFFFEEEAA, -10, 9, -4, 14);
+            box(0xFF773439, -7.5f, 8, -6.5f, 15);
+            box(0xFF773439, -11, 11, -3, 12);
+            box(0xFF412439, 0, 9, 5, 20);
+            box(0xFFFFC559, 10, 10, 14, 15);
+            poly(0x91FFD478, -10, 20, -4, 20, 0, 28, -17, 26);
+            start(left, 23);
+            path.cubicTo(-27, 10, -11, 44, right, 17);
+            path.lineTo(right, bottom);
+            path.lineTo(left, bottom);
+            fill(0xFFBACDEB);
+            start(left, 40);
+            path.quadTo(-5, 20, right, 39);
+            path.lineTo(right, bottom);
+            path.lineTo(left, bottom);
+            fill(sc.hillFar);
+            for (int i = 0; i < 50; i++) {
+                float x = 32 - i * 31 % 108;
+                float y = -45 + i * 23 % 88;
+                dot(0xDFFFFFFF, x, y, .38f + i % 4 * .22f);
+            }
+            if (bottom > 100) {
+                start(left, bottom - 42);
+                path.cubicTo(-47, bottom - 63, -40, bottom - 9, right, bottom - 34);
+                path.lineTo(right, bottom);
+                path.lineTo(left, bottom);
+                fill(0xFFADBAD5);
+                for (int i = 0; i < 6; i++) {
+                    pine(sc.hillNear, left + i * 9, bottom - 7, 24 + i * 19 % 33);
+                    pine(sc.hillNear, right - i * 6, bottom - 4, 17 + i * 7 % 31);
+                }
+                start(left, bottom - 23);
+                path.quadTo(-27, bottom, right, bottom - 14);
+                path.lineTo(right, bottom);
+                path.lineTo(left, bottom);
+                fill(0xFF4A567B);
+            }
+        }
+
+        private void aurora() {
+            light(13, -7, 40);
+            // Two ribbons with a bright curved edge and a translucent upper curtain.
+            for (int i = 0; i < 2; i++) {
+                int save = c.save();
+                c.translate(0, i * 14);
+                start(left, -18);
+                path.cubicTo(-60, -45, -35, 16, -8, -8);
+                path.cubicTo(9, -21, 14, -33, right, -25);
+                path.lineTo(right, top - 16);
+                path.lineTo(left, top - 16);
+                path.close();
+                int color = i == 0 ? 0xFF5AFFC4 : 0x997F98FF;
+                p.setShader(new LinearGradient(0, -46, 0, -6, color & 0xFFFFFF, color, Shader.TileMode.CLAMP));
+                c.drawPath(path, p);
+                p.setShader(null);
+                start(left, -18);
+                path.cubicTo(-60, -45, -35, 16, -8, -8);
+                path.cubicTo(9, -21, 14, -33, right, -25);
+                stroke(i == 0 ? 0xBD9DFFDF : 0xA39CC5FF, 1.3f);
+                c.restoreToCount(save);
+            }
+            for (int i = 0; i < 52; i++) {
+                float x = right - ((i * 41) % 107) * (right - left) / 107;
+                float y = top + ((i * 29) % 71) * (5 - top) / 71;
+                dot(0xDCFFFFFF, x, y, .28f + i % 3 * .2f);
+                if (i % 9 == 5) {
+                    poly(0xFFFBFFEA, x, y - 3, x + .6f, y - .5f, x + 2, y, x + .6f, y + .5f,
+                        x, y + 3, x - .6f, y + .5f, x - 2, y, x - .6f, y - .5f);
+                }
+            }
+            // A crescent moon with the sky showing through its open side.
+            start(5, -34);
+            path.cubicTo(-10, -35, -7, -14, 7, -19);
+            path.cubicTo(1, -20, -3, -29, 5, -34);
+            fill(0xFFFFF5C8);
+            poly(sc.hillFar, left, 18, left, 1, -48, 3, -23, 14, -7, 5, 4, 10,
+                23, -4, right, -1, right, 18);
+            ground(17, 0xFF3EA9B9, 0xFF132343);
+            for (int i = 0; i < 13; i++) {
+                float x = -12 + i * 7 % 11;
+                box(0x968EFFE4, x, 18 + i * 2, x + 8, 18.8f + i * 2);
+            }
+            for (int i = 0; i < 12; i++) {
+                pine(0xFF14384A, -24 - i * 4, 19, 13 + i * 17 % 14);
+                pine(0xFF14384A, 6 + i * 4, 19, 10 + i * 7 % 15);
+            }
+            poly(sc.hillNear, left, 18, -20, 18, -5, 22, left, 27);
+            pine(sc.hillNear, 6, 34, 39);
+            pine(sc.hillNear, 18, 33, 49);
+            pine(sc.hillNear, 30, 33, 34);
+            pine(sc.hillNear, -35, 39, 32);
+            start(left, 30);
+            path.cubicTo(-48, 22, -34, 53, 4, 34);
+            path.quadTo(16, 28, right, 29);
+            path.lineTo(right, bottom);
+            path.lineTo(left, bottom);
+            fill(sc.hillNear);
+            if (bottom > 100) {
+                for (int i = 0; i < 25; i++) {
+                    float x = right - i * (right - left) / 24;
+                    pine(0xFF12303E, x, bottom + 9, 25 + i * 17 % 32);
+                }
+                for (int i = 0; i < 11; i++) {
+                    float x = right - i * (right - left) / 10;
+                    pine(0xFF060C24, x, bottom + 7, 36 + i * 19 % 43);
+                }
+            }
+        }
     }
 
     /** Crisp Colored Squircle Settings Icon (Screenshot 1 style, cached gradient & path) */

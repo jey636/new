@@ -126,6 +126,7 @@ public class TabTodo {
 
 
         if (!singleMode) QuickCapture.inline(m);
+        if (m.returnScroll < 0) Toolbox.shortcuts(m);
         LinearLayout actions = new LinearLayout(m);
         actions.setGravity(Gravity.CENTER_VERTICAL);
         m.page.addView(actions, m.vParams(3, 6));
@@ -134,7 +135,7 @@ public class TabTodo {
             Button back = m.styledButton(actions, fromList ? "‹ 返回清单" : "‹ 返回重点", m.RECESSED, m.ACCENT, 0, 14, 12, 10, v -> m.leaveTask());
             back.setMinimumHeight(m.dp(44));
             back.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
-        } else addModes(m, actions, true, slim, singleMode, listMode);
+        } else addModes(m, actions, slim, singleMode, listMode);
 
         if (singleMode) {
             Button create = m.styledButton(actions, slim ? "新建" : "＋ 新建", m.ACCENT, m.ON_ACCENT, 0, 14, 10, 9, v -> m.editTask(null));
@@ -515,29 +516,29 @@ public class TabTodo {
         });
     }
 
-    private static void addModes(Main m, LinearLayout actions, boolean wrap, boolean slim, boolean singleMode, boolean listMode) {
+    private static void addModes(Main m, LinearLayout actions, boolean slim, boolean singleMode, boolean listMode) {
         LinearLayout modes = new LinearLayout(m);
         modes.setBackground(m.round(m.RECESSED, m.HAIRLINE, 15));
         modes.setPadding(m.dp(3), m.dp(3), m.dp(3), m.dp(3));
-        LinearLayout.LayoutParams modeSize = new LinearLayout.LayoutParams(wrap ? 0 : -2, -2, wrap ? 1f : 0f);
+        LinearLayout.LayoutParams modeSize = new LinearLayout.LayoutParams(0, -2, 1f);
         modeSize.rightMargin = m.dp(6);
         actions.addView(modes, modeSize);
         for (String label : new String[]{"重点", "清单", "单项"}) {
             boolean toList = "清单".equals(label);
             boolean toSingle = "单项".equals(label);
             boolean selected = toSingle ? singleMode : !singleMode && toList == listMode;
-            Button mode = m.styledButton(modes, label, selected ? m.ACCENT : Color.TRANSPARENT,
-                selected ? m.ON_ACCENT : m.SUB, 0, 12, slim ? 5 : 10, 8, v -> {
+            Button mode = m.styledButton(modes, label, selected ? m.ELEVATED : Color.TRANSPARENT,
+                selected ? m.INK : m.SUB, selected ? m.HAIRLINE : 0, 12, slim ? 5 : 10, 8, v -> {
                     if (selected) return;
                     Store.settingsDb(m).edit().putBoolean("taskListMode", toList).putBoolean("singleTaskMode", toSingle).apply();
                     m.activeScroll.scrollTo(0, 0);
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     m.home();
                 });
-            if (wrap) mode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            mode.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
             mode.setSelected(selected);
             mode.setContentDescription((selected ? "当前" : "切换到") + label + "视图");
-            mode.setMinimumHeight(m.dp(36));
+            mode.setMinimumHeight(m.dp(40));
         }
     }
 

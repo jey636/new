@@ -105,31 +105,59 @@ final class Toolbox {
     }
 
     private void tools(boolean favorites) {
+        catalog(m, (category, id, title, keywords, action) -> add(favorites, category, id, title, keywords, action));
+    }
+
+    static void shortcuts(Main m) {
+        Set<String> favorites = Store.settingsDb(m).getStringSet(PREF, Collections.emptySet());
+        if (favorites.isEmpty()) return;
+        LinearLayout row = new LinearLayout(m);
+        catalog(m, (category, id, title, keywords, action) -> {
+            if (!favorites.contains(id)) return;
+            Button tool = m.styledButton(row, title, m.ELEVATED, m.INK, m.HAIRLINE, 14, 12, 8, v -> action.run());
+            tool.setContentDescription("快捷打开" + title);
+            tool.setMinimumHeight(m.dp(46));
+            tool.setOnLongClickListener(v -> { open(m); return true; });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMarginEnd(m.dp(6));
+            tool.setLayoutParams(lp);
+        });
+        if (row.getChildCount() == 0) return;
+        HorizontalScrollView strip = new HorizontalScrollView(m);
+        strip.addView(row);
+        m.page.addView(strip, m.vParams(1, 6));
+    }
+
+    private interface Catalog {
+        void add(String category, String id, String title, String keywords, Runnable action);
+    }
+
+    private static void catalog(Main m, Catalog out) {
         String plan = "待办与计划", focus = "专注与记录", settings = "数据与设置";
-        add(favorites, plan, "search", "查找待办", "搜索 任务", () -> TaskSearch.open(m));
-        add(favorites, plan, "day", "排计划", "今天 明天 时间块 之前未完成 日程", () -> DayPlan.open(m));
-        add(favorites, plan, "capture", "快记", "速记 添加待办", m::captureTask);
-        add(favorites, plan, "task", "新建待办", "创建任务 习惯 提醒", () -> m.editTask(null));
-        add(favorites, plan, "pool", "待领任务池", "领取 待办集", () -> {
+        out.add(plan, "search", "查找待办", "搜索 任务", () -> TaskSearch.open(m));
+        out.add(plan, "day", "排计划", "今天 明天 时间块 之前未完成 日程", () -> DayPlan.open(m));
+        out.add(plan, "capture", "快记", "速记 添加待办", m::captureTask);
+        out.add(plan, "task", "新建待办", "创建任务 习惯 提醒", () -> m.editTask(null));
+        out.add(plan, "pool", "待领任务池", "领取 待办集", () -> {
             m.filterSetId = "";
             m.justCompleted = null;
             m.tab = 1;
             m.setsSubTab = 1;
             m.home();
         });
-        add(favorites, plan, "daily", "每日计划", "今日 安排", () -> PlanCenter.open(m, 0));
-        add(favorites, plan, "long", "长期规划", "长期计划 目标", () -> PlanCenter.open(m, 1));
-        add(favorites, plan, "schedule", "定时工作与截止预警", "提醒 闹钟 ddl", () -> WorkSchedule.showCenterSheet(m));
-        add(favorites, plan, "countdown", "未来倒计时", "倒数日", () -> TabTodo.showCountdownsDialog(m));
-        add(favorites, focus, "note", "写手记", "记录 日记 草稿 笔记", () -> m.showExpDialog(null));
-        add(favorites, focus, "reflect", "今日复盘", "总结 回顾", () -> TabAnalytics.openDailyReflection(m, Store.todayDate()));
-        add(favorites, focus, "start", "自由专注", "番茄钟 计时", m::launchQuickFocus);
-        add(favorites, focus, "sessions", "专注记录", "历史 时长", () -> sessions(m));
-        add(favorites, focus, "music", "音乐库", "声音 白噪音 背景音乐", () -> TabProfile.showMusicLibrarySheet(m));
-        add(favorites, settings, "data", "数据导入与备份", "恢复 还原 表格 导出 csv json", m::showBackupMenu);
-        add(favorites, settings, "alarm", "提醒权限", "通知 闹钟 alarm", () -> TabTodo.showPermissionSheet(m));
-        add(favorites, settings, "theme", "外观调色", "主题 颜色 深色", () -> TabProfile.showThemePicker(m));
-        add(favorites, settings, "update", "检查更新", "版本 升级", () -> Updater.showUpdateSheet(m));
+        out.add(plan, "daily", "每日计划", "今日 安排", () -> PlanCenter.open(m, 0));
+        out.add(plan, "long", "长期规划", "长期计划 目标", () -> PlanCenter.open(m, 1));
+        out.add(plan, "schedule", "定时工作与截止预警", "提醒 闹钟 ddl", () -> WorkSchedule.showCenterSheet(m));
+        out.add(plan, "countdown", "未来倒计时", "倒数日", () -> TabTodo.showCountdownsDialog(m));
+        out.add(focus, "note", "写手记", "记录 日记 草稿 笔记", () -> m.showExpDialog(null));
+        out.add(focus, "reflect", "今日复盘", "总结 回顾", () -> TabAnalytics.openDailyReflection(m, Store.todayDate()));
+        out.add(focus, "start", "自由专注", "番茄钟 计时", m::launchQuickFocus);
+        out.add(focus, "sessions", "专注记录", "历史 时长", () -> sessions(m));
+        out.add(focus, "music", "音乐库", "声音 白噪音 背景音乐", () -> TabProfile.showMusicLibrarySheet(m));
+        out.add(settings, "data", "数据导入与备份", "恢复 还原 表格 导出 csv json", m::showBackupMenu);
+        out.add(settings, "alarm", "提醒权限", "通知 闹钟 alarm", () -> TabTodo.showPermissionSheet(m));
+        out.add(settings, "theme", "外观调色", "主题 颜色 深色", () -> TabProfile.showThemePicker(m));
+        out.add(settings, "update", "检查更新", "版本 升级", () -> Updater.showUpdateSheet(m));
     }
 
     private void add(boolean favorites, String category, String id, String title, String keywords, Runnable action) {
@@ -154,6 +182,7 @@ final class Toolbox {
             favorites ? m.ACCENT : m.SUB, 0, 13, 0, 0, v -> {
                 if (favorites) pinned.remove(id); else pinned.add(id);
                 Store.settingsDb(m).edit().putStringSet(PREF, new HashSet<>(pinned)).apply();
+                if (m.tab == 0) m.home();
                 render();
                 list.announceForAccessibility((favorites ? "已取消置顶" : "已置顶") + title);
             });

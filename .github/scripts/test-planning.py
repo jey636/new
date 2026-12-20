@@ -177,6 +177,11 @@ def review_plans():
     assert len(current) == len(original) + 1
     assert new["plannedDate"] == day and not new["leads"] and not new["hasDeadline"]
     ui.screenshot("quick-entry.png")
+    ui.press(**ui.row("首页快记"))
+    ui.device("input", "text", "EnterOnly")
+    ui.device("input", "keyevent", "KEYCODE_ENTER")
+    ui.locate(**ui.row("新建待办"))
+    assert [t["title"] for t in snapshot().values()].count("EnterOnly") == 1
     install(original)
     print("DIRECT_OK inline=ok details_cancel=ok draft=ok today=ok", flush=True)
     print("REVIEW_OK bulk deselect cancel scoped-search mixed-dates deadlines unchanged", flush=True)
@@ -287,6 +292,9 @@ def toolbox():
     ui.press(**ui.row("置顶数据导入与备份"))
     ui.locate(text="已置顶")
     ui.press(text="关闭")
+    ui.press(**ui.row("快捷打开数据导入与备份"))
+    ui.locate(text="导入任务表格（CSV）")
+    ui.device("input", "keyevent", "KEYCODE_BACK")
     ui.press(text="我的")
     ui.press(**ui.row("快捷菜单"))
     ui.locate(text="已置顶")
@@ -298,7 +306,8 @@ def toolbox():
     ui.press(**ui.row("取消置顶数据导入与备份"))
     ui.press(text="关闭")
     ui.press(text="待办")
-    print("TOOLBOX_OK direct-search alias pin reopen backup unpin", flush=True)
+    assert ui.find(ui.screen(), **ui.row("快捷打开数据导入与备份")) is None
+    print("TOOLBOX_OK direct-search alias pin shortcut reopen backup unpin", flush=True)
 
 
 def plan():

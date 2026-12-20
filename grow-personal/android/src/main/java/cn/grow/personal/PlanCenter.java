@@ -118,7 +118,7 @@ public class PlanCenter {
         String badge = totalBlocks > 0
             ? String.format(Locale.US, "今日 %d/%d 块 · 规划 %d ›", doneBlocks, totalBlocks, activeGoalCount)
             : (activeGoalCount > 0 ? String.format(Locale.US, "长期规划 %d 项 ›", activeGoalCount) : "开启规划 ›");
-        int activeGoalsTarget = activeGoalCount > 0 ? 1 : 0;
+        int activeGoalsTarget = totalBlocks == 0 && activeGoalCount > 0 ? 1 : 0;
         TextView cta = m.text(badge, 12, m.SUB, false);
         cta.setFontFeatureSettings("tnum");
         cta.setMinHeight(m.dp(44));

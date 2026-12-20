@@ -107,6 +107,9 @@ public class Main extends Activity {
     int lastScrollTab = 0;
     FrameLayout shell;
     FrameLayout dockWrap;
+    LinearLayout bottomStack;
+    LinearLayout completion;
+    String followingTask = "";
     LinearLayout dockRow;
     View dockPill;
     final LinearLayout[] dockItems = new LinearLayout[5];
@@ -600,7 +603,7 @@ public class Main extends Activity {
 
     void homeInner() {
         if (tab != 4) stopSoundPreview();
-        if (tab != 0) returnScroll = -1;
+        if (tab != 0) { returnScroll = -1; justCompleted = null; }
         int prevTab = lastScrollTab;
         boolean tabChanged = (prevTab != tab);
         lastScrollTab = tab;
@@ -617,8 +620,17 @@ public class Main extends Activity {
             shell.addView(activeScroll, new FrameLayout.LayoutParams(-1, -1));
             scrim = new View(this);
             shell.addView(scrim, new FrameLayout.LayoutParams(-1, dp(84), Gravity.BOTTOM));
+            bottomStack = new LinearLayout(this);
+            bottomStack.setOrientation(LinearLayout.VERTICAL);
+            bottomStack.setClipChildren(false);
+            completion = new LinearLayout(this);
+            completion.setOrientation(LinearLayout.VERTICAL);
+            completion.setVisibility(View.GONE);
+            bottomStack.addView(completion, vParams(0, 8));
             dockWrap = new FrameLayout(this);
-            shell.addView(dockWrap);
+            bottomStack.addView(dockWrap, vParams(0, 0));
+            shell.addView(bottomStack);
+            bottomStack.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> syncCompletionSpace());
             shellStyle = "";
             setContentView(shell);
         }
@@ -633,6 +645,8 @@ public class Main extends Activity {
             syncDockSelection(true);
         }
         if (tabChanged) activeScroll.scrollTo(0, 0);
+        completion.removeAllViews();
+        completion.setVisibility(View.GONE);
         page.removeAllViews();
         if (tab == 0) TabTodo.renderTodoTab(this);
         else if (tab == 1) TabTodo.renderSetsTab(this);
@@ -640,6 +654,7 @@ public class Main extends Activity {
         else if (tab == 3) TabAnalytics.renderJournalTab(this);
         else TabProfile.renderProfileTab(this);
 
+        syncCompletionSpace();
         page.animate().cancel();
         page.setAlpha(1f);
         page.setTranslationX(0f);
@@ -651,6 +666,18 @@ public class Main extends Activity {
                 .setInterpolator(CraftViews.CALM_EASE).start();
         }
         syncBackCallback();
+    }
+
+    private void syncCompletionSpace() {
+        boolean shown = completion.getVisibility() == View.VISIBLE && bottomStack.getVisibility() == View.VISIBLE;
+        int height = shown ? bottomStack.getHeight() + dp(14) : 0;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) activeScroll.getLayoutParams();
+        if (lp.bottomMargin != height) {
+            lp.bottomMargin = height;
+            activeScroll.setLayoutParams(lp);
+        }
+        int bottom = dp(shown ? 12 : 108);
+        if (page.getPaddingBottom() != bottom) page.setPadding(dp(18), dp(12), dp(18), bottom);
     }
 
     private Drawable createDockActivePill() {
@@ -720,7 +747,7 @@ public class Main extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         dockLp.setMargins(dp(16), 0, dp(16), dp(14));
         dockWrap.setMinimumHeight(dp(dockLayout == 2 ? 56 : 62));
-        dockWrap.setLayoutParams(dockLp);
+        bottomStack.setLayoutParams(dockLp);
 
         dockPill = null;
         if (dockLayout != 1) {
@@ -828,16 +855,15 @@ public class Main extends Activity {
                         || scroll.getPaddingRight() != r || scroll.getPaddingBottom() != padBot) {
                     scroll.setPadding(l, t, r, padBot);
                 }
-                if (dockWrap != null) {
-                    dockWrap.setVisibility(imeB > dp(80) ? View.GONE : View.VISIBLE);
-                }
-                ViewGroup.LayoutParams rawLp = dockWrap.getLayoutParams();
+                bottomStack.setVisibility(imeB > dp(80) ? View.GONE : View.VISIBLE);
+                syncCompletionSpace();
+                ViewGroup.LayoutParams rawLp = bottomStack.getLayoutParams();
                 if (rawLp instanceof FrameLayout.LayoutParams) {
                     FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) rawLp;
                     int ml = dp(16) + l, mr = dp(16) + r, mb = dp(14) + b;
                     if (lp.leftMargin != ml || lp.rightMargin != mr || lp.bottomMargin != mb) {
                         lp.setMargins(ml, 0, mr, mb);
-                        dockWrap.setLayoutParams(lp);
+                        bottomStack.setLayoutParams(lp);
                     }
                 }
             } catch (Throwable ignored) {}
@@ -869,6 +895,17 @@ public class Main extends Activity {
             JSONObject copy = new JSONObject(raw);
             if (copy.optBoolean("done") != t.optBoolean("done")) { justCompleted = null; home(); return; }
             boolean nextDone = !copy.optBoolean("done");
+            String nextId = "";
+            if (nextDone && tab == 0) {
+                String day = Store.todayDate();
+                boolean passed = false;
+                for (JSONObject item : TaskQueue.load(this, false)) {
+                    if (!TaskQueue.matches(item, todoFilter, filterSetId, day)) continue;
+                    if (item.optString("id").equals(copy.getString("id"))) { passed = true; continue; }
+                    if (nextId.isEmpty() || passed) nextId = item.optString("id");
+                    if (passed) break;
+                }
+            }
             copy.put("done", nextDone).put("completedAt", nextDone ? System.currentTimeMillis() : 0L);
             if (!Alarms.db(this).edit().putString(t.getString("id"), copy.toString()).commit()) throw new Exception("保存失败");
             if (nextDone) {
@@ -876,8 +913,9 @@ public class Main extends Activity {
                 Alarms.cancelTaskNotifications(this, copy.optString("id"), copy);
                 lastStepTask = "";
                 justCompleted = copy;
+                followingTask = nextId;
+                if (singleTaskMode()) deckTaskId = nextId;
                 page.performHapticFeedback(Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.LONG_PRESS);
-                activeScroll.scrollTo(0, 0);
             } else {
                 if (copy.optJSONArray("leads") != null && copy.optJSONArray("leads").length() > 0) {
                     Alarms.plan(this, copy, false);
@@ -2183,7 +2221,7 @@ public class Main extends Activity {
 
     boolean canGoBackInternally() {
         if (showingCrashReport) return false;
-        if (tab == 0 && returnScroll >= 0) return true;
+        if (tab == 0 && (returnScroll >= 0 || justCompleted != null)) return true;
         if (tab == 3 && (journalCalendar || journalSearch)) return true;
         if (filterSetId != null && !filterSetId.isEmpty()) return true;
         if (tab == 0 && todoFilter != 0) return true;
@@ -2237,6 +2275,7 @@ public class Main extends Activity {
 
     @Override public void onBackPressed() {
         if (!showingCrashReport) {
+            if (tab == 0 && justCompleted != null) { justCompleted = null; home(); return; }
             if (tab == 0 && returnScroll >= 0) { leaveTask(); return; }
             if (tab == 3 && (journalCalendar || journalSearch)) {
                 journalCalendar = journalSearch = false;

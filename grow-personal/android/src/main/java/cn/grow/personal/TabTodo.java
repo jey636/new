@@ -89,47 +89,7 @@ public class TabTodo {
         }
         Toolbox.button(m, top);
 
-        // Complete-to-Journal Gentle Banner (when a task was just marked done)
-        if (m.justCompleted != null) {
-            final JSONObject jc = m.justCompleted;
-            LinearLayout banner = new LinearLayout(m);
-            banner.setOrientation(LinearLayout.VERTICAL);
-            banner.setBackground(m.round(m.ACCENT_SOFT, m.ACCENT, 14));
-            banner.setPadding(m.dp(14), m.dp(11), m.dp(14), m.dp(11));
-            m.page.addView(banner, m.vParams(0, 12));
-            TextView achievement = m.text(banner, "✓  已完成「" + jc.optString("title") + "」", 16, m.ACCENT, true);
-            achievement.setMaxLines(2);
-            achievement.setEllipsize(TextUtils.TruncateAt.END);
-            String progress = "今天已完成 " + todayDone + " 项" + (cntAll == 0 ? "  ·  清单已全部完成" : "  ·  还剩 " + cntAll + " 项");
-            if (dayView) progress = planned == 0 ? "今天的计划已完成" : "今天的计划还剩 " + planned + " 项";
-            m.text(banner, progress, 13, m.SUB, false).setPadding(0, m.dp(5), 0, 0);
-            banner.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            LinearLayout row = new LinearLayout(m);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            banner.addView(row, m.vParams(8, 0));
-            Button wb = m.styledButton(row, "顺手记心得", m.ACCENT, m.ON_ACCENT, 0, 10, 12, 6, v -> {
-                m.justCompleted = null;
-                m.home();
-                m.showExpDialogForTask(jc);
-            });
-            banner.setOnClickListener(v -> wb.performClick());
-            wb.setMinimumHeight(m.dp(44));
-            LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp1.setMargins(0, 0, m.dp(8), 0);
-            wb.setLayoutParams(lp1);
-            Button ub = m.styledButton(row, "撤销", m.ELEVATED, m.SUB, m.HAIRLINE, 10, 12, 6, v -> {
-                m.justCompleted = null;
-                m.toggleTaskDone(jc);
-            });
-            ub.setMinimumHeight(m.dp(44));
-            LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp2.setMargins(0, 0, m.dp(8), 0);
-            ub.setLayoutParams(lp2);
-            Button db = m.styledButton(row, "收起", Color.TRANSPARENT, m.MUTED, 0, 10, 8, 6, v -> { m.justCompleted = null; m.home(); });
-            db.setMinimumHeight(m.dp(44));
-        }
-
-
+        if (m.justCompleted != null) showFinishBar(m, active, todayDone, dayView);
         if (!singleMode) QuickCapture.inline(m);
         if (m.returnScroll < 0) Toolbox.shortcuts(m);
         LinearLayout actions = new LinearLayout(m);
@@ -186,6 +146,7 @@ public class TabTodo {
                 on ? m.ACCENT_SOFT : Color.TRANSPARENT,
                 on ? m.ACCENT : m.SUB, 0, 12, 1, 6, v -> {
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    m.justCompleted = null;
                     m.todoFilter = fi;
                     m.home();
                 });
@@ -394,6 +355,68 @@ public class TabTodo {
                 expand.setText(opening ? "收起  ︿" : "展开  ﹀");
             });
         }
+    }
+
+    private static void showFinishBar(Main m, List<JSONObject> active, int todayDone, boolean dayView) {
+        JSONObject finished = m.justCompleted;
+        LinearLayout bar = m.completion;
+        bar.setVisibility(View.VISIBLE);
+        bar.setBackground(m.round(m.ELEVATED, m.HAIRLINE, 20));
+        bar.setPadding(m.dp(10), m.dp(8), m.dp(10), m.dp(8));
+        bar.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        LinearLayout header = new LinearLayout(m);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        bar.addView(header);
+        LinearLayout caption = new LinearLayout(m);
+        caption.setOrientation(LinearLayout.VERTICAL);
+        header.addView(caption, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView title = m.text(caption, "✓  已完成「" + finished.optString("title") + "」", 14, m.INK, true);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        String status = active.isEmpty() ? (dayView ? "今天的计划已完成" : "当前清单已完成") : "还剩 " + active.size() + " 项";
+        TextView progress = m.text(caption, "今日完成 " + todayDone + " 项  ·  " + status, 12, m.SUB, false);
+        progress.setMaxLines(2);
+        caption.setMinimumHeight(m.dp(44));
+        caption.setGravity(Gravity.CENTER_VERTICAL);
+        caption.setOnClickListener(v -> m.showExpDialogForTask(finished));
+        Button undo = m.styledButton(header, "撤销", m.RECESSED, m.INK, 0, 12, 10, 8, v -> m.toggleTaskDone(finished));
+        undo.setMinimumHeight(m.dp(44));
+        Button close = m.styledButton(header, "×", 0, m.SUB, 0, 12, 4, 4, v -> {
+            m.justCompleted = null;
+            m.home();
+        });
+        close.setTextSize(21);
+        close.setContentDescription("收起完成提示");
+        close.setLayoutParams(new LinearLayout.LayoutParams(m.dp(44), m.dp(44)));
+        LinearLayout choices = new LinearLayout(m);
+        bar.addView(choices, m.vParams(5, 0));
+        Button write = m.styledButton(choices, "写心得", m.ACCENT_SOFT, m.ACCENT, 0, 12, 12, 8,
+            v -> m.showExpDialogForTask(finished));
+        write.setMinimumHeight(m.dp(46));
+        if (active.isEmpty()) {
+            write.setLayoutParams(m.vParams(0, 0));
+        } else {
+            JSONObject match = active.get(0);
+            for (JSONObject t : active) if (t.optString("id").equals(m.followingTask)) { match = t; break; }
+            final JSONObject next = match;
+            Button start = m.styledButton(choices, "▶  下一项  " + next.optString("title"), m.ACCENT, m.ON_ACCENT, 0, 12, 10, 8, v -> {
+                v.setEnabled(false);
+                m.justCompleted = null;
+                m.launchFocus(next, next.optInt("scene", 0));
+            });
+            start.setContentDescription("专注下一项 " + next.optString("title"));
+            start.setSingleLine(true);
+            start.setEllipsize(TextUtils.TruncateAt.END);
+            start.setMinimumHeight(m.dp(46));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -2, 1);
+            size.leftMargin = m.dp(6);
+            start.setLayoutParams(size);
+        }
+        if (android.animation.ValueAnimator.areAnimatorsEnabled() && !finished.optString("id").equals(bar.getTag())) {
+            bar.setTranslationY(m.dp(14));
+            bar.animate().translationY(0).setDuration(175).setInterpolator(CraftViews.CALM_EASE).start();
+        }
+        bar.setTag(finished.optString("id"));
     }
 
     private static void addTodayStats(Main m, Store.GlobalStats gs, int todayDone, int cntAll, int planned, int plannedDone) {

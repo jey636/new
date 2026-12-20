@@ -1651,8 +1651,11 @@ try{
  $doneBanner=New-Object Windows.Forms.Panel;$doneBanner.SetBounds(32,566,664,52);$doneBanner.BackColor=$C_ACCENT_SOFT;$doneBanner.Visible=$false
  $doneBanner.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_ACCENT,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
  $pnlToday.Controls.Add($doneBanner);$doneBanner.BringToFront()
- $doneBannerLbl=AddCtrl $doneBanner Label '' 14 16 390 20;$doneBannerLbl.ForeColor=$C_ACCENT;$doneBannerLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+ $doneBannerLbl=AddCtrl $doneBanner Label '' 14 6 290 40;$doneBannerLbl.ForeColor=$C_ACCENT;$doneBannerLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
  $doneBannerLbl.AutoEllipsis=$true;$doneBannerLbl.UseMnemonic=$false
+ $doneBannerNext=AddCtrl $doneBanner Button '查看下一项' 312 9 94 34
+ $doneBannerNext.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $doneBannerNext.Visible=$false
  $doneBannerWrite=AddCtrl $doneBanner Button '顺手记一句' 414 11 94 30;StyleBtn $doneBannerWrite $C_ACCENT $C_ON_ACCENT $null;$doneBannerWrite.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $doneBannerUndo=AddCtrl $doneBanner Button '撤销完成' 514 11 80 30;StyleBtn $doneBannerUndo $C_CARD $C_SUB $C_LINE;$doneBannerUndo.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $doneBannerDismiss=AddCtrl $doneBanner Button '收起' 602 11 48 30;StyleBtn $doneBannerDismiss $C_ACCENT_SOFT $C_SUB $null;$doneBannerDismiss.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
@@ -2063,7 +2066,15 @@ try{
   $actToExp.Visible=$has -and [bool]$r.done
   $actFocus.Text=if($active -and $r.focused){'取消专注'}else{'设为专注'}
   $doneBanner.Visible=($null -ne $script:justDone)
-  if($script:justDone){$doneBannerLbl.Text="✓ 已完成「$($script:justDone.title)」"}
+  if($script:justDone){
+   $candidate=$script:shown | Where-Object {!$_.done -and $_.id -eq $script:followingId} | Select-Object -First 1
+   if(!$candidate){$candidate=$script:shown | Where-Object {!$_.done} | Select-Object -First 1}
+   $doneBannerNext.Visible=$null -ne $candidate
+   $doneBannerNext.Tag=if($candidate){$candidate.id}else{$null}
+   $doneBannerNext.AccessibleName=if($candidate){'查看下一项 '+$candidate.title}else{'查看下一项'}
+   $doneBannerLbl.Text="✓ 已完成「$($script:justDone.title)」"
+   if($candidate){$doneBannerLbl.Text+="`r`n下一项  "+$candidate.title}
+  }
  }
  $fNavBold=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Bold)
  $fNavReg=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Regular)
@@ -2256,7 +2267,7 @@ try{
   StyleBtn $actDelay $C_REC $C_INK $null;StyleBtn $actUp $C_REC $C_SUB $null;StyleBtn $actDown $C_REC $C_SUB $null
   StyleBtn $actPlan $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $actEdit $C_CARD $C_SUB $C_LINE;StyleBtn $actDel $C_CARD $C_URGENT $C_LINE;StyleBtn $actDone $C_ACCENT $C_ON_ACCENT $null;StyleBtn $actToExp $C_ACCENT_SOFT $C_ACCENT $null
-  $doneBanner.BackColor=$C_ACCENT_SOFT;$doneBannerLbl.ForeColor=$C_ACCENT;StyleBtn $doneBannerWrite $C_ACCENT $C_ON_ACCENT $null;StyleBtn $doneBannerUndo $C_CARD $C_SUB $C_LINE;StyleBtn $doneBannerDismiss $C_ACCENT_SOFT $C_SUB $null
+  $doneBanner.BackColor=$C_ACCENT_SOFT;$doneBannerLbl.ForeColor=$C_ACCENT;StyleBtn $doneBannerNext $C_ACCENT $C_ON_ACCENT $null;StyleBtn $doneBannerWrite $C_CARD $C_ACCENT $C_LINE;StyleBtn $doneBannerUndo $C_CARD $C_SUB $C_LINE;StyleBtn $doneBannerDismiss $C_ACCENT_SOFT $C_SUB $null
   $pH1.ForeColor=$C_INK;$pSub.ForeColor=$C_MUTED;StyleBtn $pAddTpl $C_ACCENT_SOFT $C_ACCENT $null;$poolList.BackColor=$C_CANVAS;$pActBar.BackColor=$C_CARD
   StyleBtn $pClaimDay $C_ACCENT $C_ON_ACCENT $null;StyleBtn $pClaimEve $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $pDelTpl $C_CARD $C_SUB $C_LINE
   $jH1.ForeColor=$C_INK;$jSub.ForeColor=$C_MUTED;StyleBtn $jReflBtn $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $jNewBtn $C_ACCENT $C_ON_ACCENT $null;$jSearchLbl.ForeColor=$C_MUTED;$jSearchBox.BackColor=$C_CARD;$jSearchBox.ForeColor=$C_INK
@@ -3604,12 +3615,18 @@ try{
   try{
    if($taskList.SelectedIndex -lt 0 -or $taskList.SelectedIndex -ge $script:shown.Count){return}
    $r=$script:shown[$taskList.SelectedIndex];if($r.done){return}
+   $script:followingId=$null
+   for($offset=1;$offset -lt $script:shown.Count;$offset++){
+    $candidate=$script:shown[($taskList.SelectedIndex+$offset)%$script:shown.Count]
+    if(!$candidate.done){$script:followingId=$candidate.id;break}
+   }
    $previousFocus=$r.focused;$r.done=$true;$r.focused=$false
    $priorStamp=$r.completedAt
    $r | Add-Member -NotePropertyName completedAt -NotePropertyValue (TicksToEpochMs ([datetime]::UtcNow.Ticks)) -Force
    try{WriteRecords $script:rows}catch{$r.done=$false;$r.focused=$previousFocus;$r.completedAt=$priorStamp;throw}
    ClearPlan $r
-   $script:justDone=$r;$script:selectedTaskId=$null
+   $script:justDone=$r
+   $script:selectedTaskId=if(InSingleView){$script:followingId}else{$null}
    RefreshToday;SetStatus "「$($r.title)」已完成，未触发的系统提醒已清理。"
   }catch{Message $_.Exception.Message}
  }
@@ -3627,6 +3644,18 @@ try{
   $capInput.SelectionStart=$capInput.Text.Length
  }
  $actToExp.Add_Click({if($taskList.SelectedIndex -ge 0 -and $taskList.SelectedIndex -lt $script:shown.Count){OpenCaptureForTask $script:shown[$taskList.SelectedIndex]}})
+ $doneBannerNext.Add_Click({
+  $id=$doneBannerNext.Tag
+  if(!$script:justDone -or !$id){return}
+  for($index=0;$index -lt $script:shown.Count;$index++){
+   $entry=$script:shown[$index]
+   if($entry.id -ne $id -or $entry.done){continue}
+   if(!(InSingleView)){InspectRow $index}
+   else{$script:justDone=$null;$taskList.SelectedIndex=$index;SyncTaskActions}
+   [void]$deckToggle.Focus()
+   return
+  }
+ })
  $doneBannerWrite.Add_Click({OpenCaptureForTask $script:justDone})
  $doneBannerDismiss.Add_Click({$script:justDone=$null;SyncTaskActions})
  function ReopenTask($task){
@@ -4161,7 +4190,7 @@ try{
  }
  foreach($ctrl in @($statusLine,$actBar,$pActBar,$jActBar,$doneBanner)){$ctrl.Anchor='Bottom,Left,Right'}
  foreach($ctrl in @($planTime,$tPie,$tStats,$capRangeBadge,$capClose,$capExpandBtn,$capSave,$focusMusic,$focus15,$focus25,$focus45,$focusToggle,$findClear,
-   $actEdit,$actDel,$actDone,$actToExp,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pAddTpl,$pClaimDay,$pClaimEve,$jReflBtn,$jNewBtn,$jDelBtn,$jEditBtn,$jRead)){
+   $actEdit,$actDel,$actDone,$actToExp,$doneBannerNext,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pAddTpl,$pClaimDay,$pClaimEve,$jReflBtn,$jNewBtn,$jDelBtn,$jEditBtn,$jRead)){
   $ctrl.Anchor='Top,Right'
  }
  foreach($ctrl in @($capRest,$capRestLbl,$capCard,$capInput,$capSep,$focusStrip,$focusTitle,$tFltPanel,$findTask,$tSep,$reviewPrevious,

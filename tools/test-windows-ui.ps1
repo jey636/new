@@ -238,6 +238,13 @@ $probe = @'
    PointerEvent $taskList Up 52 30
    $doneRows=@(Records | Where-Object {$_.done})
    if($deckPanel.Visible -or !$doneBanner.Visible -or $doneRows.Count -ne 1 -or $doneRows[0].id -ne $firstId -or !$doneRows[0].completedAt){throw 'Wide check target should complete exactly the pressed task'}
+   if(!$doneBannerNext.Visible -or $doneBannerNext.Tag -ne $script:shown[0].id -or $doneBannerNext.Right -gt $doneBannerWrite.Left){throw 'Next action missing or overlapping'}
+   $afterCheck=[IO.File]::ReadAllText($db)
+   $doneBannerNext.PerformClick()
+   if(!$deckPanel.Visible -or $deckTitle.Text -ne '会议 & 复盘' -or $doneBanner.Visible -or $script:focusRunning){throw 'Next task preview changed the timer or opened the wrong task'}
+   $deckToggle.PerformClick()
+   if([IO.File]::ReadAllText($db) -cne $afterCheck -or !$taskList.Visible){throw 'Next task preview modified data'}
+   Write-Host 'NEXT_PREVIEW_PASS'
    $tFltBtns[3].PerformClick()
    $taskList.Refresh()
    PointerEvent $taskList Down 52 30
@@ -275,6 +282,9 @@ $probe = @'
    $deckToday.PerformClick()
    $tFltBtns[5].PerformClick()
    if ($script:shown.Count -ne 1) { throw 'Today filter failed' }
+   $actDone.PerformClick()
+   if(!$doneBanner.Visible -or $doneBannerNext.Visible){throw 'Next task leaked outside Today'}
+   $doneBannerUndo.PerformClick()
    $deckTomorrow.PerformClick()
    if ($deckPanel.Visible -or !$tEmpty.Visible) { throw 'Stale single after rescheduling' }
    $tFltBtns[0].PerformClick()

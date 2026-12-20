@@ -1109,6 +1109,7 @@ public class FocusActivity extends Activity {
                     .put("title", txt.length() > 24 ? txt.substring(0, 24) + "…" : txt)
                     .put("body", txt)
                     .put("fromTask", taskTitle)
+                    .put("taskId", taskId == null || "quick_focus".equals(taskId) ? "" : taskId)
                     .put("photos", new org.json.JSONArray());
                 if (!Store.saveExperience(this, exp)) throw new java.io.IOException();
                 Toast.makeText(this, "心得已保存到经历手记", Toast.LENGTH_SHORT).show();

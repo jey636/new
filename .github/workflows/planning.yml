@@ -12,7 +12,7 @@ permissions:
 jobs:
   planner:
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 19
     steps:
       - uses: actions/checkout@v4
         with:

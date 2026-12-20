@@ -182,7 +182,41 @@ def review_plans():
     ui.device("input", "keyevent", "KEYCODE_ENTER")
     ui.locate(**ui.row("新建待办"))
     assert [t["title"] for t in snapshot().values()].count("EnterOnly") == 1
+    ui.press(**ui.row("标记完成 NextChapter"))
+    ui.press(**ui.row("专注下一项 EnterOnly"))
+    ui.locate(text="暂停")
+    ui.locate(text="EnterOnly")
+    ui.press(text="结束")
+    ui.press(text="放弃当前计时")
+    ui.press(**ui.row("标记完成 EnterOnly"))
+    ui.locate(text="撤销")
+    assert not any(n.get("content-desc", "").startswith("专注下一项 ") for n in ui.screen().iter("node"))
+    ui.press(text="撤销")
+    assert not next(t for t in snapshot().values() if t["title"] == "EnterOnly")["done"]
+    long_list = {str(i): dict(template, id=str(i), title="Line" + str(i), focused=False,
+                              sortOrder=i, plannedDate="") for i in range(60)}
+    install(long_list)
+    ui.press(**ui.row("切换到清单视图"))
+    ui.device("input", "swipe", 430, 1970, 430, 370, 650)
+    page = ui.screen()
+    label = next(n for n in page.iter("node") if n.get("text", "").startswith("Line")
+                 and 650 <= int(re.findall(r"-?\d+", n.get("bounds"))[1]) < 1500)
+    name = label.get("text")
+    assert ui.find(page, **ui.row("首页快记")) is None
+    before_y = int(re.findall(r"-?\d+", label.get("bounds"))[1])
+    tap(label)
+    ui.press(text="‹ 返回清单")
+    assert abs(int(re.findall(r"-?\d+", ui.locate(text=name).get("bounds"))[1]) - before_y) < 10
+    ui.press(**ui.row("标记完成 " + name))
+    ui.locate(**ui.row("专注下一项 Line" + str(int(name[4:]) + 1)))
+    assert ui.find(ui.screen(), **ui.row("首页快记")) is None
+    ui.screenshot("finish-at-scroll.png")
+    ui.press(text="撤销")
+    assert abs(int(re.findall(r"-?\d+", ui.locate(text=name).get("bounds"))[1]) - before_y) < 10
+    ui.press(text="待办")
+    ui.press(**ui.row("切换到重点视图"))
     install(original)
+    print("FINISH_FLOW_OK scoped_next=ok last=ok long_list=60 peek=ok undo=ok", flush=True)
     print("DIRECT_OK inline=ok details_cancel=ok draft=ok today=ok", flush=True)
     print("REVIEW_OK bulk deselect cancel scoped-search mixed-dates deadlines unchanged", flush=True)
 
@@ -313,6 +347,7 @@ def deck():
     assert snapshot() == before
     ui.press(**ui.row("标记完成 " + second))
     ui.locate(text="每日向内生长习惯")
+    ui.locate(**ui.row("专注下一项 每日向内生长习惯"))
     assert snapshot()["seed_focus_2"]["done"]
     ui.press(text="撤销")
     ui.locate(**ui.row("开始专注 " + second))

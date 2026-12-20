@@ -75,9 +75,9 @@ if (!$body.Contains($pattern)) { throw 'Missing toolbox entry point' }
 $body = $body.Replace($pattern, $toolProbe)
 $probe = @'
  function Sweep { return 0 }
- function PointerEvent($ctrl,$evt,[int]$x,[int]$y){
+ function PointerEvent($ctrl,$evt,[int]$x,[int]$y,[int]$clicks=1){
    $method=[Windows.Forms.Control].GetMethod(('OnMouse'+$evt),[Reflection.BindingFlags]'Instance,NonPublic')
-   $pointer=[Windows.Forms.MouseEventArgs]::new([Windows.Forms.MouseButtons]::Left,1,$x,$y,0)
+   $pointer=[Windows.Forms.MouseEventArgs]::new([Windows.Forms.MouseButtons]::Left,$clicks,$x,$y,0)
    [void]$method.Invoke($ctrl,@($pointer))
  }
  function Message($s) { throw [string]$s }
@@ -101,6 +101,34 @@ $probe = @'
    $quickEnd.PerformClick()
    $taskList.SelectedIndex = 0
    $ids = ($script:shown.id -join ',')
+   $firstId=$script:shown[0].id
+   $beforeCheck=[IO.File]::ReadAllText($db)
+   PointerEvent $taskList Down 52 30
+   PointerEvent $taskList Move 52 84
+   PointerEvent $taskList Up 52 30
+   PointerEvent $taskList Down 52 30
+   PointerEvent $taskList Up 120 30
+   PointerEvent $taskList Down 120 30
+   PointerEvent $taskList Up 52 30
+   if($deckPanel.Visible -or [IO.File]::ReadAllText($db) -cne $beforeCheck){throw 'Crossing a row or check boundary triggered an action'}
+   $taskList.SelectedIndex=1
+   PointerEvent $taskList Move 52 30
+   $taskList.Refresh()
+   PointerEvent $taskList Down 52 30
+   PointerEvent $taskList Click 52 30
+   PointerEvent $taskList Up 52 30
+   PointerEvent $taskList Down 52 30 2
+   PointerEvent $taskList DoubleClick 52 30 2
+   PointerEvent $taskList Up 52 30
+   $doneRows=@(Records | Where-Object {$_.done})
+   if($deckPanel.Visible -or !$doneBanner.Visible -or $doneRows.Count -ne 1 -or $doneRows[0].id -ne $firstId -or !$doneRows[0].completedAt){throw 'Wide check target should complete exactly the pressed task'}
+   $tFltBtns[3].PerformClick()
+   $taskList.Refresh()
+   PointerEvent $taskList Down 52 30
+   PointerEvent $taskList Up 52 30
+   if(!$tEmpty.Visible -or $doneBanner.Visible -or @(Records | Where-Object {$_.done -or $_.completedAt}).Count){throw 'Checked row did not reopen from completed filter'}
+   $tFltBtns[0].PerformClick()
+   if(($script:shown.id -join ',') -ne $ids -or $taskList.SelectedIndex -ne 0){throw 'Reopening lost order or selection'}
    PointerEvent $taskList Down 120 84
    PointerEvent $taskList Up 120 84
    if(!$deckPanel.Visible -or $deckTitle.Text -ne '会议 & 复盘' -or (LoadSingleMode)){throw 'Single click should only peek'}
@@ -219,7 +247,7 @@ $probe = @'
      if($want -cne $got){throw "Row $i expected $want got $got"}
    }
    if($reviewPrevious.Visible -or $script:shown.Count -ne 7){throw "Stale view previous=$script:previousCount today=$($script:shown.Count) filter=$script:taskFilter"}
-   Write-Host "WINFORMS_PASS review=ok task=3 deck=ok click=ok drag=ok themes=$($thBtns.Count) journal_chars=$($longBody.Length) planner=ok"
+   Write-Host "WINFORMS_PASS review=ok task=3 deck=ok check=ok click=ok drag=ok themes=$($thBtns.Count) journal_chars=$($longBody.Length) planner=ok"
  } finally {
    $form.Dispose()
    $deadlineTimer.Dispose()

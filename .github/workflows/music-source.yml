@@ -1,0 +1,40 @@
+name: Verify instrumental recordings
+on:
+  push:
+    branches: [feat/music-source-180]
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg >/dev/null
+          mkdir recordings
+          cd recordings
+          while read -r id title; do
+            echo "TRACK $id $title"
+            url="https://incompetech.com/music/royalty-free/mp3-royaltyfree/${title// /%20}.mp3"
+            curl -fsS --proto '=https' --max-time 45 --max-filesize 24000000 "$url" -o /tmp/input.mp3 || continue
+            ffprobe -v error -f mp3 -show_entries format=duration,bit_rate:format_tags=title,artist,comment,copyright -of default /tmp/input.mp3 || continue
+            ffmpeg -nostdin -v error -xerror -f mp3 -i /tmp/input.mp3 -map 0:a -f null - || continue
+            mv /tmp/input.mp3 "$id.mp3"
+          done <<'LIST'
+          bossa_antigua Bossa Antigua
+          dream_culture Dream Culture
+          almost_in_f Almost in F
+          carefree Carefree
+          local_forecast Local Forecast - Slower
+          windswept Windswept
+          river_flute River Flute
+          calmant Calmant
+          meditation Meditation Impromptu 03
+          LIST
+          sha256sum *.mp3
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add *.mp3
+          git commit -m 'Collect verified audio for offline selection'
+          git push origin HEAD:feat/music-source-180

@@ -192,6 +192,7 @@ def review_plans():
     ui.locate(text="撤销")
     assert not any(n.get("content-desc", "").startswith("专注下一项 ") for n in ui.screen().iter("node"))
     ui.press(text="撤销")
+    ui.locate(**ui.row("标记完成 EnterOnly"))
     assert not next(t for t in snapshot().values() if t["title"] == "EnterOnly")["done"]
     long_list = {str(i): dict(template, id=str(i), title="Line" + str(i), focused=False,
                               sortOrder=i, plannedDate="") for i in range(60)}

@@ -302,7 +302,25 @@ def deck():
         return {r["id"]: r for r in records("tasks")}
     first, second = "深度阅读与批注整理", "安静伸展与十分钟深呼吸"
     before = snapshot()
+    ui.press(**ui.row("开始专注 " + first))
+    ui.locate(text="接下来  ·  " + second)
+    ui.press(text="暂停")
+    ui.press(text="倒计时")
+    ui.press(text="正计时")
+    ui.press(text="结束")
+    ui.press(text="提前完成计时（记入本次专注）")
+    ui.press(text="开始下一项  ›  " + second)
+    ui.press(text="开始下一项")
+    ui.locate(text=second)
+    ui.press(text="结束")
+    ui.press(text="放弃当前计时")
+    ui.locate(**ui.row("开始专注 " + first))
+    active, = [r for r in records("focus_sessions") if r["durationSec"] != 600]
+    assert active["taskId"] == "seed_focus_1" and 0 < active["durationSec"] < 60
+    assert active["endMs"] - active["startMs"] > active["durationSec"] * 1000 + 1000
+    print("FOCUS_EARLY_PASS preview pause mode_switch seconds next discard", flush=True)
     ui.press(**ui.row("收起接下来的待办"))
+    ui.locate(text="下一项  ·  " + second)
     assert ui.find(ui.screen(), **ui.row("标记完成 " + second)) is None
     ui.locate(**ui.row("开始专注 " + first))
     ui.press(**ui.row("切换到清单视图"))
@@ -344,6 +362,7 @@ def deck():
     ui.press(text=first)
     ui.press(text="‹ 返回清单")
     ui.press(**ui.row("切换到单项视图"))
+    ui.locate(text="下一项  ·  " + second)
     assert ui.locate(**ui.row("上一项")).get("enabled") == "false"
     node = ui.locate(text=first)
     _, y, _, b = map(int, re.findall(r"-?\d+", node.get("bounds")))
@@ -373,6 +392,7 @@ def deck():
     ui.device("am", "force-stop", ui.PACKAGE)
     start()
     ui.locate(**ui.row("当前单项视图"))
+    assert active in records("focus_sessions")
     ui.press(**ui.row("切换到重点视图"))
     ui.locate(**ui.row("开始专注 " + first))
     swipe_title(first, 250, 870)

@@ -582,6 +582,8 @@ public class Main extends Activity {
     // ---- Launch Full-Screen Immersive Focus ----
     void launchFocus(JSONObject t, int sceneIdx) {
         Intent i = new Intent(this, FocusActivity.class)
+            .putExtra("filter", todoFilter)
+            .putExtra("set", filterSetId)
             .putExtra("taskId", t.optString("id"))
             .putExtra("taskTitle", t.optString("title"))
             .putExtra("taskTopic", t.optString("topic", "专注"))
@@ -592,6 +594,8 @@ public class Main extends Activity {
 
     void launchQuickFocus() {
         Intent i = new Intent(this, FocusActivity.class)
+            .putExtra("filter", todoFilter)
+            .putExtra("set", filterSetId)
             .putExtra("taskId", "quick_focus")
             .putExtra("taskTitle", "此刻自由专注")
             .putExtra("taskTopic", "专注")
@@ -1359,33 +1363,24 @@ public class Main extends Activity {
         // Scenic Card Art Selector
         text(more, "风景画卷背景", 13, SUB, true);
         final int[] selScene = {old != null ? old.optInt("scene", 0) : new Random().nextInt(Themes.SCENES.length)};
-        HorizontalScrollView scScroll = new HorizontalScrollView(this);
-        scScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout scRow = new LinearLayout(this);
-        scRow.setOrientation(LinearLayout.HORIZONTAL);
-        scScroll.addView(scRow);
-        more.addView(scScroll, vParams(6, 12));
-        final TextView[] scChips = new TextView[Themes.SCENES.length];
+        TextView scenery = new TextView(this);
+        scenery.setTextColor(Color.WHITE);
+        scenery.setShadowLayer(dp(4), 0, dp(1), 0xCC000000);
+        scenery.setTextSize(15);
+        scenery.setGravity(Gravity.CENTER_VERTICAL);
+        scenery.setPadding(dp(18), 0, dp(18), 0);
+        scenery.setMinimumHeight(dp(84));
+        scenery.setTypeface(Typeface.DEFAULT_BOLD);
+        more.addView(scenery, vParams(6, 12));
         Runnable syncSc = () -> {
-            for (int i = 0; i < Themes.SCENES.length; i++) {
-                boolean on = i == selScene[0];
-                scChips[i].setBackground(new CraftViews.ScenicCardDrawable(Themes.SCENES[i], dp(10)));
-                scChips[i].setText((on ? "✓ " : "") + Themes.SCENES[i].name);
-            }
+            Themes.Scene scene = Themes.sceneAt(selScene[0]);
+            scenery.setBackground(new CraftViews.ScenicCardDrawable(scene, dp(16)));
+            scenery.setText(scene.name + "   ·   更换画卷  ›");
         };
-        for (int i = 0; i < Themes.SCENES.length; i++) {
-            final int idx = i;
-            TextView tv = new TextView(this);
-            tv.setTextColor(Color.WHITE);
-            tv.setTextSize(11.5f);
-            tv.setTypeface(Typeface.DEFAULT_BOLD);
-            tv.setPadding(dp(11), dp(8), dp(11), dp(8));
-            tv.setOnClickListener(v -> { selScene[0] = idx; syncSc.run(); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(0, 0, dp(6), 0);
-            scRow.addView(tv, lp);
-            scChips[i] = tv;
-        }
+        scenery.setOnClickListener(v -> TabTodo.pickScene(this, selScene[0], index -> {
+            selScene[0] = index;
+            syncSc.run();
+        }));
         syncSc.run();
 
         // Optional Todo Set Selector

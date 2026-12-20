@@ -179,7 +179,7 @@ Write-Host 'PLANNER_OK'
 ) '2026-12-13'
 if (`$summary.left -ne 2 -or `$summary.done -ne 1 -or `$summary.minutes -ne 45) { throw 'Day plan scope' }
 `$tracks = @(FindFocusTracks '$($cmdPath.Replace("'","''"))')
-if (`$tracks.Count -ne 6 -or `$tracks[0].path -eq `$tracks[1].path) { throw 'Missing bundled music' }
+if (`$tracks.Count -ne 8 -or `$tracks[0].path -eq `$tracks[1].path) { throw 'Missing bundled music' }
 foreach (`$track in `$tracks) {
   if ((Get-Item -LiteralPath `$track.path).Length -lt 1000000) { throw 'Truncated audio' }
 }
@@ -457,6 +457,20 @@ if(`$null -ne (FindNextFreeSlot (`$start.Date.AddHours(22)) 100 '' @() -SameDay)
 `$backup.focus='调整';SaveDailyPlan `$backup
 [IO.File]::WriteAllText((DailyPlansPath),'[bad')
 if((GetDailyPlan '2039-06-05').focus -ne '聚焦' -or @(Get-ChildItem -LiteralPath `$dir -Filter 'daily-plans.json.corrupt-*').Count -ne 1){throw 'Planner recovery lost records'}
+`$startFocus=[datetime]::new(2039,6,5,23,58,0)
+`$entry=NewFocusEntry ([pscustomobject]@{id='w42';title='整理';topic='生活'}) `$startFocus
+SaveFocusEntry `$entry ([timespan]::FromMilliseconds(65999)) 900 (`$startFocus.AddMinutes(3))
+SaveFocusEntry `$entry ([timespan]::FromMilliseconds(65999)) 900 (`$startFocus.AddMinutes(3))
+`$free=NewFocusEntry `$null (`$startFocus.AddMinutes(4))
+SaveFocusEntry `$free ([timespan]::FromSeconds(901)) 900 (`$startFocus.AddMinutes(24))
+`$allSaved=ReadMobileCollections
+if(`$allSaved.sessions.Count -ne 3 -or (FocusSecondsOn `$allSaved.sessions '2039-06-06') -ne 965 -or `$allSaved.sessions[1].taskId -ne 'w42' -or `$allSaved.sessions[1].hour -ne 0 -or `$allSaved.sessions[1].durationSec -ne 65 -or `$allSaved.sessions[2].taskTitle -ne '自由专注'){throw 'Focus accounting failed'}
+`$focusExport=Join-Path `$dir 'focus-export.json'
+`$null=ExportBackupToFile `$focusExport
+`$focusDoc=[IO.File]::ReadAllText(`$focusExport)|ConvertFrom-Json
+if(`$focusDoc.sessions.Count -ne 3 -or `$focusDoc.sessions[1].startMs -ne `$entry.startMs -or `$focusDoc.sets[0].title -cne '课业'){throw 'Focus backup did not preserve Android collections'}
+`$queue=@([pscustomobject]@{id='1'},[pscustomobject]@{id='2';done=`$true},[pscustomobject]@{id='3'})
+if((FollowingTask `$queue '3').id -ne '1' -or (FollowingTask `$queue '1').id -ne '3' -or (FollowingTask @(`$queue[0]) '1')){throw 'Next task did not respect queue'}
 Write-Host 'WIN_PLANNER_OK tasks=3 goals=3 collections=4 boundary=ok recovery=ok'
 WriteExperiences @()
 `$photoFile=Join-Path `$dir 'photo-test.json'

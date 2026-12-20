@@ -127,7 +127,14 @@ public class Store {
     static void setKeepScreenOn(Context c, boolean on) { settingsDb(c).edit().putBoolean("keepScreenOn", on).apply(); }
 
     static String getAmbientSound(Context c) {
-        try { return settingsDb(c).getString("ambientSound", AmbientAudio.DEFAULT_KEY); } catch (Exception e) { return AmbientAudio.DEFAULT_KEY; }
+        try { String key = settingsDb(c).getString("ambientSound", AmbientAudio.DEFAULT_KEY);
+            switch (key) {
+                case "rainy_sax": return "bossa_antigua";
+                case "bamboo_moon": return "clear_air";
+                case "deep_space": return "dream_culture";
+                case "sunset_beats": return "deliberate_thought";
+                default: return key;
+            } } catch (Exception e) { return AmbientAudio.DEFAULT_KEY; }
     }
     static void setAmbientSound(Context c, String s) { settingsDb(c).edit().putString("ambientSound", s).apply(); }
 
@@ -303,6 +310,15 @@ public class Store {
         return f.format(new Date(start)) + "-" + f.format(new Date(now));
     }
 
+    static int seconds(JSONObject session) {
+        return Math.max(1, session.optInt("durationSec", 60));
+    }
+
+    static String formatSeconds(int sec) {
+        if (sec < 60) return sec + " 秒";
+        return formatDurationCn(sec / 60) + (sec % 60 == 0 ? "" : " " + (sec % 60) + " 秒");
+    }
+
     static String formatDurationCn(int totalMins) {
         if (totalMins <= 0) return "0 分钟";
         int h = totalMins / 60, m = totalMins % 60;
@@ -373,12 +389,12 @@ public class Store {
 
     static class TaskStats {
         int totalCount;
-        int totalMins;
+        int totalMins, totalSec, todaySec;
         int todayCount;
         int todayMins;
         int totalDays;
         int streakDays;
-        final int[] weekMins = new int[7]; // Mon..Sun of current week
+        final int[] weekSec = new int[7]; // Mon..Sun of current week
     }
 
     static TaskStats computeTaskStats(Context c, String taskId) {
@@ -404,19 +420,21 @@ public class Store {
 
         for (JSONObject s : preloadedSessions) {
             if (!taskId.equals(s.optString("taskId"))) continue;
-            int mins = Math.max(1, Math.round(s.optInt("durationSec", 60) / 60f));
+            int seconds = seconds(s);
             String dt = s.optString("date");
             st.totalCount++;
-            st.totalMins += mins;
+            st.totalSec += seconds;
             if (!dt.isEmpty()) days.add(dt);
             if (today.equals(dt)) {
                 st.todayCount++;
-                st.todayMins += mins;
+                st.todaySec += seconds;
             }
             for (int i = 0; i < 7; i++) {
-                if (weekDates[i].equals(dt)) st.weekMins[i] += mins;
+                if (weekDates[i].equals(dt)) st.weekSec[i] += seconds;
             }
         }
+        st.totalMins = st.totalSec / 60;
+        st.todayMins = st.todaySec / 60;
         st.totalDays = days.size();
         st.streakDays = computeStreak(days);
         return st;
@@ -452,17 +470,17 @@ public class Store {
 
     static class GlobalStats {
         int totalCount;
-        int totalMins;
+        int totalMins, totalSec, todaySec;
         int dailyAvgMins;
         int todayCount;
         int todayMins;
         int totalFocusDays;
         int streakDays;
-        int rangeMins, previousMins, rangeDays, rangeLength;
+        int rangeSec, previousSec, rangeDays, rangeLength;
         String rangeStart;
         final ArrayList<JSONObject> rangeSessions = new ArrayList<>();
-        final int[] hourlyMins = new int[24];
-        final int[] last12DayMins = new int[12];
+        final int[] hourlySec = new int[24];
+        final int[] last12DaySec = new int[12];
         final String[] last12DayLabels = new String[12];
         final LinkedHashMap<String, Integer> distByTitle = new LinkedHashMap<>();
     }
@@ -491,37 +509,39 @@ public class Store {
 
         HashSet<String> allDays = new HashSet<>();
         for (JSONObject s : loadSessions(c)) {
-            int mins = Math.max(1, Math.round(s.optInt("durationSec", 60) / 60f));
+            int seconds = seconds(s);
             String dt = s.optString("date");
             if (dt.isEmpty() && s.optLong("endMs") > 0) dt = dateOf(s.optLong("endMs"));
             g.totalCount++;
-            g.totalMins += mins;
+            g.totalSec += seconds;
             if (!dt.isEmpty()) {
                 allDays.add(dt);
-                dayMap.put(dt, (dayMap.containsKey(dt) ? dayMap.get(dt) : 0) + mins);
+                dayMap.put(dt, (dayMap.containsKey(dt) ? dayMap.get(dt) : 0) + seconds);
             }
             if (today.equals(dt)) {
                 g.todayCount++;
-                g.todayMins += mins;
+                g.todaySec += seconds;
             }
-            if (dt.compareTo(previousStart) >= 0 && dt.compareTo(g.rangeStart) < 0) g.previousMins += mins;
+            if (dt.compareTo(previousStart) >= 0 && dt.compareTo(g.rangeStart) < 0) g.previousSec += seconds;
             if (dt.compareTo(g.rangeStart) >= 0 && dt.compareTo(today) <= 0) {
                 rangeDates.add(dt);
                 g.rangeSessions.add(s);
-                g.rangeMins += mins;
+                g.rangeSec += seconds;
                 int hr = s.optInt("hour", -1);
-                if (hr >= 0 && hr < 24) g.hourlyMins[hr] += mins;
+                if (hr >= 0 && hr < 24) g.hourlySec[hr] += seconds;
                 String k = s.optString("taskTitle", "专注");
-                g.distByTitle.put(k, (g.distByTitle.containsKey(k) ? g.distByTitle.get(k) : 0) + mins);
+                g.distByTitle.put(k, (g.distByTitle.containsKey(k) ? g.distByTitle.get(k) : 0) + seconds);
             }
         }
+        g.totalMins = g.totalSec / 60;
+        g.todayMins = g.todaySec / 60;
         g.rangeDays = rangeDates.size();
         g.totalFocusDays = allDays.size();
         g.dailyAvgMins = g.totalFocusDays > 0 ? Math.round((float) g.totalMins / g.totalFocusDays) : 0;
         g.streakDays = computeStreak(allDays);
         for (int i = 0; i < 12; i++) {
             Integer v = dayMap.get(d12[i]);
-            g.last12DayMins[i] = v == null ? 0 : v;
+            g.last12DaySec[i] = v == null ? 0 : v;
         }
         return g;
     }

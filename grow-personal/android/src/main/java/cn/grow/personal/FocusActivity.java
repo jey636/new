@@ -33,6 +33,9 @@ public class FocusActivity extends Activity {
     int totalSec, remainSec;
     int elapsedCountUpSec = 0;
     long sessionStartMs = 0L;
+    long activeMs, resumedAt;
+    TextView upcoming;
+    JSONObject nextTask;
     long targetEndElapsedMs = 0L;
     long countUpBaseElapsedMs = 0L;
     boolean countUpMode = false;
@@ -120,7 +123,7 @@ public class FocusActivity extends Activity {
                 Toast.makeText(this, "休息结束，神清气爽", Toast.LENGTH_SHORT).show();
                 syncUI();
             } else {
-                completeSession(totalSec);
+                completeSession();
             }
             return;
         }
@@ -215,9 +218,9 @@ public class FocusActivity extends Activity {
             if (wasRunning) pauseTimer();
             countUpMode = !countUpMode;
             if (countUpMode) {
-                elapsedCountUpSec = Math.max(0, totalSec - remainSec);
+                elapsedCountUpSec = activeSeconds();
             } else {
-                remainSec = Math.max(60, totalSec - elapsedCountUpSec);
+                remainSec = Math.max(1, totalSec - activeSeconds());
             }
             btnMode.setText(countUpMode ? "正计时" : "倒计时");
             Toast.makeText(this, countUpMode ? "已切换为正计时（自由心流模式）" : "已切换为倒计时模式", Toast.LENGTH_SHORT).show();
@@ -302,12 +305,28 @@ public class FocusActivity extends Activity {
         tvTitle.setPadding(dp(12), dp(20), dp(12), dp(4));
         col.addView(tvTitle);
 
+        Intent source = getIntent();
+        nextTask = TaskQueue.next(this, taskId, source.getIntExtra("filter", 0),
+                source.hasExtra("set") ? source.getStringExtra("set") : "");
+        {
+            upcoming = glassChip("");
+            upcoming.setVisibility(nextTask == null ? View.GONE : View.VISIBLE);
+            upcoming.setMaxLines(2);
+            upcoming.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            upcoming.setMinHeight(dp(44));
+            upcoming.setOnClickListener(v -> previewNext());
+            LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(-1, -2);
+            nextLp.setMargins(dp(12), dp(6), dp(12), dp(4));
+            col.addView(upcoming, nextLp);
+        }
+
         tvStatus = new TextView(this);
         tvStatus.setText("进行中");
         tvStatus.setTextSize(13);
         tvStatus.setTextColor(0xDDFFFFFF);
         tvStatus.setGravity(Gravity.CENTER);
         tvStatus.setPadding(dp(10), dp(4), dp(10), dp(4));
+        tvStatus.setMinHeight(dp(40));
         tvStatus.setOnClickListener(v -> {
             if (!finished && !restMode && !countUpMode) showDurationQuickPicker();
         });
@@ -398,8 +417,8 @@ public class FocusActivity extends Activity {
         frame.addView(bar, bLp);
         viewport.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             int height = b - t;
-            quoteBox.setVisibility(height < dp(615) ? View.GONE : View.VISIBLE);
-            int size = Math.max(dp(140), Math.min(dp(236), height - dp(248)));
+            quoteBox.setVisibility(height < dp(685) ? View.GONE : View.VISIBLE);
+            int size = Math.max(dp(140), Math.min(dp(236), height - dp(305)));
             if (rLp.height != size) {
                 rLp.height = rLp.width = size;
                 ring.setLayoutParams(rLp);
@@ -422,7 +441,14 @@ public class FocusActivity extends Activity {
 
         dockIconAction(bar, new CraftViews.ActionGlyphView(this, "pen", Color.WHITE), "快记", v -> {
             if (isFinishing() || isDestroyed()) return;
-            AlertDialog sheet = QuickCapture.sheet(this, Themes.byKey(Store.getThemeKey(this)), taskId, "", "", () -> {});
+            int filter = source.getIntExtra("filter", 0);
+            String setId = source.hasExtra("set") ? source.getStringExtra("set") : "";
+            AlertDialog sheet = QuickCapture.sheet(this, Themes.byKey(Store.getThemeKey(this)), taskId, setId,
+                    filter == TaskQueue.TODAY ? Store.todayDate() : "", () -> {
+                nextTask = TaskQueue.next(this, taskId, filter, setId);
+                upcoming.setVisibility(nextTask == null ? View.GONE : View.VISIBLE);
+                syncUI();
+            });
             trackDialog(sheet);
             sheet.show();
         });
@@ -440,8 +466,8 @@ public class FocusActivity extends Activity {
             savedSession = null;
             tvQuote.setText(QUOTES[quoteIdx]);
             ring.setContentDescription(null);
-            sessionStartMs = 0L;
             pauseTimer();
+            sessionStartMs = activeMs = 0L;
             totalSec = focusMins * 60;
             remainSec = totalSec;
             elapsedCountUpSec = 0;
@@ -451,6 +477,7 @@ public class FocusActivity extends Activity {
         dockIconAction(bar, new CraftViews.ActionGlyphView(this, "stop", Color.WHITE), "结束", v -> {
             if (finished) finish();
             else showStopOptionsDialog();
+
         });
 
         root.setOnApplyWindowInsetsListener((v, in) -> {
@@ -476,6 +503,29 @@ public class FocusActivity extends Activity {
         setContentView(root);
         root.requestApplyInsets();
         syncUI();
+    }
+
+    void previewNext() {
+        if (nextTask == null || isFinishing()) return;
+        int mins = Math.max(1, nextTask.optInt("focusMins", Store.getDefaultFocusMins(this)));
+        String detail = nextTask.optString("title") + "\n" + nextTask.optString("topic", "专注") + "  ·  " + mins + " 分钟";
+        if (nextTask.optBoolean("hasDeadline", true) && nextTask.optLong("end") > 0)
+            detail += "\n截止 " + Main.time(nextTask.optLong("end"));
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("接下来").setMessage(detail)
+                .setNegativeButton("关闭", null);
+        if (finished && savedSession != null) b.setPositiveButton("开始下一项", (d, w) -> {
+            Intent next = new Intent(getIntent())
+                .putExtra("taskId", nextTask.optString("id"))
+                .putExtra("taskTitle", nextTask.optString("title"))
+                .putExtra("taskTopic", nextTask.optString("topic", "专注"))
+                .putExtra("focusMins", mins)
+                .putExtra("scene", nextTask.optInt("scene", 0));
+            startActivity(next);
+            finish();
+        });
+        AlertDialog dialog = b.create();
+        trackDialog(dialog);
+        dialog.show();
     }
 
     TextView glassChip(String label) {
@@ -542,11 +592,20 @@ public class FocusActivity extends Activity {
         startTimer();
     }
 
+    long activeMillis() {
+        if (!running || restMode) return activeMs;
+        long now = SystemClock.elapsedRealtime();
+        return activeMs + Math.max(0L, (countUpMode ? now : Math.min(now, targetEndElapsedMs)) - resumedAt);
+    }
+
+    int activeSeconds() { return (int) (activeMillis() / 1000L); }
+
     void startTimer() {
-        if (finished) return;
+        if (finished || running) return;
+        resumedAt = SystemClock.elapsedRealtime();
         if (sessionStartMs == 0L && !restMode) sessionStartMs = System.currentTimeMillis();
         if (countUpMode && !restMode) {
-            countUpBaseElapsedMs = SystemClock.elapsedRealtime() - elapsedCountUpSec * 1000L;
+            countUpBaseElapsedMs = resumedAt - activeMs;
         } else {
             targetEndElapsedMs = SystemClock.elapsedRealtime() + remainSec * 1000L;
         }
@@ -562,6 +621,7 @@ public class FocusActivity extends Activity {
 
     void pauseTimer() {
         if (running) {
+            activeMs = activeMillis();
             if (countUpMode && !restMode) {
                 elapsedCountUpSec = (int) Math.max(0L, (SystemClock.elapsedRealtime() - countUpBaseElapsedMs) / 1000L);
             } else if (targetEndElapsedMs > 0L) {
@@ -609,6 +669,10 @@ public class FocusActivity extends Activity {
 
     void syncUI() {
         if (ring == null) return;
+        if (upcoming != null && nextTask != null) {
+            String label = (finished && savedSession != null ? "开始下一项  ›  " : "接下来  ·  ") + nextTask.optString("title");
+            if (!label.contentEquals(upcoming.getText())) upcoming.setText(label);
+        }
         ring.setBreathing(running && !finished);
         if (adjustRow != null) adjustRow.setVisibility(!finished && !countUpMode && !restMode ? View.VISIBLE : View.GONE);
         if (restRow != null) restRow.setVisibility(finished ? View.VISIBLE : View.GONE);
@@ -659,15 +723,17 @@ public class FocusActivity extends Activity {
         AlertDialog d = CraftViews.createGlassMenu(this, th, lg, "调整本次目标时长", labels, sel, which -> {
             focusMins = mins[which];
             totalSec = focusMins * 60;
-            remainSec = totalSec;
-            if (running) targetEndElapsedMs = SystemClock.elapsedRealtime() + remainSec * 1000L;
+            long left = totalSec * 1000L - activeMillis();
+            if (left <= 0) { completeSession(); return; }
+            remainSec = (int) ((left + 999L) / 1000L);
+            if (running) targetEndElapsedMs = SystemClock.elapsedRealtime() + left;
             syncUI();
         });
         trackDialog(d);
         d.show();
     }
 
-    void completeSession(int elapsedSec) {
+    void completeSession() {
         if (finished) return;
         if (activeDialog != null && activeDialog.isShowing()) activeDialog.dismiss();
         long overrun = !countUpMode && running ? Math.max(0L, SystemClock.elapsedRealtime() - targetEndElapsedMs) : 0;
@@ -677,18 +743,19 @@ public class FocusActivity extends Activity {
         finished = true;
         if (!away) AmbientAudio.playCompletionBell();
         if (ring != null) ring.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        int elapsedSec = Math.max(1, activeSeconds());
         long endMs = System.currentTimeMillis() - overrun;
         long startMs = sessionStartMs > 0 ? sessionStartMs : (endMs - elapsedSec * 1000L);
         JSONObject saved = Store.recordFocusSession(this, taskId, taskTitle, taskTopic, startMs, endMs, elapsedSec, "");
         savedSession = saved;
         Store.GlobalStats stats = Store.computeGlobalStats(this, 0);
-        String duration = elapsedSec < 60 ? elapsedSec + " 秒" : Store.formatDurationCn(Math.round(elapsedSec / 60f));
+        String duration = Store.formatSeconds(elapsedSec);
         completionSummary = "本次 " + duration + "  ·  今天第 " + stats.todayCount + " 次  ·  连续 " + stats.streakDays + " 天";
         if (saved != null && !Store.todayDate().equals(saved.optString("date"))) completionSummary = "本次 " + duration + "  ·  " + saved.optString("date");
         GrowWidget.refreshAll(this);
         syncUI();
         if (saved != null) {
-            tvQuote.setText("完成了一段专注。今天已累计 " + Store.formatDurationCn(stats.todayMins) + "。");
+            tvQuote.setText("完成了一段专注。今天已累计 " + Store.formatSeconds(stats.todaySec) + "。");
             if (!away) {
                 tvStatus.announceForAccessibility("专注完成。" + completionSummary);
                 tvStatus.setScaleX(0.93f);
@@ -754,7 +821,7 @@ public class FocusActivity extends Activity {
         for (int i = 0; i < tiles.length; i += 2) {
             LinearLayout row = new LinearLayout(this);
             LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, -2);
-            rowLayout.bottomMargin = dp(8);
+            rowLayout.bottomMargin = dp(6);
             (i < AmbientAudio.RECORDINGS.length ? box : nature).addView(row, rowLayout);
             for (int column = 0; column < 2 && i + column < tiles.length; column++) {
                 String[] sound = AmbientAudio.SOUNDS[i + column];
@@ -773,7 +840,7 @@ public class FocusActivity extends Activity {
                 tile.setGravity(Gravity.CENTER);
                 tile.setMinHeight(dp(46));
                 tile.setLineSpacing(dp(4), 1f);
-                tile.setPadding(dp(8), dp(12), dp(8), dp(12));
+                tile.setPadding(dp(4), dp(8), dp(4), dp(8));
                 tile.setOnClickListener(v -> {
                     if (finished) return;
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -810,7 +877,7 @@ public class FocusActivity extends Activity {
             expandExt.setContentDescription(visible ? "收起网络与本地音乐" : "展开网络与本地音乐");
         });
         TextView extSub = new TextView(this);
-        extSub.setText("5 首网络免版权纯音乐（断网自动切回离线圆舞曲）");
+        extSub.setText("5 首网络器乐作品（断网自动切回离线圆舞曲）");
         extSub.setTextSize(11.5f);
         extSub.setTextColor(th.muted);
         extSub.setPadding(0, 0, 0, dp(8));
@@ -953,7 +1020,7 @@ public class FocusActivity extends Activity {
         volRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vLp.setMargins(0, dp(8), 0, dp(14));
-        box.addView(volRow, vLp);
+        box.addView(volRow, 2, vLp);
 
         TextView volLbl = new TextView(this);
         volLbl.setText("音量  " + focusAudio.volumePercent() + "%");
@@ -1000,7 +1067,8 @@ public class FocusActivity extends Activity {
         doneBtn.setPadding(dp(14), dp(11), dp(14), dp(11));
         doneBtn.setOnClickListener(v -> d.dismiss());
         CraftViews.attachPressScale(doneBtn);
-        box.addView(doneBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        head.addView(doneBtn, new LinearLayout.LayoutParams(-2, -2));
+        ((LinearLayout.LayoutParams) doneBtn.getLayoutParams()).leftMargin = dp(12);
 
         trackDialog(d);
         d.show();
@@ -1056,12 +1124,11 @@ public class FocusActivity extends Activity {
         if (running) syncClockFromElapsed();
         if (finished) return;
         String[] opts = {"提前完成计时（记入本次专注）", "放弃当前计时", "继续专注"};
-        AlertDialog d = CraftViews.createGlassMenu(this, th, lg, "结束本次专注？", opts, -1, which -> {
+        AlertDialog d = CraftViews.createGlassMenu(this, th, lg, "已专注 " + Store.formatSeconds(activeSeconds()) + " · 结束并统计？", opts, -1, which -> {
             if (running) syncClockFromElapsed();
             if (finished) return;
             if (which == 0) {
-                int elapsed = countUpMode ? elapsedCountUpSec : Math.max(0, totalSec - remainSec);
-                completeSession(Math.max(1, elapsed));
+                completeSession();
             } else if (which == 1) {
                 pauseTimer();
                 focusAudio.stop();

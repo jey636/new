@@ -2,7 +2,10 @@
 
 [Windows 最新正式版](https://github.com/jey636/new/releases/latest/download/Grow-Windows.zip) · [安卓最新正式版](https://github.com/jey636/new/releases/latest) · [所有版本](https://github.com/jey636/new/releases)
 
-### 开始使用 1.7.0
+### 开始使用 1.8.0
+
+- 安卓专注时，标题下方显示当前清单的下一项。轻点可查看目标时长和截止时间，结束后可直接开始。暂停时长与休息不计入专注，选择提前完成会按秒记录，明确放弃才会丢弃。Windows 点击结束也会保存已用时长。
+- 在安卓任务编辑页点击风景，预览海上帆、水乡桥、风车田、落日城、雪中屋、极光林六幅画卷。
 
 - 安卓在待办页点「布局」，可选默认、仅看任务、计划优先。点卡片名隐藏或显示，用箭头排序。置顶的一张卡片会出现在任务之前。点「应用布局」保存在本机。在「我的」也能进入自定义工作台。
 - 在重点或单项卡点「记进展」，返回后可继续写。新手记的「来自任务」可打开原任务，选择「相关手记」连续阅读。同名任务按 ID 区分，旧手记没有关联 ID 时保留原文。在任务详情打开「专注历史记录」可以查看该任务的累计时长，或补录线下专注。
@@ -55,7 +58,7 @@ Android 8.0 及以上可安装。Windows 用户请完整解压后双击 `Grow.cm
 - 按天安排时间块，做晚间复盘。从本周到长期愿景都能建立目标，勾选里程碑并拆解到待办。
 - 领取任务前可以查看已有安排，出现冲突时可改选空闲时间。跨午夜安排会拆到相邻两天，每段至少 5 分钟。
 - 安卓全屏编辑器支持草稿、撤销和字数统计。Windows 可以从首页快记进入大窗编辑。
-- 专注时可选 6 首离线音乐。安卓还支持本地音频、自然环境音、联网音乐和呼吸引导。
+- 专注时可选 8 首离线音乐。安卓还支持本地音频、自然环境音、联网音乐和呼吸引导。
 
 ## Windows 开发验收
 
@@ -64,5 +67,5 @@ Android 8.0 及以上可安装。Windows 用户请完整解压后双击 `Grow.cm
 ## 音乐来源
 
 - 两端都可以离线循环播放肖邦的《a 小调圆舞曲》和《A 大调前奏曲》。[录音由 craftonautJP 以 CC0 公开](https://github.com/craftonautJP/imperfect-piano-performances/tree/39477ee7dd2fe256c0c5547ff95f8083717b52ee)。
-- 《雨中萨克斯》《竹间月》《深空》《日落节拍》分别采用 Saxophone in the Rain、Moon Through Bamboo、Deep Space Loop 和 Sunset Offbeat。四首 AI 生成曲目来自 [Open Lo-Fi（CC0）](https://github.com/btahir/open-lofi)，采用[离线 MP3 版本](https://github.com/MdShahnawazSheikh/thaxas-lofi/tree/acd12b60f1d561b5093097921c6d1de906ed2397)。
+- Kevin MacLeod（[incompetech.com](https://incompetech.com/)）的器乐作品使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权，未剪辑或改编。[Dream Culture](https://incompetech.com/music/royalty-free/mp3-royaltyfree/Dream%20Culture.mp3)《梦境》、[Carefree](https://incompetech.com/music/royalty-free/mp3-royaltyfree/Carefree.mp3)《轻快午后》来自作者网站。Bossa Antigua《海风波萨》、Clear Air《晴空微风》、Deliberate Thought《慢思考》、Nightdreams《夜梦》来自[录音存档](https://github.com/seanpm2001/Kevin-MacLeod_SoftwareRadioLIBrary/tree/0be18be6b44cb5e523d6c089b442542978fcc40c)。
 - 安卓端「网络精选纯音乐」5 首直连曲目（*Gymnopédie No. 1*、*Calmant*、*Meditation Impromptu 03*、*Blue Paint*、*Ethereal Relaxation*）由 Kevin MacLeod ([incompetech.com](https://incompetech.com/)) 以 CC-BY 4.0 授权发布。

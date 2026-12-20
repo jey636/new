@@ -255,6 +255,51 @@ function ReadMobileCollections{
  }
  return $obj
 }
+function NewFocusEntry($task,[datetime]$started){
+ return [pscustomobject]@{
+  id='fs_'+[guid]::NewGuid().ToString('N')
+  taskId=[string]$task.id
+  taskTitle=if($task){[string]$task.title}else{'自由专注'}
+  topic=if($task.topic){[string]$task.topic}else{'专注'}
+  startMs=TicksToEpochMs ($started.ToUniversalTime().Ticks)
+  endMs=0L;date='';hour=0;durationSec=0;reflection=''
+ }
+}
+function SaveFocusEntry($entry,[timespan]$active,[int]$limit,[datetime]$ended){
+ if(!$entry -or $active.Ticks -le 0 -or $limit -lt 1){return}
+ $entry.durationSec=[math]::Max(1,[math]::Min($limit,[int][math]::Floor($active.TotalSeconds)))
+ $entry.endMs=TicksToEpochMs ($ended.ToUniversalTime().Ticks)
+ $entry.date=$ended.ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+ $entry.hour=$ended.Hour
+ $saved=ReadMobileCollections
+ foreach($session in $saved.sessions){if($session.id -ceq $entry.id){return}}
+ $saved.sessions=@($saved.sessions)+@($entry)
+ $path=Join-Path $dir 'mobile-collections.json'
+ WriteAtomicText $path (ConvertTo-Json -InputObject $saved -Depth 8) "$path.bak"
+}
+function FocusSecondsOn($sessions,[string]$day){
+ $total=0L
+ foreach($session in $sessions){
+  if($session.date -ne $day){continue}
+  $seconds=0
+  if([int]::TryParse([string]$session.durationSec,[ref]$seconds) -and $seconds -gt 0){$total+=$seconds}
+ }
+ return $total
+}
+function FocusDuration([long]$seconds){
+ if($seconds -lt 60){return "$seconds 秒"}
+ $m=[long][math]::Floor($seconds/60)
+ if($seconds%60){return "$m 分 $($seconds%60) 秒"}
+ return "$m 分"
+}
+function FollowingTask($visible,[string]$currentId){
+ $index=-1
+ for($i=0;$i -lt $visible.Count;$i++){if($visible[$i].id -ceq $currentId){$index=$i;break}}
+ for($j=1;$j -le $visible.Count;$j++){
+  $next=$visible[($index+$j)%$visible.Count]
+  if(!$next.done -and $next.id -cne $currentId){return $next}
+ }
+}
 function MergeMobileCollections($doc){
  $saved=ReadMobileCollections
  $added=0
@@ -484,7 +529,7 @@ function InspectBackupFile([string]$srcPath){
   "• 待领模板：新增 $($newPool.Count) 条（跳过重复 $skipPool 条）`r`n" +
   "• 每日计划：新增 $($newPlans.Count) 天（跳过重复 $skipPlans 天）`r`n" +
   "• 长期规划：新增 $($newGoals.Count) 项（跳过重复 $skipGoals 项）`r`n" +
-  "• 手机端专注记录、待办集、倒计时与定时工作：保留 $($mobile.added) 条供导回，电脑不启动手机闹钟。`r`n" +
+  "• 专注记录、待办集、倒计时与定时工作：新增 $($mobile.added) 条，电脑不启动手机闹钟。`r`n" +
   "• 照片附件：恢复 $($validPhotos.Count) 张$warning`r`n`r`n确认导入吗？")
  return [pscustomobject]@{mobile=$mobile;newTasks=$newTasks;skipTasks=$skipTasks;newExps=$newExps;skipExps=$skipExps;newPool=$newPool;skipPool=$skipPool;newPlans=$newPlans;skipPlans=$skipPlans;newGoals=$newGoals;skipGoals=$skipGoals;photoBytes=$validPhotos;missingPhotos=$missing;summary=$summary}
 }
@@ -525,7 +570,8 @@ function CommitBackupImport($plan){
  if($plan.PSObject.Properties['newGoals'] -and $plan.newGoals.Count -gt 0){WriteLongGoals (@($plan.newGoals)+@(LoadLongGoals))}
  if($plan.mobile.added -gt 0){
   $p=Join-Path $dir 'mobile-collections.json'
-  WriteAtomicText $p (ConvertTo-Json -InputObject $plan.mobile.data -Depth 8) "$p.bak"
+  $merged=MergeMobileCollections $plan.mobile.data
+  WriteAtomicText $p (ConvertTo-Json -InputObject $merged.data -Depth 8) "$p.bak"
  }
  return $plannedCount
 }
@@ -705,12 +751,14 @@ function FindFocusTracks([string]$launcher){
   $music=Join-Path $root '..\android\src\main\res\raw'
  }
  foreach($track in @(
-  @{name='圆舞曲';file='chopin_waltz.mp3';style='钢琴'},
-  @{name='前奏曲';file='chopin_prelude.mp3';style='钢琴'},
-  @{name='雨中萨克斯';file='rainy_sax.mp3';style='爵士'},
-  @{name='竹间月';file='bamboo_moon.mp3';style='东方'},
-  @{name='深空';file='deep_space.mp3';style='氛围'},
-  @{name='日落节拍';file='sunset_beats.mp3';style='轻节拍'}
+  @{name='圆舞曲';file='chopin_waltz.mp3';style='阅读 · 钢琴'},
+  @{name='前奏曲';file='chopin_prelude.mp3';style='复习 · 钢琴'},
+  @{name='海风波萨';file='bossa_antigua.mp3';style='整理 · 爵士'},
+  @{name='晴空微风';file='clear_air.mp3';style='写作 · 清新'},
+  @{name='梦境';file='dream_culture.mp3';style='深读 · 氛围'},
+  @{name='慢思考';file='deliberate_thought.mp3';style='编程 · 电子'},
+  @{name='轻快午后';file='carefree.mp3';style='家务 · 弹拨'},
+  @{name='夜梦';file='nightdreams.mp3';style='放松 · 冥想'}
  )){
   $file=Join-Path $music $track.file
   if([IO.File]::Exists($file)){
@@ -1182,7 +1230,7 @@ try{
  }
  # ---- Main Calm Desktop Shell (Fluent 2 Inspired Left Rail + Borderless Paper Canvas) ----
  $form=New-Object Windows.Forms.Form
- $form.Text='向内生长 v1.7.0 · 个人专注、规划与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
+ $form.Text='向内生长 v1.8.0 · 个人专注、规划与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
  $form.FormBorderStyle='Sizable';$form.MaximizeBox=$true;$form.MinimumSize=$form.Size;$form.BackColor=$C_REC;$form.ForeColor=$C_INK;$form.KeyPreview=$true
  $form.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  function SetDoubleBuffered($c){
@@ -1211,7 +1259,7 @@ try{
  $side=New-Object Windows.Forms.Panel;$side.SetBounds(0,0,192,668);$side.BackColor=$C_REC;$form.Controls.Add($side)
  $brandMark=New-Object Windows.Forms.Panel;$brandMark.SetBounds(18,22,4,30);$brandMark.BackColor=$C_ACCENT;$side.Controls.Add($brandMark)
  $brandLbl=AddCtrl $side Label '向内生长' 30 20 140 22;$brandLbl.ForeColor=$C_INK;$brandLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',12,[Drawing.FontStyle]::Bold)
- $brandSub=AddCtrl $side Label 'v1.7.0 静谧专注与规划' 30 42 140 16;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ $brandSub=AddCtrl $side Label 'v1.8.0 静谧专注与规划' 30 42 140 16;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
 
  $navRail=New-Object Windows.Forms.Panel;$navRail.SetBounds(10,82,3,20);$navRail.BackColor=$C_ACCENT;$side.Controls.Add($navRail)
  $navToday=AddCtrl $side Button '  待办' 16 62 160 36;$navToday.TextAlign='MiddleLeft';$navToday.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
@@ -1343,8 +1391,14 @@ try{
   $brTx=New-Object Drawing.SolidBrush($(if($script:focusRunning){$C_ACCENT}else{$C_INK}))
   $g.DrawString($txt,$fRingFont,$brTx,[Drawing.RectangleF]::new(0,0,62,62),$sfC);$brTx.Dispose();$sfC.Dispose()
  })
- $focusKicker=AddCtrl $focusStrip Label '当前专注' 94 20 223 19;$focusKicker.ForeColor=$C_ACCENT;$focusKicker.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold)
- $focusTitle=AddCtrl $focusStrip Label '自由专注' 94 43 226 29;$focusTitle.AutoEllipsis=$true;$focusTitle.ForeColor=$C_INK;$focusTitle.UseMnemonic=$false;$focusTitle.Font=New-Object Drawing.Font('Microsoft YaHei UI',12,[Drawing.FontStyle]::Bold)
+ $focusKicker=AddCtrl $focusStrip Label '当前专注' 90 8 232 18;$focusKicker.ForeColor=$C_ACCENT;$focusKicker.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold)
+ $focusTitle=AddCtrl $focusStrip Label '自由专注' 90 26 232 28;$focusTitle.AutoEllipsis=$true;$focusTitle.ForeColor=$C_INK;$focusTitle.UseMnemonic=$false;$focusTitle.Font=New-Object Drawing.Font('Microsoft YaHei UI',12,[Drawing.FontStyle]::Bold)
+ $focusNext=AddCtrl $focusStrip Label '' 90 54 232 28
+ $focusNext.AutoEllipsis=$true;$focusNext.UseMnemonic=$false;$focusNext.TextAlign='MiddleLeft'
+ $focusNext.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+ $focusEnd=AddCtrl $focusStrip Button '结束并记录' 438 25 90 40
+ $focusDrop=AddCtrl $focusStrip Button '放弃' 530 25 46 40
+ foreach($action in @($focusEnd,$focusDrop)){$action.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)}
  $focus15=AddCtrl $focusStrip Button '15m' 442 28 40 34;$focus25=AddCtrl $focusStrip Button '25m' 486 28 40 34;$focus45=AddCtrl $focusStrip Button '45m' 530 28 40 34
  foreach($fb in @($focus15,$focus25,$focus45)){$fb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)}
  $focusToggle=AddCtrl $focusStrip Button '开始专注' 578 25 74 40;StyleBtn $focusToggle $C_ACCENT $C_ON_ACCENT $null;$focusToggle.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
@@ -1434,23 +1488,45 @@ try{
  })
  $form.Add_FormClosed({CloseFocusMusic;$focusMusicMenu.Dispose()})
 
+ $script:activeFocus=$null
+ $script:focusToday=$null
  $focusClock=[Diagnostics.Stopwatch]::new()
  $focusTimer=New-Object Windows.Forms.Timer
  $focusTimer.Interval=250
+ function LoadFocusTotal{
+  try{$script:focusToday=FocusSecondsOn (ReadMobileCollections).sessions (TodayKey)}
+  catch{$script:focusToday=$null;Log ('focus stats: '+$_.Exception.Message)}
+ }
+ function FinishFocus([switch]$Discard){
+  if(!$script:activeFocus){return $true}
+  $focusClock.Stop()
+  $focusTimer.Stop()
+  $script:focusRunning=$false
+  SyncFocusPlayback $script:focusPlayer $false $true
+  if(!$Discard){
+   try{
+    SaveFocusEntry $script:activeFocus $focusClock.Elapsed $script:focusTotalSec (Get-Date)
+   }catch{
+    SyncFocusUI
+    SetStatus ('保存失败，请重试「结束并记录」。'+$_.Exception.Message)
+    return $false
+   }
+   LoadFocusTotal
+   SetStatus ('✓ 已记录专注 '+(FocusDuration $script:activeFocus.durationSec)+'  ·  '+$script:activeFocus.taskTitle)
+  }else{SetStatus '已放弃这次计时，未计入统计。'}
+  $script:activeFocus=$null
+  $focusClock.Reset()
+  $script:focusRemainSec=$script:focusTotalSec
+  SyncFocusUI
+  return $true
+ }
  function UpdateFocusTime {
   $remaining=[Math]::Max(0,$script:focusTotalSec-[int][Math]::Floor($focusClock.Elapsed.TotalSeconds))
   if($remaining -eq $script:focusRemainSec){return}
   $script:focusRemainSec=$remaining
   $focusRing.Invalidate()
   if($remaining -gt 0){return}
-  $focusTimer.Stop()
-  $focusClock.Reset()
-  $script:focusRunning=$false
-  $script:focusRemainSec=$script:focusTotalSec
-  SyncFocusPlayback $script:focusPlayer $false $true
-  SyncFocusUI
-  [Media.SystemSounds]::Asterisk.Play()
-  SetStatus '这一段专注已完成，可在上方记下感受。'
+  if(FinishFocus){[Media.SystemSounds]::Asterisk.Play()}
  }
  $focusTimer.Add_Tick({UpdateFocusTime})
 
@@ -2000,23 +2076,38 @@ try{
   $script:capOpen=$open;SyncCaptureUI
   if($open){$capInput.Focus()}
  }
- function SyncFocusUI{
-  $ft=$script:rows|Where-Object {!$_.done -and $_.focused}|Select-Object -First 1
-  $phase=if($script:focusRunning){'专注中'}elseif($focusClock.ElapsedTicks -gt 0){'已暂停'}else{'准备专注'}
-  if($ft){
-   $focusKicker.Text=$phase+'    ·    定位待办  ›'
-   $focusTitle.Text=[string]$ft.title
-  }else{
-   $focusKicker.Text=$phase+'    ·    '+[int]($script:focusTotalSec/60)+' 分钟'
-   $focusTitle.Text='自由专注'
+ function FocusTarget{
+  if($script:activeFocus){
+   if($script:activeFocus.taskId){return [pscustomobject]@{id=$script:activeFocus.taskId;title=$script:activeFocus.taskTitle}}
+   return
   }
+  $pinned=$script:rows|Where-Object {!$_.done -and $_.focused}|Select-Object -First 1
+  if($pinned){return $pinned}
+  $index=$taskList.SelectedIndex
+  if($index -ge 0 -and $index -lt $script:shown.Count -and !$script:shown[$index].done){return $script:shown[$index]}
+ }
+ function SyncFocusUI{
+  $ft=FocusTarget
+  $active=$null -ne $script:activeFocus
+  $phase=if($script:focusRunning){'专注中'}elseif($active){'已暂停'}else{'准备专注'}
+  $todayLabel=if($null -eq $script:focusToday){'统计不可用'}else{'今日 '+(FocusDuration $script:focusToday)}
+  $focusKicker.Text=$phase+'   ·   '+$todayLabel
+  $focusTitle.Text=if($ft){[string]$ft.title}else{'自由专注'}
+  $next=FollowingTask $script:shown $ft.id
+  $focusNext.Tag=$next
+  $focusNext.Text=if($next){'接下来   '+$next.title}else{'当前列表没有下一项'}
+  $focusNext.Cursor=if($next){[Windows.Forms.Cursors]::Hand}else{[Windows.Forms.Cursors]::Default}
+  $focusEnd.Visible=$active;$focusDrop.Visible=$active
+  foreach($preset in @($focus15,$focus25,$focus45)){$preset.Visible=!$active}
+  $actFocus.Enabled=!$active
   foreach($control in @($focusKicker,$focusTitle)){
    $control.Cursor=if($ft){[Windows.Forms.Cursors]::Hand}else{[Windows.Forms.Cursors]::Default}
   }
   $focusRing.Invalidate()
   StyleBtn $focusMusic $band ([Drawing.Color]::White) ([Drawing.Color]::FromArgb(145,168,166))
-  $focusToggle.Text=if($script:focusRunning){'暂停'}elseif($focusClock.ElapsedTicks -gt 0){'继续'}else{'开始专注'}
-  StyleBtn $focusToggle ([Drawing.Color]::White) $band $null
+  $focusToggle.Text=if($script:focusRunning){'暂停'}elseif($active){'继续'}else{'开始专注'}
+  if($active){StyleBtn $focusToggle $band ([Drawing.Color]::White) (Hex '#A5BCB6')}
+  else{StyleBtn $focusToggle ([Drawing.Color]::White) $band $null}
   foreach($pair in @(@($focus15,15),@($focus25,25),@($focus45,45))){
    $on=($script:focusTotalSec -eq ($pair[1]*60))
    if($on){StyleBtn $pair[0] $C_ACCENT_SOFT $C_ACCENT $null}
@@ -2035,6 +2126,7 @@ try{
   $tEmpty.Top=$taskList.Top+[int](($taskList.Height-$tEmpty.Height)/2)
  }
  function SyncTaskActions{
+  SyncFocusUI
   $r=$null
   if($taskList.SelectedIndex -ge 0 -and $taskList.SelectedIndex -lt $script:shown.Count){$r=$script:shown[$taskList.SelectedIndex]}
   $has=($null -ne $r)
@@ -2171,8 +2263,8 @@ try{
   if($query){$tEmpty.Text='当前筛选中没有匹配项。清空搜索，或切换到「全部」。'}
   $tEmpty.Visible=($script:shown.Count -eq 0)
   if($tEmpty.Visible){$tEmpty.BringToFront()}
+  if(!$FilterOnly){LoadFocusTotal;RefreshNav}
   SyncTaskActions
-  if(!$FilterOnly){SyncFocusUI;RefreshNav}
  }
  function RefreshPool{
   $script:pool=@(LoadPool)
@@ -2254,6 +2346,9 @@ try{
   StyleBtn $capPhotoBtn $C_REC $C_SUB $null;$capPhotoInfo.ForeColor=$C_ACCENT;StyleBtn $capExpandBtn $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $capSave $C_ACCENT $C_ON_ACCENT $null
   $script:band=if($k -eq 'night'){Hex '#203E39'}elseif($k -eq 'linen'){Hex '#824631'}else{Hex '#20514A'}
   $focusStrip.BackColor=$band;$focusRing.BackColor=$band
+  $focusNext.ForeColor=Hex '#D1E8DF';$focusNext.BackColor=[Drawing.Color]::Transparent
+  StyleBtn $focusEnd ([Drawing.Color]::White) $band $null
+  StyleBtn $focusDrop $band (Hex '#E1EFEA') $null
   $focusKicker.ForeColor=Hex '#E1EFEA';$focusTitle.ForeColor=[Drawing.Color]::White
   $focusTitle.BackColor=[Drawing.Color]::Transparent;$focusKicker.BackColor=[Drawing.Color]::Transparent
   $planTime.ForeColor=$C_ACCENT
@@ -2827,15 +2922,19 @@ try{
   $duration.Tag=[int]$duration.Text.TrimEnd('m')
   $duration.Add_Click({
    param($sender,$eventArgs)
-   $focusTimer.Stop()
-   $focusClock.Reset()
-   $script:focusRunning=$false
+   if($script:activeFocus){return}
    $script:focusTotalSec=([int]$sender.Tag) * 60
    $script:focusRemainSec=$script:focusTotalSec
    SyncFocusPlayback $script:focusPlayer $false $true
    SyncFocusUI
   })
  }
+ $focusEnd.Add_Click({[void](FinishFocus)})
+ $focusDrop.Add_Click({
+  if([Windows.Forms.MessageBox]::Show($form,'放弃后，这段时间不会计入专注统计。','放弃本次专注？','YesNo','Question','Button2') -eq [Windows.Forms.DialogResult]::Yes){
+   [void](FinishFocus -Discard)
+  }
+ })
  $focusToggle.Add_Click({
   if($script:focusRunning){
    $focusClock.Stop()
@@ -2845,6 +2944,7 @@ try{
    $script:focusRunning=$false
    SetStatus '已暂停专注计时。'
   }else{
+   if(!$script:activeFocus){$script:activeFocus=NewFocusEntry (FocusTarget) (Get-Date)}
    $script:focusRunning=$true
    $focusClock.Start()
    $focusTimer.Start()
@@ -2854,7 +2954,7 @@ try{
   SyncFocusUI
  })
  function LocateFocus{
-  $ft=$script:rows|Where-Object {!$_.done -and $_.focused}|Select-Object -First 1
+  $ft=FocusTarget
   if(!$ft){return}
   $script:taskFilter=0
   $script:selectedTaskId=$ft.id
@@ -2866,6 +2966,15 @@ try{
  }
  $focusKicker.Add_Click({LocateFocus})
  $focusTitle.Add_Click({LocateFocus})
+ $focusNext.Add_Click({
+  $next=$focusNext.Tag
+  if(!$next){return}
+  $script:justDone=$null
+  $script:selectedTaskId=$next.id
+  if(!(InSingleView)){$script:peekTop=$taskList.TopIndex}
+  RefreshToday -FilterOnly
+  [void]$deckToggle.Focus()
+ })
  $focusRing.Add_Click({$focusToggle.PerformClick()})
  $taskList.Add_SelectedIndexChanged({
   if($script:taskDrag -or $script:refreshingList){return}
@@ -3620,6 +3729,7 @@ try{
     $candidate=$script:shown[($taskList.SelectedIndex+$offset)%$script:shown.Count]
     if(!$candidate.done){$script:followingId=$candidate.id;break}
    }
+   if($script:activeFocus -and $script:activeFocus.taskId -ceq $r.id -and !(FinishFocus)){return}
    $previousFocus=$r.focused;$r.done=$true;$r.focused=$false
    $priorStamp=$r.completedAt
    $r | Add-Member -NotePropertyName completedAt -NotePropertyValue (TicksToEpochMs ([datetime]::UtcNow.Ticks)) -Force
@@ -4189,17 +4299,17 @@ try{
   $ctrl.Anchor='Top,Bottom,Left,Right'
  }
  foreach($ctrl in @($statusLine,$actBar,$pActBar,$jActBar,$doneBanner)){$ctrl.Anchor='Bottom,Left,Right'}
- foreach($ctrl in @($planTime,$tPie,$tStats,$capRangeBadge,$capClose,$capExpandBtn,$capSave,$focusMusic,$focus15,$focus25,$focus45,$focusToggle,$findClear,
+ foreach($ctrl in @($planTime,$tPie,$tStats,$capRangeBadge,$capClose,$capExpandBtn,$capSave,$focusMusic,$focus15,$focus25,$focus45,$focusToggle,$focusEnd,$focusDrop,$findClear,
    $actEdit,$actDel,$actDone,$actToExp,$doneBannerNext,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pAddTpl,$pClaimDay,$pClaimEve,$jReflBtn,$jNewBtn,$jDelBtn,$jEditBtn,$jRead)){
   $ctrl.Anchor='Top,Right'
  }
- foreach($ctrl in @($capRest,$capRestLbl,$capCard,$capInput,$capSep,$focusStrip,$focusTitle,$tFltPanel,$findTask,$tSep,$reviewPrevious,
+ foreach($ctrl in @($capRest,$capRestLbl,$capCard,$capInput,$capSep,$focusStrip,$focusTitle,$focusNext,$focusKicker,$tFltPanel,$findTask,$tSep,$reviewPrevious,
    $doneBannerLbl,$pSep,$jSep,$jSearchBox,$jEmpty)){$ctrl.Anchor='Top,Left,Right'}
  $tEmpty.Anchor='Left,Right'
  $script:exps=@(LoadExperiences)
  $script:pool=@(LoadPool)
  ApplyTheme $script:themeKey
- SetStatus '向内生长 v1.7.0 · 退出窗口后由 Windows 任务计划程序准点提醒 · Ctrl+G 每日与长期规划 · Ctrl+N 新建 · Ctrl+R 今日复盘'
+ SetStatus '向内生长 v1.8.0 · 退出窗口后由 Windows 任务计划程序准点提醒 · Ctrl+G 每日与长期规划 · Ctrl+N 新建 · Ctrl+R 今日复盘'
  $deadlineTimer=New-Object Windows.Forms.Timer
  $deadlineTimer.Interval=60000
  $deadlineTimer.Add_Tick({
@@ -4218,8 +4328,9 @@ try{
     $eventArgs.Cancel=$true;if($quickTitle.Text.Trim()){[void]$quickTitle.Focus()}else{SwitchTab 'today';SetCaptureOpen $true}
    }
   }
+  if(!$eventArgs.Cancel -and $script:activeFocus -and !(FinishFocus)){$eventArgs.Cancel=$true}
  })
- $form.Add_FormClosed({$deadlineTimer.Dispose();$delayMenu.Dispose()})
+ $form.Add_FormClosed({$deadlineTimer.Dispose();$delayMenu.Dispose();$focusTimer.Dispose()})
  $form.Add_Shown({
   if($script:loadNote){Message $script:loadNote}
   try{$swept=Sweep $script:rows;if($swept){SetStatus ('已清理 '+$swept+' 个已失效的系统提醒。')}}catch{Log ('sweep failed: '+$_.Exception.Message)}

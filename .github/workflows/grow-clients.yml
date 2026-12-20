@@ -113,7 +113,8 @@ jobs:
           New-Item -ItemType Directory -Path dist-windows/Music | Out-Null
           Copy-Item grow-personal/windows/Grow.cmd dist-windows/
           Copy-Item grow-personal/android/src/main/res/raw/*.mp3 dist-windows/Music/
-          if ((Get-ChildItem dist-windows/Music/*.mp3).Count -ne 6) { throw 'Expected six offline tracks' }
+          Copy-Item grow-personal/MUSIC.txt dist-windows/Music/
+          if ((Get-ChildItem dist-windows/Music/*.mp3).Count -ne 8) { throw 'Expected eight offline tracks' }
       - uses: actions/upload-artifact@v4
         with:
           name: Grow-Windows

@@ -80,7 +80,7 @@ public class TabAnalytics {
         TextView t5 = m.text(c5h, "近 12 日趋势", 14, m.ACCENT, true);
         t5.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView curveHint = m.text(c5h, "轻点节点查看当日", 11.5f, m.MUTED, false);
-        CraftViews.TrendCurveChartView curve = new CraftViews.TrendCurveChartView(m, g.last12DayMins, g.last12DayLabels, m.ACCENT, m.MUTED, m.HAIRLINE);
+        CraftViews.TrendCurveChartView curve = new CraftViews.TrendCurveChartView(m, g.last12DaySec, g.last12DayLabels, m.ACCENT, m.MUTED, m.HAIRLINE);
         curve.setOnPick(msg -> { curveHint.setText(msg); curveHint.setTextColor(m.ACCENT); });
         c5.addView(curve, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m.dp(174)));
     }
@@ -92,20 +92,20 @@ public class TabAnalytics {
             if (range < 0 || range > 2) return;
             seg.getChildAt(range).performClick();
         });
-        int delta = g.rangeMins - g.previousMins;
+        int delta = g.rangeSec - g.previousSec;
         String comparison = g.rangeLength == 1 ? "比昨天" : "比前 " + g.rangeLength + " 天";
-        String diff = delta == 0 ? "持平" : (delta > 0 ? "多 " : "少 ") + formatHmCompact(Math.abs(delta));
+        String diff = delta == 0 ? "持平" : (delta > 0 ? "多 " : "少 ") + Store.formatSeconds(Math.abs(delta));
         m.text(hero, (g.rangeLength == 1 ? Store.todayDate() : g.rangeStart.substring(5) + " — " + Store.todayDate().substring(5))
                 + "    ·    " + comparison + diff, 12, m.SUB, false);
-        TextView metric = m.text(hero, Store.formatDurationCn(g.rangeMins), 29, m.ACCENT, true);
+        TextView metric = m.text(hero, Store.formatSeconds(g.rangeSec), 29, m.ACCENT, true);
         metric.setPadding(0, m.dp(7), 0, m.dp(8));
         metric.setFontFeatureSettings("tnum");
         m.text(hero, "专注 " + g.rangeSessions.size() + " 次   ·   投入 " + g.rangeDays + " 天   ·   连续 " + g.streakDays + " 天", 13, m.INK, true);
-        if (g.rangeMins > 0) hero.setOnClickListener(v -> showDetail(m, g, null));
+        if (g.rangeSec > 0) hero.setOnClickListener(v -> showDetail(m, g, null));
         LinearLayout heroActs = new LinearLayout(m);
         heroActs.setOrientation(LinearLayout.HORIZONTAL);
         hero.addView(heroActs, m.vParams(12, 0));
-        if (g.rangeMins == 0) {
+        if (g.rangeSec == 0) {
             Button startBtn = m.styledButton(heroActs, "开始一次专注", m.ACCENT, m.ON_ACCENT, 0, 12, 12, 9,
                 v -> m.launchQuickFocus());
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -157,13 +157,13 @@ public class TabAnalytics {
                 lt.setSingleLine(true);
                 lt.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 lt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                int pct = Math.max(1, Math.round(100f * e.getValue() / Math.max(1, g.rangeMins)));
-                TextView lv = m.text(lr, e.getValue() + " 分 · " + pct + "% ›", 11.5f, m.ACCENT, true);
+                int pct = Math.max(1, Math.round(100f * e.getValue() / Math.max(1, g.rangeSec)));
+                TextView lv = m.text(lr, Store.formatSeconds(e.getValue()) + " · " + pct + "% ›", 11.5f, m.ACCENT, true);
                 lv.setFontFeatureSettings("tnum");
             }
         }
 
-        if (g.rangeMins > 0) {
+        if (g.rangeSec > 0) {
             donut.setContentDescription("查看专注明细");
             donut.setOnClickListener(v -> showDetail(m, g, null));
             m.styledButton(c3, "查看全部 " + g.rangeSessions.size() + " 次专注  ›",
@@ -178,7 +178,7 @@ public class TabAnalytics {
         TextView t4 = m.text(c4h, "专注时段分布", 14, m.ACCENT, true);
         t4.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView barHint = m.text(c4h, "轻点柱体查看时段", 11.5f, m.MUTED, false);
-        CraftViews.HourlyBarChartView bars = new CraftViews.HourlyBarChartView(m, g.hourlyMins, m.ACCENT, m.RECESSED, m.MUTED, m.HAIRLINE);
+        CraftViews.HourlyBarChartView bars = new CraftViews.HourlyBarChartView(m, g.hourlySec, m.ACCENT, m.RECESSED, m.MUTED, m.HAIRLINE);
         bars.setOnPick(msg -> { barHint.setText(msg); barHint.setTextColor(m.ACCENT); });
         c4.addView(bars, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m.dp(170)));
 
@@ -187,7 +187,7 @@ public class TabAnalytics {
         LinearLayout row = new LinearLayout(m);
         totals.addView(row, m.vParams(10, 2));
         statMetric(m, row, "次数", String.valueOf(g.totalCount), " 次");
-        statMetric(m, row, "时长", formatHmCompact(g.totalMins), "");
+        statMetric(m, row, "时长", g.totalSec < 60 ? Store.formatSeconds(g.totalSec) : formatHmCompact(g.totalMins), "");
         statMetric(m, row, "专注日均", formatHmCompact(g.dailyAvgMins), "");
     }
 
@@ -196,8 +196,8 @@ public class TabAnalytics {
         String subtitle = "";
         if (title != null) {
             sessions.removeIf(s -> !title.equals(s.optString("taskTitle", "专注")));
-            int minutes = g.distByTitle.get(title);
-            subtitle = Store.formatDurationCn(minutes) + "  ·  占本期 " + Math.round(100f * minutes / Math.max(1, g.rangeMins)) + "%";
+            int seconds = g.distByTitle.get(title);
+            subtitle = Store.formatSeconds(seconds) + "  ·  占本期 " + Math.round(100f * seconds / Math.max(1, g.rangeSec)) + "%";
         }
         sessionSheet(m, title == null ? "专注明细" : title, subtitle, sessions, null);
     }
@@ -206,10 +206,10 @@ public class TabAnalytics {
         String id = task.optString("id");
         ArrayList<JSONObject> sessions = Store.loadSessions(m);
         sessions.removeIf(s -> id.isEmpty() || !id.equals(s.optString("taskId")));
-        int mins = 0;
-        for (JSONObject s : sessions) mins += sessionMinutes(s);
+        int secs = 0;
+        for (JSONObject s : sessions) secs += Store.seconds(s);
         String summary = sessions.isEmpty() ? "这项任务还没有专注记录" :
-            "共 " + sessions.size() + " 次  ·  " + Store.formatDurationCn(mins);
+            "共 " + sessions.size() + " 次  ·  " + Store.formatSeconds(secs);
         sessionSheet(m, task.optString("title"), summary, sessions, task);
     }
 
@@ -229,8 +229,8 @@ public class TabAnalytics {
         box.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
         for (JSONObject s : sessions) {
             String when = Main.shortTime(s.optLong("endMs"));
-            int mins = Math.max(1, Math.round(s.optInt("durationSec", 60) / 60f));
-            TextView item = m.text(list, s.optString("taskTitle", "专注") + "\n" + when + "   ·   " + mins + " 分钟   ·   查看心得 ›", 14, m.INK, false);
+            int secs = Store.seconds(s);
+            TextView item = m.text(list, s.optString("taskTitle", "专注") + "\n" + when + "   ·   " + Store.formatSeconds(secs) + "   ·   查看心得 ›", 14, m.INK, false);
             item.setBackground(m.ripple(m.RECESSED, 0, 14, 0x16000000));
             item.setPadding(m.dp(12), m.dp(10), m.dp(12), m.dp(10));
             item.setLayoutParams(m.vParams(10, 0));
@@ -564,9 +564,6 @@ public class TabAnalytics {
         return date.isEmpty() && end > 0 ? Store.dateOf(end) : date;
     }
 
-    private static int sessionMinutes(JSONObject s) {
-        return Math.max(1, Math.round(s.optInt("durationSec", 60) / 60f));
-    }
 
     private static void renderJournalEntries(Main m, List<JSONObject> source, boolean filtered) {
         Pattern query = m.journalQuery.isEmpty() ? null : Pattern.compile(m.journalQuery,
@@ -596,10 +593,10 @@ public class TabAnalytics {
         int limit = Math.min(entries.size(), m.journalLimit);
         for (int start = 0; start < limit;) {
             String date = journalDate(entries.get(start));
-            int end = start, minutes = 0;
+            int end = start, seconds = 0;
             // Count the full matching day even when the next page starts partway through it.
             while (end < entries.size() && date.equals(journalDate(entries.get(end)))) {
-                if (m.journalSessions) minutes += sessionMinutes(entries.get(end));
+                if (m.journalSessions) seconds += Store.seconds(entries.get(end));
                 end++;
             }
             LinearLayout heading = new LinearLayout(m);
@@ -607,7 +604,7 @@ public class TabAnalytics {
             m.page.addView(heading, m.vParams(5, 9));
             TextView day = m.text(heading, dateHeading(date), 15, m.INK, true);
             day.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            String summary = m.journalSessions ? (end - start) + " 次 · " + formatHmCompact(minutes) : (end - start) + " 篇";
+            String summary = m.journalSessions ? (end - start) + " 次 · " + Store.formatSeconds(seconds) : (end - start) + " 篇";
             m.text(heading, summary, 12, m.SUB, true).setFontFeatureSettings("tnum");
             for (int i = start; i < Math.min(end, limit); i++) {
                 if (m.journalSessions) addSession(m, entries.get(i), hm, query);
@@ -657,8 +654,8 @@ public class TabAnalytics {
         if (!ref.isEmpty()) highlight(m, note, query);
         note.setPadding(0, m.dp(3), 0, 0);
 
-        int mins = sessionMinutes(s);
-        TextView dur = m.text(row, mins + " 分钟", 12.5f, m.ACCENT, true);
+        int secs = Store.seconds(s);
+        TextView dur = m.text(row, Store.formatSeconds(secs), 12.5f, m.ACCENT, true);
         dur.setFontFeatureSettings("tnum");
     }
 
@@ -669,9 +666,9 @@ public class TabAnalytics {
             if (task.optBoolean("done") && stamp > 0 && date.equals(Store.dateOf(stamp))) completed.add(task);
         }
         completed.sort((a,b) -> Long.compare(b.optLong("completedAt"), a.optLong("completedAt")));
-        int minutes = 0, notes = 0;
+        int seconds = 0, notes = 0;
         for (JSONObject session : sessions) {
-            if (date.equals(journalDate(session))) minutes += sessionMinutes(session);
+            if (date.equals(journalDate(session))) seconds += Store.seconds(session);
         }
         for (JSONObject entry : entries) if (date.equals(entry.optString("date"))) notes++;
         ScrollView scroll = new ScrollView(m);
@@ -680,10 +677,10 @@ public class TabAnalytics {
         sheet.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(20));
         scroll.addView(sheet);
         m.text(sheet, dateHeading(date), 19, m.INK, true);
-        String summary = "完成 " + completed.size() + " 项  ·  专注 " + Store.formatDurationCn(minutes) + "  ·  手记 " + notes + " 篇";
+        String summary = "完成 " + completed.size() + " 项  ·  专注 " + Store.formatSeconds(seconds) + "  ·  手记 " + notes + " 篇";
         m.text(sheet, summary, 13, m.SUB, false).setPadding(0, m.dp(8), 0, m.dp(14));
         String question = !completed.isEmpty() ? "做完哪件事时，你最有成就感？" :
-            minutes > 0 ? "这段专注里，你发现了什么？" : "这一天，有什么想留给自己？";
+            seconds > 0 ? "这段专注里，你发现了什么？" : "这一天，有什么想留给自己？";
         m.text(sheet, question, 16, m.INK, true).setPadding(0, 0, 0, m.dp(8));
         AlertDialog dialog = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, scroll, true, true);
         for (JSONObject task : completed) {
@@ -716,23 +713,23 @@ public class TabAnalytics {
                 doneTasks.add(t);
             }
         }
-        int focusMins = 0, focusCnt = 0;
+        int focusSeconds = 0, focusCnt = 0;
         ArrayList<String> sessionLines = new ArrayList<>();
         for (JSONObject s : Store.loadSessions(m)) {
             if (target.equals(journalDate(s))) {
-                int mins = sessionMinutes(s);
-                focusMins += mins;
+                int secs = Store.seconds(s);
+                focusSeconds += secs;
                 focusCnt++;
                 String stTitle = s.optString("taskTitle", "安静专注").trim();
                 if (!stTitle.isEmpty() && sessionLines.size() < 6) {
-                    sessionLines.add("• " + stTitle + "（" + mins + " 分钟）");
+                    sessionLines.add("• " + stTitle + "（" + Store.formatSeconds(secs) + "）");
                 }
             }
         }
         Store.GlobalStats gs = Store.computeGlobalStats(m, 0);
         StringBuilder sb = new StringBuilder();
         sb.append("一、今日专注脉络\n");
-        sb.append("专注 ").append(Store.formatDurationCn(focusMins))
+        sb.append("专注 ").append(Store.formatSeconds(focusSeconds))
             .append("（").append(focusCnt).append(" 次） · 已完成 ").append(doneTasks.size()).append(" 项待办");
         if (gs.streakDays > 0) sb.append(" · 连续坚持 ").append(gs.streakDays).append(" 天");
         sb.append("\n");
@@ -762,7 +759,7 @@ public class TabAnalytics {
                 .put("id", "")
                 .put("taskId", "daily_" + target)
                 .put("date", target)
-                .put("range", Store.formatRange(Math.max(15, focusMins)))
+                .put("range", Store.formatRange(Math.max(15, focusSeconds / 60)))
                 .put("topic", "觉察")
                 .put("mood", "平和")
                 .put("title", "今日复盘 · " + shortDay)
@@ -980,11 +977,11 @@ public class TabAnalytics {
     /** Spacious full-screen reflection editor for any Focus Session row */
     static void showSessionReflectionDialog(Main m, JSONObject s) {
         if (m.isFinishing() || m.isDestroyed()) return;
-        int mins = sessionMinutes(s);
+        int secs = Store.seconds(s);
         SpaciousWriter.Config cfg = new SpaciousWriter.Config();
         cfg.headerLabel = "专注心得 · " + s.optString("taskTitle", "安静专注");
         cfg.saveLabel = "保存心得";
-        cfg.subtitle = journalDate(s) + " · 专注 " + mins + " 分钟";
+        cfg.subtitle = journalDate(s) + " · 专注 " + Store.formatSeconds(secs);
         cfg.initialBody = s.optString("reflection", "");
         cfg.bodyHint = "在宽敞纸页上自由记录这段专注的状态、收获与下一步思路…";
         cfg.quickPrompts = new String[]{"专注状态", "主要推进", "灵感碎片", "下次微调"};

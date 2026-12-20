@@ -191,6 +191,9 @@ $probe = @'
    $workspaceButtons[1].PerformClick()
    if(!$script:focusRunning){throw 'Focus shortcut must start once and never pause a running timer'}
    $focusToggle.PerformClick()
+   if(!$focusEnd.Visible -or !$focusDrop.Visible -or $focus25.Visible){throw 'Paused session cannot be ended safely'}
+   [void](FinishFocus -Discard)
+   if((ReadMobileCollections).sessions.Count){throw 'Discard must not record a session'}
    $focus25.PerformClick()
    $tFltBtns[0].PerformClick()
    $quickTitle.Clear()
@@ -219,6 +222,20 @@ $probe = @'
    $ids = ($script:shown.id -join ',')
    $firstId=$script:shown[0].id
    $beforeCheck=[IO.File]::ReadAllText($db)
+   $focusToggle.PerformClick()
+   if($focusTitle.Text -cne '周五整理读书笔记' -or $focusNext.Text -notlike '*会议 & 复盘' -or $focusNext.Right -gt $focusMusic.Left -or $focusEnd.Right -gt $focusDrop.Left){throw 'Current or next focus obscured'}
+   Start-Sleep -Milliseconds 1100
+   $focusToggle.PerformClick()
+   $paused=$focusClock.Elapsed
+   $taskList.SelectedIndex=1
+   if($focusTitle.Text -cne '周五整理读书笔记' -or $script:focusRunning){throw 'Changing selection moved a paused timer'}
+   Start-Sleep -Milliseconds 1200
+   $focusEnd.PerformClick()
+   [void](FinishFocus)
+   $records=(ReadMobileCollections).sessions
+   if($records.Count -ne 1 -or $records[0].taskId -ne $firstId -or $records[0].durationSec -ne [Math]::Floor($paused.TotalSeconds) -or $focusKicker.Text -notlike '*今日*秒' -or !$focus25.Visible){throw 'Early finish lost, inflated or duplicated focus'}
+   $taskList.SelectedIndex=0
+   Write-Host 'FOCUS_EARLY_PASS'
    PointerEvent $taskList Down 52 30
    PointerEvent $taskList Move 52 84
    PointerEvent $taskList Up 52 30

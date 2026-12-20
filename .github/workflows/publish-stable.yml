@@ -71,9 +71,10 @@ jobs:
           gh run download "$build" --name Grow-Windows --dir win
           test -f win/Grow.cmd
           cmp win/Grow.cmd grow-personal/windows/Grow.cmd
-          test "$(find win/Music -name '*.mp3' | wc -l)" = 6
+          test "$(find win/Music -name '*.mp3' | wc -l)" = 8
+          cmp win/Music/MUSIC.txt grow-personal/MUSIC.txt
           for file in win/Music/*.mp3; do cmp "$file" "grow-personal/android/src/main/res/raw/$(basename "$file")"; done
-          (cd win && zip -q ../Grow-Windows.zip Grow.cmd Music/*.mp3)
+          (cd win && zip -q ../Grow-Windows.zip Grow.cmd Music/*.mp3 Music/MUSIC.txt)
           unzip -tq Grow-Windows.zip
           previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -101,13 +102,11 @@ jobs:
           jq -r .notes version.json > notes.md
           cat >> notes.md <<'NOTES'
 
-          **安卓工作台** 待办页点「布局」，选择默认、仅看任务或计划优先，也可逐张调整顺序、置顶和隐藏。点「应用布局」保存。
-          **接着做** 安卓勾选后留在原位置，在底部可撤销、写心得或开始下一项专注。Windows 点「查看下一项」临时查看，保留原来的计时状态。
-          **记录进展** 在重点或单项卡直接写进展。点新手记中的来源回到任务，查看这件事的相关手记。
-          **Windows 工作台** 左侧点「自定义」，最多放 3 个常用操作。用 Alt+1、Alt+2、Alt+3 调用。
-          **重新安排** 在「全部」或「今天」点「之前未完成」，点任务选择今天或明天。再次点击已选日期就能保留原计划。
+          **专注接力** 安卓点「接下来」预览下一项，结束后点「开始下一项」。Windows 同时显示当前和下一项。
+          **计时统计** 提前完成按实际时长保存，放弃不记。安卓在统计页点时长可查每次明细。
+          **画卷与音乐** 安卓可预览六种风景。两端内置八首离线器乐，详见仓库的音乐署名与授权。
 
-          **安卓** 下载 grow-android.apk。1.5 和 1.6 正式版可直接升级，请勿卸载。1.3 和预览版需导出备份后迁移。单张超过 2 MiB 的照片请另存，已有计划的日期会跳过。请核对照片、任务与通知权限后再停用旧版提醒。后续同签名新版本可在「我的 → 检查更新」安装。
+          **安卓** 下载 grow-android.apk。1.5 至 1.7 正式版可直接升级，请勿卸载。1.3 和预览版需导出备份后迁移。单张超过 2 MiB 的照片请另存，已有计划的日期会跳过。请核对照片、任务与通知权限后再停用旧版提醒。后续同签名新版本可在「我的 → 检查更新」安装。
           **Windows** 请先备份，关闭旧窗口，将 Grow-Windows.zip 完整解压到新文件夹，双击 Grow.cmd。单击标题临时查看，拖动标题排序，单击手记直接阅读。Alt + 左右方向键切换，Esc 返回清单。Ctrl+G 打开规划，Ctrl+R 写复盘。
           NOTES
           assets=(grow-android.apk Grow-Windows.zip version.json SHA256SUMS.txt)

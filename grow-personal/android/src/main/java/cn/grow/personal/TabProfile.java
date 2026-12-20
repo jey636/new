@@ -340,8 +340,7 @@ public class TabProfile {
         m.text(box, "当前默认：" + AmbientAudio.labelOf(m, curSound), 12, m.MUTED, false)
             .setPadding(0, 0, 0, m.dp(12));
 
-        // Section 1: 6 Offline Built-in Tracks
-        m.text(box, "离线内置精品 · 6 首（零流量即开即播）", 12.5f, m.SUB, true).setPadding(0, 0, 0, m.dp(8));
+        m.text(box, "离线专注推荐 · " + AmbientAudio.RECORDINGS.length + " 首", 12.5f, m.SUB, true).setPadding(0, 0, 0, m.dp(8));
         addMusicGrid(m, box, AmbientAudio.SOUNDS, 0, AmbientAudio.RECORDINGS.length, false, curSound, holder);
 
         // Section 2: 5 Curated Online Focus Tracks
@@ -374,6 +373,7 @@ public class TabProfile {
         m.text(box, "沉浸自然环境音 · 8 种", 12.5f, m.SUB, true).setPadding(0, m.dp(4), 0, m.dp(8));
         addMusicGrid(m, box, AmbientAudio.SOUNDS, AmbientAudio.RECORDINGS.length, AmbientAudio.SOUNDS.length, false, curSound, holder);
 
+        m.text(box, "离线曲目与授权\n" + AmbientAudio.CREDITS, 11, m.MUTED, false).setTextIsSelectable(true);
         Button done = m.styledButton(box, "完成", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 11, v -> {
             if (holder[0] != null) holder[0].dismiss();
         });

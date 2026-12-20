@@ -71,8 +71,8 @@ public class GrowWidget extends AppWidgetProvider {
         Store.GlobalStats gs = Store.computeGlobalStats(c, 0);
         ArrayList<JSONObject> active = TaskQueue.load(c, false);
         JSONObject topTask = active.isEmpty() ? null : active.get(0);
-        String titleTxt = gs.todayMins > 0
-            ? ("今日已专注 " + Store.formatDurationCn(gs.todayMins))
+        String titleTxt = gs.todaySec > 0
+            ? ("今日已专注 " + Store.formatSeconds(gs.todaySec))
             : "今日待开启专注";
         String metaTxt = "待办 " + active.size() + " 项 · 连续专注 " + gs.streakDays + " 天";
         String taskTxt = topTask != null

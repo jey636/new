@@ -9,14 +9,17 @@ import java.util.Random;
 /** Built-in focus sounds, curated online streams, and the offline soundscape renderer. */
 public class AmbientAudio {
     static final String DEFAULT_KEY = "waltz";
+    static final String CREDITS = "Bossa Antigua, Clear Air, Dream Culture, Deliberate Thought, Carefree, Nightdreams\nKevin MacLeod (incompetech.com)\nLicensed under Creative Commons Attribution 4.0\nhttps://creativecommons.org/licenses/by/4.0/\nOriginal audio, unchanged.\n\nChopin Waltz & Prelude — craftonautJP (CC0)\nhttps://github.com/craftonautJP/imperfect-piano-performances";
     static final String KEY_LOCAL = "local";
     static final String[][] SOUNDS = {
-        {DEFAULT_KEY, "圆舞曲", "钢琴", "2:44"},
-        {"prelude", "前奏曲", "钢琴", "1:19"},
-        {"rainy_sax", "雨中萨克斯", "爵士", "1:39"},
-        {"bamboo_moon", "竹间月", "东方", "2:51"},
-        {"deep_space", "深空", "氛围", "2:40"},
-        {"sunset_beats", "日落节拍", "轻节拍", "2:39"},
+        {DEFAULT_KEY, "圆舞曲", "阅读 · 钢琴", "2:44"},
+        {"prelude", "前奏曲", "复习 · 钢琴", "1:19"},
+        {"bossa_antigua", "海风波萨", "整理 · 爵士", "4:43"},
+        {"clear_air", "晴空微风", "写作 · 清新", "3:04"},
+        {"dream_culture", "梦境", "深读 · 氛围", "3:34"},
+        {"deliberate_thought", "慢思考", "编程 · 电子", "2:57"},
+        {"carefree", "轻快午后", "家务 · 弹拨", "3:25"},
+        {"nightdreams", "夜梦", "放松 · 冥想", "6:36"},
         {"rain", "雨声 · 清润", "自然音"},
         {"fire", "篝火噼啪", "暖夜音"},
         {"ocean", "夏日海滩", "自然音"},
@@ -28,8 +31,12 @@ public class AmbientAudio {
     };
 
     static final int[] RECORDINGS = {
-        R.raw.chopin_waltz, R.raw.chopin_prelude, R.raw.rainy_sax,
-        R.raw.bamboo_moon, R.raw.deep_space, R.raw.sunset_beats
+        R.raw.chopin_waltz, R.raw.chopin_prelude, R.raw.bossa_antigua,
+        R.raw.clear_air,
+        R.raw.dream_culture,
+        R.raw.deliberate_thought,
+        R.raw.carefree,
+        R.raw.nightdreams
     };
 
     /** Verified HTTPS royalty-free focus tracks (Kevin MacLeod / Incompetech, CC-BY 4.0). */

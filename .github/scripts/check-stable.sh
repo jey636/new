@@ -38,7 +38,7 @@ else
   test "$(printf '%s\n' "${previous_tag#v}" "$name" | sort -Vu | tail -1)" = "$name"
   test "$previous_tag" != "v$name"
 fi
-notes="1.7.0 待办页点「布局」可隐藏、排序或置顶卡片。完成待办后保留清单位置，可从底部直接专注下一项、写心得或撤销。任务卡直接记录进展，点手记的来源可回看任务和相关手记。1.5、1.6 正式版可覆盖升级。1.3 或预览版请先保存草稿，导出完整 JSON 备份，在新应用「我的 → 从旧版迁移」导入。1.3 定时工作需手动重建。"
+notes="1.8.0 待办和专注页可查看下一项。提前结束保留实际专注时长，暂停和休息不计入。安卓新增六种独立构图，更新离线音乐。1.5 至 1.7 正式版可覆盖升级。1.3 或预览版请先保存草稿，导出完整 JSON 备份，在新应用「我的 → 从旧版迁移」导入。1.3 定时工作需手动重建。"
 jq -n --arg name "$name" --argjson code "$code" --arg package "$stable" \
   --arg notes "$notes" --argjson size "$(stat -c %s "$current")" \
   --arg hash "$(sha256sum "$current" | cut -d' ' -f1)" --arg cert "$(cat "$tmp/new.sha")" \

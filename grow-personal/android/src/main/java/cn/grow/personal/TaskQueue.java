@@ -40,6 +40,19 @@ final class TaskQueue {
         return first;
     }
 
+    static JSONObject next(Context c, String currentId, int filter, String setId) {
+        String day = Store.todayDate();
+        JSONObject first = null;
+        boolean after = false;
+        for (JSONObject t : load(c, false)) {
+            if (!matches(t, filter, setId, day)) continue;
+            if (t.optString("id").equals(currentId)) { after = true; continue; }
+            if (after) return t;
+            if (first == null) first = t;
+        }
+        return first;
+    }
+
     static final int TODAY = 3;
 
     static boolean matches(JSONObject t, int filter, String setId, String day) {

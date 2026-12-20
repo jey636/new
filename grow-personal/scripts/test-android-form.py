@@ -150,7 +150,7 @@ def test_music():
     y = (top + bottom) // 2
     device("input", "swipe", left + (right-left)//4, y, (left+right)//2, y, 370)
     screenshot("focus-music.png")
-    for title in ("雨中萨克斯", "竹间月", "深空", "日落节拍"):
+    for title in ["海风波萨","晴空微风","梦境","慢思考","轻快午后","夜梦"]:
         press(**row(title))
         wait_for_music(True)
         assert locate(**row(title)).get("selected") == "true"
@@ -197,7 +197,7 @@ def test_music():
     press(text="放弃当前计时")
     locate(**row("新建待办"))
     wait_for_music(False)
-    print("FOCUS_MUSIC recordings=6 pause_resume=ok stop=ok switch=ok exit=ok", flush=True)
+    print("FOCUS_MUSIC recordings=8 pause_resume=ok stop=ok switch=ok exit=ok", flush=True)
 
 
 def test_experience():
@@ -370,6 +370,9 @@ def test_experience():
     press(text="结束")
     press(text="提前完成计时（记入本次专注）")
     locate(text="写心得")
+    saved, = [json.loads(x.text) for x in prefs("focus_sessions").findall("string")
+              if json.loads(x.text).get("taskId") == "quick_focus"]
+    assert 0 < saved["durationSec"] < 60, saved
     press(text="结束")
     press(text="统计")
     for label in ("近 7 天", "近 30 天", "今天"):
@@ -378,6 +381,7 @@ def test_experience():
     screenshot("statistics.png")
     press(**row("查看专注明细"))
     locate(text="专注明细")
+    assert any(f'{saved["durationSec"]} 秒' in n.get("text", "") for n in screen().iter("node"))
     press(text="关闭")
     press(text="待办")
     locate(**row("快捷菜单"))

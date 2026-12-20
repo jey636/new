@@ -293,6 +293,15 @@ def deck():
         return {r["id"]: r for r in records("tasks")}
     first, second = "深度阅读与批注整理", "安静伸展与十分钟深呼吸"
     before = snapshot()
+    ui.press(**ui.row("收起接下来的待办"))
+    assert ui.find(ui.screen(), **ui.row("标记完成 " + second)) is None
+    ui.locate(**ui.row("开始专注 " + first))
+    ui.press(**ui.row("切换到清单视图"))
+    ui.locate(**ui.row("标记完成 " + second))
+    ui.press(**ui.row("切换到重点视图"))
+    ui.press(**ui.row("展开接下来的待办"))
+    ui.locate(**ui.row("标记完成 " + second))
+    assert snapshot() == before
     ui.press(**ui.row("切换到清单视图"))
     def swipe_title(title, start, end, vertical=0):
         node = ui.locate(text=title)

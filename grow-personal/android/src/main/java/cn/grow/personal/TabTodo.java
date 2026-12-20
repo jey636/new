@@ -288,15 +288,27 @@ public class TabTodo {
                 addScenicTaskCard(m, surface, lead, false, minutesById.getOrDefault(lead.optString("id"), 0));
             }
 
-            if (!singleMode && active.size() > start) {
-                if (!listMode) {
-                    LinearLayout next = new LinearLayout(m);
-                    next.setGravity(Gravity.CENTER_VERTICAL);
-                    m.page.addView(next, m.vParams(3, 8));
-                    m.text(next, "接下来  " + (active.size() - 1), 15, m.INK, true)
-                        .setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-                    m.text(next, "右滑完成 · 左滑排期", 12, m.SUB, false);
-                }
+            boolean folded = !listMode && Store.settingsDb(m).getBoolean("foldQueue", false);
+            if (!singleMode && active.size() > start && !listMode) {
+                LinearLayout next = new LinearLayout(m);
+                next.setGravity(Gravity.CENTER_VERTICAL);
+                next.setMinimumHeight(m.dp(48));
+                next.setBackground(m.ripple(folded ? m.RECESSED : 0, 0, 14, 0x16808080));
+                next.setPadding(m.dp(8), m.dp(4), m.dp(8), m.dp(4));
+                m.page.addView(next, m.vParams(0, 6));
+                TextView label = m.text(next, "接下来  " + (active.size() - 1), 15, m.INK, true);
+                label.setSingleLine(true);
+                label.setEllipsize(TextUtils.TruncateAt.END);
+                label.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+                m.text(next, folded ? "展开  ﹀" : slim ? "收起  ︿" : "右滑完成 · 左滑排期    ︿", 12, m.SUB, false);
+                next.setContentDescription(folded ? "展开接下来的待办" : "收起接下来的待办");
+                next.setOnClickListener(v -> {
+                    Store.settingsDb(m).edit().putBoolean("foldQueue", !folded).apply();
+                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    m.home();
+                });
+            }
+            if (!singleMode && active.size() > start && !folded) {
                 LinearLayout rows = new LinearLayout(m);
                 rows.setOrientation(LinearLayout.VERTICAL);
                 QueueDrag drag = listMode && active.size() > 1 ? new QueueDrag(m, active) : null;

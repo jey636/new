@@ -63,8 +63,12 @@ public class Main extends Activity {
         int y = returnScroll;
         returnScroll = -1;
         home();
-        activeScroll.post(() -> {
-            if (tab == 0 && returnScroll < 0) activeScroll.scrollTo(0, y);
+        activeScroll.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                activeScroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (tab == 0 && returnScroll < 0) activeScroll.scrollTo(0, y);
+                return true;
+            }
         });
     }
     int setsSubTab = 0; // 0=待办集, 1=待领池

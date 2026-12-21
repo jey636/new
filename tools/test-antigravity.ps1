@@ -17,11 +17,11 @@ class Mock {
             Console.WriteLine("-p, --print --new-project --disable-slash-commands --print-timeout");
             return 0;
         }
-        if (Directory.GetFileSystemEntries(".").Length != 0 || a.Length != 6 ||
-            a[0] != "-p" || a[2] != "--new-project" || a[3] != "--print-timeout" ||
-            a[4] != "120s" || a[5] != "--disable-slash-commands") return 19;
+        if (Directory.GetFileSystemEntries(".").Length != 0 || a.Length != 5 ||
+            a[0] != "-p" || a[2] != "--print-timeout" ||
+            a[3] != "120s" || a[4] != "--disable-slash-commands") return 19;
         if (a[1] == "只回复 OK") {
-            Console.WriteLine("OK");
+            Console.WriteLine(Environment.GetEnvironmentVariable("GROW_TEST_BAD_REPLY") == "1" ? "not OK" : "OK");
             return 0;
         }
         if (a[1].Contains("JSON")) return 11;
@@ -40,6 +40,12 @@ class Mock {
     $checked = @(& $client -Check)
     if ($checked[0] -notlike 'AGY_CLI_OK *' -or $checked.Count -ne 2) { throw 'Bad local probe' }
     if ((& $client -Probe) -cne 'AGY_PROBE_OK') { throw 'No exact OK' }
+    try {
+        $env:GROW_TEST_BAD_REPLY = "1"
+        $badProbe = $false
+        try { & $client -Probe } catch { $badProbe = $_.Exception.Message.Contains('未收到预期') }
+        if (!$badProbe) { throw 'Failed to reject a non-OK probe' }
+    } finally { Remove-Item Env:GROW_TEST_BAD_REPLY -ErrorAction SilentlyContinue }
     $reports = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'GrowReview'
     $old = @(Get-ChildItem -LiteralPath $reports -Filter 'review-*.txt' -ErrorAction SilentlyContinue | ForEach-Object FullName)
     $result = & $client -SaveReport

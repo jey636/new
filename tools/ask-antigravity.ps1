@@ -46,10 +46,10 @@ try {
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
     $helpText = (& $exe --help | Out-String)
     if ($LASTEXITCODE -ne 0 -or $helpText -notmatch '(?m)(?:^|\s)-p(?:,|\s)' -or
-        $helpText -notmatch '--print-timeout\b' -or $helpText -notmatch '--new-project\b') {
-        throw '当前 agy.exe 不支持所需的单次调用、临时项目或超时参数。可用 -Preview 查看任务。'
+        $helpText -notmatch '--print-timeout\b') {
+        throw '当前 agy.exe 不支持所需的单次调用或超时参数。可用 -Preview 查看任务。'
     }
-    $flags = @('--new-project', '--print-timeout', '120s')
+    $flags = @('--print-timeout', '120s')
     if ($helpText -match '--disable-slash-commands\b') { $flags += '--disable-slash-commands' }
     if ($Check) {
         Write-Output "AGY_CLI_OK $exe"

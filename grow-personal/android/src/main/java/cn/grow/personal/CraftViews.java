@@ -2102,6 +2102,75 @@ public class CraftViews {
     }
 
     /** Clean 1-Tap Frosted Glass Action Picker Sheet (replaces stock AlertDialog.setItems) */
+    static AlertDialog scenePicker(Activity m, Themes th, boolean glass, int selected, java.util.function.IntConsumer choose) {
+        ScrollView scroll = new ScrollView(m);
+        LinearLayout sheet = new LinearLayout(m);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(m, 14), 0, dp(m, 14), dp(m, 18));
+        scroll.addView(sheet);
+        AlertDialog picker = CraftViews.createGlassSheet(m, th, glass, scroll, true, true);
+        LinearLayout head = new LinearLayout(m);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        sheet.addView(head);
+        TextView heading = new TextView(m);
+        heading.setText("选择画卷");
+        heading.setTextSize(18);
+        heading.setTextColor(th.ink);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        head.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView cancel = new TextView(m);
+        cancel.setText("取消");
+        cancel.setTextColor(th.sub);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setOnClickListener(v -> picker.dismiss());
+        head.addView(cancel, new LinearLayout.LayoutParams(dp(m, 60), dp(m, 44)));
+        int columns = m.getResources().getConfiguration().screenWidthDp >= 520 ? 3 : 2;
+        for (int row = 0; row < Themes.SCENES.length; row += columns) {
+            LinearLayout line = new LinearLayout(m);
+            sheet.addView(line);
+            line.setPadding(0, dp(m, 6), 0, dp(m, 4));
+            for (int col = 0; col < columns; col++) {
+                int i = row + col;
+                LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -2, 1);
+                if (col > 0) size.leftMargin = dp(m, 8);
+                if (i >= Themes.SCENES.length) {
+                    line.addView(new View(m), size);
+                    continue;
+                }
+                Themes.Scene scene = Themes.sceneAt(i);
+                boolean current = scene == Themes.sceneAt(selected);
+                LinearLayout tile = new LinearLayout(m);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setColor(current ? th.accentSoft : th.recessed);
+                bg.setCornerRadius(dp(m, 16));
+                if (current) bg.setStroke(dp(m, 2), th.accent);
+                tile.setBackground(bg);
+                attachPressScale(tile);
+                tile.setPadding(dp(m, 4), dp(m, 4), dp(m, 4), 0);
+                tile.setSelected(current);
+                tile.setContentDescription("画卷 " + scene.name);
+                tile.setOnClickListener(v -> {
+                    picker.dismiss();
+                    if (!current) choose.accept(i);
+                });
+                View image = new View(m);
+                image.setBackground(new CraftViews.ScenicCardDrawable(scene, dp(m, 13)));
+                tile.addView(image, new LinearLayout.LayoutParams(-1, dp(m, 88)));
+                TextView caption = new TextView(m);
+                caption.setText((current ? "✓  " : "") + scene.name);
+                caption.setTextSize(13);
+                caption.setTextColor(current ? th.accent : th.ink);
+                if (current) caption.setTypeface(Typeface.DEFAULT_BOLD);
+                tile.addView(caption);
+                caption.setGravity(Gravity.CENTER);
+                caption.setMinHeight(dp(m, 36));
+                line.addView(tile, size);
+            }
+        }
+        return picker;
+    }
+
     static AlertDialog createGlassMenu(Activity act, Themes th, boolean liquidGlass, String title, String[] items, int selectedIdx, OnIndexPick cb) {
         ScrollView sv = new ScrollView(act);
         LinearLayout box = new LinearLayout(act);

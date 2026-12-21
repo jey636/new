@@ -840,53 +840,7 @@ public class TabTodo {
 
     static void pickScene(Main m, int selected, java.util.function.IntConsumer choose) {
         if (m.isFinishing() || m.isDestroyed()) return;
-        ScrollView scroll = new ScrollView(m);
-        LinearLayout sheet = new LinearLayout(m);
-        sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setPadding(m.dp(14), 0, m.dp(14), m.dp(18));
-        scroll.addView(sheet);
-        AlertDialog picker = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, scroll, true, true);
-        LinearLayout head = new LinearLayout(m);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        sheet.addView(head, m.vParams(0, 6));
-        m.text(head, "选择画卷", 18, m.INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        m.styledButton(head, "取消", 0, m.SUB, 0, 12, 10, 8, v -> picker.dismiss()).setMinimumHeight(m.dp(44));
-        int columns = m.getResources().getConfiguration().screenWidthDp >= 520 ? 3 : 2;
-        for (int row = 0; row < Themes.SCENES.length; row += columns) {
-            LinearLayout line = new LinearLayout(m);
-            sheet.addView(line, m.vParams(0, 10));
-            for (int col = 0; col < columns; col++) {
-                int i = row + col;
-                LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -2, 1);
-                if (col > 0) size.leftMargin = m.dp(8);
-                if (i >= Themes.SCENES.length) {
-                    line.addView(new View(m), size);
-                    continue;
-                }
-                Themes.Scene scene = Themes.sceneAt(i);
-                boolean current = scene == Themes.sceneAt(selected);
-                LinearLayout tile = new LinearLayout(m);
-                tile.setOrientation(LinearLayout.VERTICAL);
-                tile.setBackground(m.ripple(current ? m.ACCENT_SOFT : m.RECESSED, current ? m.ACCENT : 0, 16, 0x20808080));
-                tile.setPadding(m.dp(4), m.dp(4), m.dp(4), 0);
-                tile.setSelected(current);
-                tile.setContentDescription("画卷 " + scene.name);
-                tile.setOnClickListener(v -> {
-                    picker.dismiss();
-                    if (!current) choose.accept(i);
-                });
-                View image = new View(m);
-                image.setBackground(new CraftViews.ScenicCardDrawable(scene, m.dp(13)));
-                tile.addView(image, new LinearLayout.LayoutParams(-1, m.dp(88)));
-                TextView caption = m.text(tile, (current ? "✓  " : "") + scene.name, 13, current ? m.ACCENT : m.INK, true);
-                caption.setGravity(Gravity.CENTER);
-                caption.setMinHeight(m.dp(36));
-                caption.setLayoutParams(m.vParams(0, 0));
-                line.addView(tile, size);
-            }
-        }
-        // An editor or task detail sheet may still be open underneath.
-        picker.show();
+        CraftViews.scenePicker(m, m.th, m.liquidGlass, selected, choose).show();
     }
 
     private static boolean saveScene(Main m, JSONObject task, int selected) {

@@ -213,6 +213,22 @@ def test_experience():
     locate(text="素雅极简纸本")
     print("UX_CHECK settings=ok", flush=True)
 
+    for _ in range(6):
+        if find(screen(), **row("选择默认专注音乐")) is not None:
+            break
+        device("input", "swipe", 480, 1770, 480, 1000, 420)
+    press(**row("选择默认专注音乐"))
+    for name in ("海风波萨", "梦境"):
+        press(**row("试听 " + name))
+        wait_for_music(True)
+        assert locate(**row("试听 " + name)).get("selected") == "true"
+        assert prefs("settings").find("string[@name='ambientSound']").text == "waltz"
+    screenshot("music-library.png")
+    press(text="设为默认")
+    wait_for_music(False)
+    assert prefs("settings").find("string[@name='ambientSound']").text == "dream_culture"
+    print("MUSIC_LIBRARY_OK preview switch explicit_save", flush=True)
+
     press(text="手记")
     press(text="＋ 写手记")
     press(**row("手记正文"))

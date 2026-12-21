@@ -215,6 +215,8 @@ public class FocusActivity extends Activity {
         btnMode.setOnClickListener(v -> {
             if (finished || restMode) return;
             boolean wasRunning = running;
+            if (wasRunning) syncClockFromElapsed();
+            if (finished) return;
             if (wasRunning) pauseTimer();
             countUpMode = !countUpMode;
             if (countUpMode) {
@@ -233,22 +235,28 @@ public class FocusActivity extends Activity {
         top.addView(btnMode, modeLp);
 
         TextView sceneBtn = glassChip("画卷 · " + Themes.sceneAt(sceneIdx).name);
+        sceneBtn.setContentDescription("选择专注画卷");
         sceneBtn.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            sceneIdx = (sceneIdx + 1) % Themes.SCENES.length;
-            sceneBtn.setText("画卷 · " + Themes.sceneAt(sceneIdx).name);
-            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                View veil = new View(this);
-                veil.setBackground(root.getBackground());
-                veil.setClickable(false);
-                veil.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                root.setBackground(new CraftViews.FullSceneDrawable(Themes.sceneAt(sceneIdx)));
-                root.addView(veil, 0, new FrameLayout.LayoutParams(-1, -1));
-                veil.animate().alpha(0f).setDuration(320).setInterpolator(CraftViews.CALM_EASE)
-                    .withEndAction(() -> root.removeView(veil)).start();
-            } else {
-                root.setBackground(new CraftViews.FullSceneDrawable(Themes.sceneAt(sceneIdx)));
-            }
+            AlertDialog picker = CraftViews.scenePicker(this, Themes.byKey(Store.getThemeKey(this)),
+                    Store.isLiquidGlass(this), sceneIdx, selected -> {
+                sceneIdx = selected;
+                sceneBtn.setText("画卷 · " + Themes.sceneAt(sceneIdx).name);
+                if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    View veil = new View(this);
+                    veil.setBackground(root.getBackground());
+                    veil.setClickable(false);
+                    veil.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                    root.setBackground(new CraftViews.FullSceneDrawable(Themes.sceneAt(sceneIdx)));
+                    root.addView(veil, 0, new FrameLayout.LayoutParams(-1, -1));
+                    veil.animate().alpha(0f).setDuration(320).setInterpolator(CraftViews.CALM_EASE)
+                        .withEndAction(() -> root.removeView(veil)).start();
+                } else {
+                    root.setBackground(new CraftViews.FullSceneDrawable(Themes.sceneAt(sceneIdx)));
+                }
+            });
+            trackDialog(picker);
+            picker.show();
         });
         CraftViews.attachPressScale(sceneBtn);
         sceneBtn.setSingleLine(true);
@@ -461,17 +469,22 @@ public class FocusActivity extends Activity {
         });
 
         dockIconAction(bar, new CraftViews.ActionGlyphView(this, "reset", Color.WHITE), "重置", v -> {
-            finished = false;
-            restMode = false;
-            savedSession = null;
-            tvQuote.setText(QUOTES[quoteIdx]);
-            ring.setContentDescription(null);
-            pauseTimer();
-            sessionStartMs = activeMs = 0L;
-            totalSec = focusMins * 60;
-            remainSec = totalSec;
-            elapsedCountUpSec = 0;
-            syncUI();
+            if (restMode || finished || sessionStartMs == 0L) {
+                resetTimer();
+                return;
+            }
+            AlertDialog confirm = CraftViews.createGlassMenu(this, Themes.byKey(Store.getThemeKey(this)),
+                    Store.isLiquidGlass(this), "重置前保留这段专注吗？",
+                    new String[]{"记录并重置", "放弃并重置", "继续专注"}, -1, which -> {
+                if (finished || which == 2) return;
+                if (which == 0) {
+                    completeSession();
+                    if (savedSession == null) return;
+                }
+                resetTimer();
+            });
+            trackDialog(confirm);
+            confirm.show();
         });
 
         dockIconAction(bar, new CraftViews.ActionGlyphView(this, "stop", Color.WHITE), "结束", v -> {
@@ -579,8 +592,21 @@ public class FocusActivity extends Activity {
         remainSec = nextRemain;
         totalSec = Math.max(remainSec, totalSec + appliedDelta);
         focusMins = Math.max(1, Math.round(totalSec / 60f));
-        if (running) targetEndElapsedMs = SystemClock.elapsedRealtime() + remainSec * 1000L;
+        if (running) targetEndElapsedMs = SystemClock.elapsedRealtime() + remainSec * 1000L - activeMillis() % 1000L;
         if (ring != null) ring.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        syncUI();
+    }
+
+    void resetTimer() {
+        pauseTimer();
+        finished = restMode = false;
+        savedSession = null;
+        tvQuote.setText(QUOTES[quoteIdx]);
+        ring.setContentDescription(null);
+        sessionStartMs = activeMs = 0L;
+        totalSec = remainSec = focusMins * 60;
+        elapsedCountUpSec = 0;
+        btnMode.setText(countUpMode ? "正计时" : "倒计时");
         syncUI();
     }
 
@@ -588,6 +614,7 @@ public class FocusActivity extends Activity {
         finished = false;
         restMode = true;
         countUpMode = false;
+        btnMode.setText("倒计时");
         totalSec = 5 * 60;
         remainSec = totalSec;
         startTimer();
@@ -608,7 +635,7 @@ public class FocusActivity extends Activity {
         if (countUpMode && !restMode) {
             countUpBaseElapsedMs = resumedAt - activeMs;
         } else {
-            targetEndElapsedMs = SystemClock.elapsedRealtime() + remainSec * 1000L;
+            targetEndElapsedMs = resumedAt + remainSec * 1000L - (restMode ? 0L : activeMs % 1000L);
         }
         running = true;
         if (soundOn) focusAudio.play(soundKey);

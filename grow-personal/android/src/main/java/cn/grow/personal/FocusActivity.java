@@ -511,9 +511,11 @@ public class FocusActivity extends Activity {
         String detail = nextTask.optString("title") + "\n" + nextTask.optString("topic", "专注") + "  ·  " + mins + " 分钟";
         if (nextTask.optBoolean("hasDeadline", true) && nextTask.optLong("end") > 0)
             detail += "\n截止 " + Main.time(nextTask.optLong("end"));
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("接下来").setMessage(detail)
-                .setNegativeButton("关闭", null);
-        if (finished && savedSession != null) b.setPositiveButton("开始下一项", (d, w) -> {
+        boolean canStart = finished && savedSession != null;
+        String[] actions = canStart ? new String[]{"开始下一项", "关闭"} : new String[]{"关闭"};
+        AlertDialog dialog = CraftViews.createGlassMenu(this, Themes.byKey(Store.getThemeKey(this)),
+                Store.isLiquidGlass(this), "接下来\n" + detail, actions, -1, choice -> {
+            if (!canStart || choice != 0) return;
             Intent next = new Intent(getIntent())
                 .putExtra("taskId", nextTask.optString("id"))
                 .putExtra("taskTitle", nextTask.optString("title"))
@@ -523,7 +525,6 @@ public class FocusActivity extends Activity {
             startActivity(next);
             finish();
         });
-        AlertDialog dialog = b.create();
         trackDialog(dialog);
         dialog.show();
     }

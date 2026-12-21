@@ -1,0 +1,32 @@
+name: Design reference check
+on:
+  workflow_dispatch:
+    inputs:
+      post:
+        description: 'Optional public X status ID or URL'
+        type: string
+        required: false
+  push:
+    branches: [qa/sources-190]
+permissions:
+  contents: read
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+      - run: python3 tools/test_design_sources.py
+      - name: Read public design feeds
+        env:
+          POST: ${{ inputs.post }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$POST" ]]; then
+            python3 tools/design_sources.py --design -- "$POST"
+          else
+            python3 tools/design_sources.py --design 2121247896918253875
+          fi

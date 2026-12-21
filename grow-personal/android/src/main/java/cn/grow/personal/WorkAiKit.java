@@ -311,7 +311,10 @@ public class WorkAiKit {
                                     m.home();
                                 } catch (Exception e) { m.note(e.getMessage()); }
                             } else if (w == 1) {
-                                Store.deleteWorkAuditItem(m, it.optString("id"));
+                                if (!Store.deleteWorkAuditItem(m, it.optString("id"))) {
+                                    m.note("删除未能保存，请检查存储空间");
+                                    return;
+                                }
                                 renderRef[0].run();
                             }
                         });
@@ -339,8 +342,8 @@ public class WorkAiKit {
         final AlertDialog dlg = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
         final boolean[] includeNotes = {false};
 
-        m.text(box, "同事对照单预览（白名单脱敏）", 18, m.INK, true);
-        m.text(box, "默认仅导出环节名、耗时与工具类别，自动隔离个人手记、日程与私密备注。", 12f, m.SUB, false)
+        m.text(box, "同事对照单预览", 18, m.INK, true);
+        m.text(box, "默认只列出环节、程度和时间。分享前请检查环节名是否含有私人信息。", 12f, m.SUB, false)
             .setPadding(0, m.dp(4), 0, m.dp(10));
 
         final TextView preview = new TextView(m);
@@ -351,13 +354,13 @@ public class WorkAiKit {
         preview.setBackground(m.round(m.RECESSED, m.HAIRLINE, 12));
         preview.setPadding(m.dp(12), m.dp(10), m.dp(12), m.dp(10));
 
-        final Button toggleNote = m.styledButton(box, "○ 附带补充说明（当前已隐藏备注）", m.RECESSED, m.SUB, 0, 10, 12, 8, null);
+        final Button toggleNote = m.styledButton(box, "○ 附带原因、工具和备注", m.RECESSED, m.SUB, 0, 10, 12, 8, null);
         toggleNote.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         toggleNote.setLayoutParams(m.vParams(0, 8));
 
         Runnable refreshText = () -> {
             preview.setText(Store.buildColleagueComparisonText(allItems, Store.todayDate(), includeNotes[0]));
-            toggleNote.setText(includeNotes[0] ? "✓ 已附带补充说明（分享前请核对是否含敏感信息）" : "○ 附带补充说明（当前已隐藏备注）");
+            toggleNote.setText(includeNotes[0] ? "✓ 已附带原因、工具和备注，点击隐藏" : "○ 附带原因、工具和备注");
             toggleNote.setTextColor(includeNotes[0] ? m.AMBER_INK : m.SUB);
             toggleNote.setBackground(m.round(includeNotes[0] ? m.AMBER_BG : m.RECESSED, 0, 10));
         };

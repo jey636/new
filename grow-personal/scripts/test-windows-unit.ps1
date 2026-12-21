@@ -398,10 +398,13 @@ if (`$env:GROW_ANDROID_BACKUP) {
   }
   Write-Host 'ANDROID_PLAN_WINDOWS_PASS midnight=OK goals=2 links=OK'
   `$repeat = InspectBackupFile `$env:GROW_ANDROID_BACKUP
+  if (`$export.workAudit.Count -ne 2 -or `$repeat.newWorkAudit.Count -ne 0 -or `$repeat.skipWorkAudit -ne 2) { throw 'Android work ledger roundtrip failed' }
+  if ((GetById `$export.workAudit 'wa-35').note -cne '记录35' -or (GetById `$export.workAudit 'wa-15').weeklyMins -ne 15) { throw 'Android work ledger details changed' }
   if (`$repeat.newPlans.Count -or `$repeat.newGoals.Count) { throw 'Repeated Android plans' }
   if (`$repeat.newTasks.Count -ne 0 -or `$repeat.skipTasks -ne `$stored.Count -or `$repeat.newExps.Count -ne 0) { throw 'Repeat import produced duplicates' }
   [void](CommitBackupImport `$repeat)
   if (@(Records).Count -ne `$stored.Count) { throw 'Repeat import changed task count' }
+  WriteWorkAudit @()
   Write-Host "ANDROID_WINDOWS_PASS tasks=`$(`$stored.Count) same_title=2 repeat_added=0 attachment=OK"
 }
 Remove-Item -LiteralPath (Join-Path `$dir 'mobile-collections.json') -ErrorAction SilentlyContinue
@@ -521,17 +524,24 @@ Write-Host 'WIN_PHOTOS_OK collision=renamed missing=detached identical=reused st
 if(`$waLoaded.Count -ne 2){throw 'WorkAudit save/load count mismatch'}
 `$sheetSafe=FormatColleagueComparisonText `$waLoaded `$waDay `$false
 `$sheetWithNote=FormatColleagueComparisonText `$waLoaded `$waDay `$true
-if(`$sheetSafe -notmatch '跨表手工对账' -or `$sheetSafe -notmatch '日报汇总' -or `$sheetSafe -match '内部项目甲'){throw 'Colleague sheet leaked private note or missed stage'}
-if(`$sheetWithNote -notmatch '内部项目甲'){throw 'Explicit note toggle did not include note'}
+if(`$sheetSafe -notmatch '跨表手工对账' -or `$sheetSafe -notmatch '日报汇总' -or `$sheetSafe -match '内部项目甲|多系统导出字段不一致|PowerShell 定时脚本'){throw 'Colleague sheet leaked private note or missed stage'}
+if(`$sheetWithNote -notmatch '内部项目甲' -or `$sheetWithNote -notmatch '多系统导出字段不一致' -or `$sheetWithNote -notmatch 'PowerShell 定时脚本'){throw 'Explicit note toggle did not include note'}
+[void](SaveWorkAuditItem ([pscustomobject]@{id='wa_u3';date=`$waDay;kind='draining';stage='跨表手工对账';weeklyMins=25;note='第二次'}))
 `$waBk=Join-Path `$dir 'wa-backup.json'
 [void](ExportBackupToFile `$waBk)
 WriteWorkAudit @()
 if(@(LoadWorkAudit).Count -ne 0){throw 'WorkAudit clear failed'}
 `$waPlan=InspectBackupFile `$waBk
-if(`$waPlan.newWorkAudit.Count -ne 2 -or [IO.File]::ReadAllText((WorkAuditPath)) -ne '[]'){throw 'WorkAudit preview mutated file or missed entries'}
+if(`$waPlan.newWorkAudit.Count -ne 3 -or [IO.File]::ReadAllText((WorkAuditPath)) -ne '[]'){throw 'WorkAudit preview mutated file or missed entries'}
 [void](CommitBackupImport `$waPlan)
 `$waAgain=InspectBackupFile `$waBk
-if(@(LoadWorkAudit).Count -ne 2 -or `$waAgain.newWorkAudit.Count -ne 0 -or `$waAgain.skipWorkAudit -ne 2){throw 'WorkAudit roundtrip or dedup failed'}
+if(@(LoadWorkAudit).Count -ne 3 -or `$waAgain.newWorkAudit.Count -ne 0 -or `$waAgain.skipWorkAudit -ne 3){throw 'WorkAudit roundtrip or dedup failed'}
+`$legacyRow=[pscustomobject]@{date=`$waDay;kind='draining';stage='跨表手工对账';weeklyMins=25;note='第二次'}
+`$different=[pscustomobject]@{date=`$waDay;kind='draining';stage='跨表手工对账';weeklyMins=25;note='另一次'}
+@{workAudit=@(`$legacyRow,`$different,`$different)} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath `$waBk -Encoding UTF8
+`$waNoId=InspectBackupFile `$waBk
+if(`$waNoId.newWorkAudit.Count -ne 1 -or `$waNoId.skipWorkAudit -ne 2){throw 'ID-less work audit dedup failed'}
+Write-Host 'WORK_LEDGER_PASS same_stage=3 legacy=OK private_fields=hidden'
 Write-Host 'WIN_UNIT_INNER_OK'
 "@
 

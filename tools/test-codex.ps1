@@ -9,7 +9,8 @@ $preview = @(& $ask -Preview -Topic All)
 if ($preview.Count -ne 4 -or $preview[0] -notmatch '服务条款' -or $preview[2] -notmatch '同事对照') {
     throw 'Preview output missing policy notice or topics'
 }
-$collabPreview = @(& $collab -Preview -SkipLocalChecks -Topic WorkLedger)
+$collabPreview = @(& $collab -Preview -SkipLocalChecks -Topic WorkLedger -IncludeAntigravity)
+if (($collabPreview -join ' ') -notmatch 'Antigravity · 仅发送预设议题.*\[WorkLedger\].*同名记录') { throw 'Missing Antigravity topic preview' }
 if (($collabPreview -join "`n") -notmatch 'LOCAL_CHECKS UNIT=SKIPPED' -or ($collabPreview -join "`n") -notmatch '训练数据设置') {
     throw 'Collab preview missing local status or pre-use policy checklist'
 }
@@ -26,6 +27,8 @@ if (!$collabUnconfirmed) { throw 'collab-review must block calls when -ConfirmDa
 # 3. Sensitive-payload redaction gate (plain & Base64 secrets, paths, emails, raw backups)
 $b64Secret = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('token=sk-proj-1234567890abcdefghij'))
 $badSamples = @(
+    'Cookie: name=example',
+    'password: example',
     '测试密钥 sk-proj-1234567890abcdefghij',
     '令牌 ghp_1234567890abcdefghij123456',
     '路径 C:\Users\alice\Documents\diary.json',
@@ -35,7 +38,7 @@ $badSamples = @(
 )
 foreach ($sample in $badSamples) {
     $blocked = $false
-    try { & $ask -CustomBrief $sample -ConfirmDataPolicy } catch { $blocked = $_.Exception.Message.Contains('输入安全门禁已拦截') }
+    try { & $ask -CustomBrief $sample -Preview } catch { $blocked = $_.Exception.Message.Contains('输入安全门禁已拦截') }
     if (!$blocked) { throw "Sensitive payload was not blocked: $sample" }
 }
 
@@ -59,6 +62,15 @@ using System.Text;
 
 class CodexMock {
     static int Main(string[] a) {
+        if (a.Length == 1 && a[0] == "--help") {
+            Console.WriteLine("-p, --print --print-timeout");
+            return 0;
+        }
+        if (a.Length == 4 && a[0] == "-p" && a[1].Contains("同名记录") &&
+            a[2] == "--print-timeout" && a[3] == "120s") {
+            Console.WriteLine("AGY_LEDGER_REVIEW");
+            return 0;
+        }
         if (a.Length == 2 && a[0] == "exec" && a[1] == "--help") {
             Console.WriteLine("--ephemeral --skip-git-repo-check -o, --output-last-message");
             return 0;
@@ -76,6 +88,14 @@ class CodexMock {
 
         string prompt = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8).ReadToEnd();
         if (!prompt.Contains("向内生长")) return 24;
+        if (prompt.Contains("FORCE_INVISIBLE")) {
+            File.WriteAllText(a[8], ((char)27).ToString(), new UTF8Encoding(false));
+            return 0;
+        }
+        if (prompt.Contains("AGY_LEDGER_REVIEW") && prompt.Contains("精简卡片")) {
+            File.WriteAllText(a[8], "BOTH_REVIEWS_RECEIVED", new UTF8Encoding(false));
+            return 0;
+        }
         if (prompt.Contains("FORCE_EXIT_17")) {
             Console.Error.WriteLine("mock failure");
             return 17;
@@ -84,7 +104,7 @@ class CodexMock {
             File.WriteAllText(a[8], "   \r\n", new UTF8Encoding(false));
             return 0;
         }
-        File.WriteAllText(a[8], "精简卡片 $(throw 'must never execute') " + (char)27 + "通过", new UTF8Encoding(false));
+        File.WriteAllText(a[8], "精简卡片 $(throw 'must never execute') " + (char)27 + "通过" + new string('a', 700), new UTF8Encoding(false));
         return 0;
     }
 }
@@ -105,7 +125,7 @@ class CodexMock {
     if ((Get-Location).ProviderPath -ne $beforeCwd) { throw 'Working directory leaked after ask-codex' }
 
     # Non-zero exit and empty output fail closed
-    foreach ($badBrief in @('FORCE_EXIT_17', 'FORCE_EMPTY_REPLY')) {
+    foreach ($badBrief in @('FORCE_EXIT_17', 'FORCE_EMPTY_REPLY', 'FORCE_INVISIBLE')) {
         $failedClosed = $false
         try { & $ask -CustomBrief $badBrief -ConfirmDataPolicy } catch { $failedClosed = $true }
         if (!$failedClosed) { throw "Expected failure for $badBrief" }
@@ -117,6 +137,13 @@ class CodexMock {
     if ($joinedCollab -notmatch '第 1 轮' -or $joinedCollab -notmatch '第 2 轮' -or $joinedCollab -match [char]27) {
         throw 'Two-round collab-review failed contract check'
     }
+
+    $agyMissing = $false
+    try { & $collab -SkipLocalChecks -Topic WorkLedger -IncludeAntigravity -ConfirmDataPolicy } catch { $agyMissing = $_.Exception.Message.Contains('未找到 agy.exe') }
+    if (!$agyMissing) { throw 'Explicit Antigravity request silently skipped' }
+    Copy-Item -LiteralPath $fakeExe -Destination (Join-Path $binDir 'agy.exe')
+    $joint = @(& $collab -SkipLocalChecks -Topic WorkLedger -IncludeAntigravity -TwoRound -ConfirmDataPolicy)
+    if ($joint[-1] -notmatch 'BOTH_REVIEWS_RECEIVED') { throw 'One review was dropped before round two' }
 
     # Fallback resolution via LOCALAPPDATA\Programs\OpenAI\Codex\bin\codex.exe when PATH has no codex
     $env:PATH = ''
@@ -132,7 +159,7 @@ class CodexMock {
     try { & $ask -Topic UXSimplify -ConfirmDataPolicy } catch { $missingFailed = $_.Exception.Message.Contains('未找到 Codex CLI') }
     if (!$missingFailed) { throw 'Missing codex.exe should fail closed' }
 
-    Write-Output 'CODEX_MOCK_PASS preview=ok policy_gate=ok redaction=ok utf8=ok inert=ok two_round=ok fallback=ok missing=ok'
+    Write-Output 'CODEX_MOCK_PASS preview=ok policy_gate=ok redaction=ok utf8=ok inert=ok two_round=ok agy_joint=ok fallback=ok missing=ok'
 } finally {
     $env:PATH = $oldPath
     $env:LOCALAPPDATA = $oldLocalAppData

@@ -274,6 +274,9 @@ def workspace():
     ui.press(text="保存手记")
     ui.press(text="手记")
     ui.press(**ui.row("查看关联任务 " + task))
+    ui.locate(**ui.row("查看本任务专注记录"))
+    assert sum(n.get("text", "").startswith("画卷 · ") for n in ui.screen().iter("node")) == 1
+    ui.screenshot("task-detail.png")
     ui.press(**ui.row("查看本任务专注记录"))
     ui.locate(text="这项任务还没有专注记录")
     ui.press(text="补录专注")

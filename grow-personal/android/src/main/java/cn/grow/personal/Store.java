@@ -713,7 +713,7 @@ public class Store {
         if (raw == null) return null;
         String stage = raw.optString("stage", raw.optString("title", "")).trim();
         if (stage.isEmpty()) return null;
-        String id = raw.optString("id", "").trim();
+        String id = raw.isNull("id") ? "" : raw.optString("id", "").trim();
         if (id.isEmpty()) id = "wa_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         String date = raw.optString("date", "").trim();
         if (!date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) date = todayDate();
@@ -774,7 +774,9 @@ public class Store {
     }
 
     static String workAuditDedupKey(JSONObject item) {
-        return item.optString("weekStart") + "|" + item.optString("kind") + "|" + item.optString("stage").trim();
+        return new JSONArray().put(item.optString("date")).put(item.optString("kind"))
+            .put(item.optString("stage")).put(item.optString("toolOrCause"))
+            .put(item.optInt("weeklyMins")).put(item.optInt("intensity")).put(item.optString("note")).toString();
     }
 
     static String buildColleagueComparisonText(List<JSONObject> items, String todayYmd, boolean includeNotes) {
@@ -822,7 +824,7 @@ public class Store {
                 sb.append(i + 1).append(". [").append(dLvl[lv]).append(" · 约 ").append(it.optInt("weeklyMins", 30)).append(" 分钟/周] ")
                     .append(it.optString("stage")).append("\n");
                 String cause = it.optString("toolOrCause", "").trim();
-                if (!cause.isEmpty()) sb.append("   - 耗神原因：").append(cause).append("\n");
+                if (includeNotes && !cause.isEmpty()) sb.append("   - 耗神原因：").append(cause).append("\n");
                 if (includeNotes && !it.optString("note", "").trim().isEmpty()) {
                     sb.append("   - 备注：").append(it.optString("note").trim()).append("\n");
                 }
@@ -840,7 +842,7 @@ public class Store {
                 sb.append(i + 1).append(". [").append(rLvl[lv]).append(" · 约省 ").append(it.optInt("weeklyMins", 30)).append(" 分钟/周] ")
                     .append(it.optString("stage")).append("\n");
                 String tool = it.optString("toolOrCause", "").trim();
-                if (!tool.isEmpty()) sb.append("   - 替代软件/方式：").append(tool).append("\n");
+                if (includeNotes && !tool.isEmpty()) sb.append("   - 替代软件/方式：").append(tool).append("\n");
                 if (includeNotes && !it.optString("note", "").trim().isEmpty()) {
                     sb.append("   - 备注：").append(it.optString("note").trim()).append("\n");
                 }
@@ -1693,7 +1695,8 @@ public class Store {
                 if (norm == null) continue;
                 String wid = norm.optString("id");
                 String wkey = workAuditDedupKey(norm);
-                if (seenWaId.contains(wid) || seenWaKey.contains(wkey)) { plan.skipWorkAudit++; continue; }
+                boolean missingId = rawW.isNull("id") || rawW.optString("id").trim().isEmpty();
+                if (seenWaId.contains(wid) || (missingId && seenWaKey.contains(wkey))) { plan.skipWorkAudit++; continue; }
                 seenWaId.add(wid); seenWaKey.add(wkey);
                 plan.newWorkAudit.add(norm);
             }

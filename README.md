@@ -7,7 +7,7 @@
 [待办](docs/screens/1.9-todo.jpg) · [专注](docs/screens/1.9-focus.jpg) · [统计](docs/screens/1.9-stats.jpg) · [夜间主题](docs/screens/1.9-night.jpg)
 
 - **清爽实用工作台**：待办重点卡、任务详情与设置页全面去繁，采用温润纸面层级与单主按钮设计，一眼看清当前重点，点卡片下方直接开始专注、记进展或完成。
-- **一周工作耗神与替代对照**：在安卓「待办集 → 灵感待领池 / 统计 / 我的 / 工具」或 Windows 侧栏「工作对照」（`Ctrl+Shift+W`）记录近 7 天最耗神的工作环节与已被软件或机器替代的环节，按字段白名单一键生成「同事对照单」（自动隔离个人手记、照片与私人待办），并可将耗神环节直接转为今日改进待办。
+- **一周工作耗神与替代对照**：在安卓「待办集 → 灵感待领池 / 统计 / 我的 / 工具」或 Windows 侧栏「工作对照」（`Ctrl+Shift+W`）记录近 7 天最耗神的工作环节与已被软件或机器替代的环节，生成「同事对照单」时默认隐藏原因、工具与备注，分享前可预览，并可将耗神环节直接转为今日改进待办。
 - 安卓在「我的」轻点纸面色卡切换主题，点「调色台」独立调整强调色和卡片质感。专注页可查看预计结束时刻，长按音乐键快速开关音乐。手记点「静读」拖动进度条阅读，点日期查看当日回望。
 - Windows 点击日期打开计划，点击进度切换已完成和全部任务。
 
@@ -74,8 +74,9 @@ Android 8.0 及以上可安装。Windows 用户请完整解压后双击 `Grow.cm
 使用任何外部 AI 工具前，请先查看其服务条款（ToS）和数据控制设置，了解输入的内容是否会被用于模型训练，再决定输入什么（严禁发送个人任务原文、私密手记、路径凭证、Cookie 或密钥）。
 
 - **Codex 隐私门禁评审**：运行 `.\tools\ask-codex.ps1 -Preview -Topic All` 预览公开设计说明与数据策略提示；确认当前账号的数据训练设置后，加 `-ConfirmDataPolicy` 在空白临时目录以只读无状态模式（`exec -s read-only --ephemeral`）发起咨询，脚本会自动拦截疑似密钥、本机路径、邮箱及备份原文。
-- **Antigravity × Codex 联合验收**：运行 `.\tools\collab-review.ps1 -Preview` 执行本地单元与界面检查并预览脱敏议题；加 `-ConfirmDataPolicy -TwoRound` 可执行双轮交叉评审，输出仅供人工决策参考，不会自动执行。
-- **Antigravity 单项评审**：运行 `.\tools\ask-antigravity.ps1 -Preview -Task All` 查看三项评审任务；已登录 `agy.exe` 时去掉 `-Preview` 可按顺序发送固定产品说明。
+- **Antigravity** 在仓库根目录运行 `.\tools\ask-antigravity.ps1 -Check`。优先查找 PATH 上的 agy.exe，也支持 `%LOCALAPPDATA%\agy\bin\agy.exe`。检查通过后，运行 `.\tools\ask-antigravity.ps1 -Probe` 会发送一次“只回复 OK”。收到 `AGY_PROBE_OK` 表示实际调用成功。
+- **单独评审** 用 `.\tools\ask-antigravity.ps1 -Task All -Preview` 预览安卓、Windows 和恢复三个固定问题。确认后把 `-Preview` 换成 `-SaveReport`，结果保存在 `%LOCALAPPDATA%\GrowReview`。脚本在临时目录中运行，提示词不含仓库内容。请核对 CLI 自身的工具权限。
+- **联合评审** 用 `.\tools\collab-review.ps1 -Topic WorkLedger -IncludeAntigravity -TwoRound -Preview` 检查本机并预览议题。核对服务条款与训练设置后，将 `-Preview` 换成 `-ConfirmDataPolicy`。Antigravity 只接收预设议题，第二轮将双方的建议摘要发给 Codex 汇总。脚本不执行评审回复。
 
 在 GitHub Actions 的 **Design reference check** 手动运行，填入公开 X 帖子链接或数字 ID，留空时按设计主题筛选。运行结果在 `design-references` 中保留 5 天。仓库公开，勿填入私人链接、密钥或个人记录。
 

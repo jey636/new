@@ -538,7 +538,8 @@ function InspectBackupFile([string]$srcPath){
    $nw=NormalizeWorkAuditItem $it
    if($null -eq $nw){continue}
    $wid=[string]$nw.id;$wkey=WorkAuditDedupKey $nw
-   if($seenWaId.Contains($wid) -or $seenWaKey.Contains($wkey)){$skipWorkAudit++;continue}
+   $missingId=!$it.PSObject.Properties['id'] -or [string]::IsNullOrWhiteSpace([string]$it.id)
+   if($seenWaId.Contains($wid) -or ($missingId -and $seenWaKey.Contains($wkey))){$skipWorkAudit++;continue}
    [void]$seenWaId.Add($wid);[void]$seenWaKey.Add($wkey)
    $newWorkAudit+=$nw
   }
@@ -1195,7 +1196,7 @@ function NormalizeWorkAuditItem($raw){
  }
 }
 function WorkAuditDedupKey($item){
- return ([string]$item.weekStart)+'|'+([string]$item.kind)+'|'+(([string]$item.stage).Trim())
+ return ConvertTo-Json -Compress -InputObject @($item.date,$item.kind,$item.stage,$item.toolOrCause,$item.weeklyMins,$item.intensity,$item.note)
 }
 function LoadWorkAudit{
  $rows=@(LoadArraySafe (WorkAuditPath))
@@ -1259,7 +1260,7 @@ function FormatColleagueComparisonText($items,[string]$todayYmd=(TodayKey),[bool
   for($i=0;$i -lt $drains.Count;$i++){
    $it=$drains[$i];$lv=[Math]::Max(1,[Math]::Min(3,[int]$it.intensity))
    $lines.Add("$($i+1). [$($dLvl[$lv]) · 约 $([int]$it.weeklyMins) 分钟/周] $($it.stage)")
-   if(([string]$it.toolOrCause).Trim()){$lines.Add("   - 耗神原因：$(([string]$it.toolOrCause).Trim())")}
+   if($includeNotes -and ([string]$it.toolOrCause).Trim()){$lines.Add("   - 耗神原因：$(([string]$it.toolOrCause).Trim())")}
    if($includeNotes -and ([string]$it.note).Trim()){$lines.Add("   - 备注：$(([string]$it.note).Trim())")}
    $lines.Add('   - 同事对照：[ ] 我也耗神   [ ] 我有省力做法：________')
   }
@@ -1273,7 +1274,7 @@ function FormatColleagueComparisonText($items,[string]$todayYmd=(TodayKey),[bool
   for($i=0;$i -lt $replaced.Count;$i++){
    $it=$replaced[$i];$lv=[Math]::Max(1,[Math]::Min(3,[int]$it.intensity))
    $lines.Add("$($i+1). [$($rLvl[$lv]) · 约省 $([int]$it.weeklyMins) 分钟/周] $($it.stage)")
-   if(([string]$it.toolOrCause).Trim()){$lines.Add("   - 替代软件/方式：$(([string]$it.toolOrCause).Trim())")}
+   if($includeNotes -and ([string]$it.toolOrCause).Trim()){$lines.Add("   - 替代软件/方式：$(([string]$it.toolOrCause).Trim())")}
    if($includeNotes -and ([string]$it.note).Trim()){$lines.Add("   - 备注：$(([string]$it.note).Trim())")}
    $lines.Add('   - 同事对照：[ ] 我也在用   [ ] 可直接复用   [ ] 需注意：________')
   }
@@ -4540,11 +4541,11 @@ try{
  }
  function ShowColleagueSheetDialog($owner=$form){
   $sd=New-Object Windows.Forms.Form
-  $sd.Text='生成同事对照单 · 白名单隐私隔离';$sd.ClientSize=New-Object Drawing.Size(680,540);$sd.StartPosition='CenterParent'
+  $sd.Text='同事对照单预览';$sd.ClientSize=New-Object Drawing.Size(680,540);$sd.StartPosition='CenterParent'
   $sd.FormBorderStyle='FixedDialog';$sd.MaximizeBox=$false;$sd.MinimizeBox=$false;$sd.BackColor=$C_CANVAS;$sd.ForeColor=$C_INK;$sd.Font=$form.Font
-  $notice=AddCtrl $sd Label '仅按字段白名单汇总本周「工作环节、耗时与工具」，绝不包含个人手记、私人待办或照片。' 20 14 640 22
+  $notice=AddCtrl $sd Label '默认只列出环节、程度和时间。分享前请检查环节名是否含有私人信息。' 20 14 640 22
   $notice.ForeColor=$C_ACCENT;$notice.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
-  $chkNote=AddCtrl $sd CheckBox '附带环节补充备注（默认关闭，仅在确认无内部敏感细节时勾选）' 20 40 520 24;$chkNote.Checked=$false
+  $chkNote=AddCtrl $sd CheckBox '附带原因、工具和备注（分享前请检查内容）' 20 40 520 24;$chkNote.Checked=$false
   $tbOut=AddCtrl $sd TextBox '' 20 70 640 398;$tbOut.Multiline=$true;$tbOut.AcceptsReturn=$true;$tbOut.ScrollBars='Vertical';$tbOut.BorderStyle='FixedSingle';$tbOut.BackColor=$C_CARD;$tbOut.ForeColor=$C_INK;$tbOut.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
   function SyncSheetText{$tbOut.Text=(FormatColleagueComparisonText @(LoadWorkAudit) (TodayKey) $chkNote.Checked)}
   $chkNote.Add_CheckedChanged({SyncSheetText})

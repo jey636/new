@@ -32,7 +32,7 @@ function Test-SensitivePayload([string] $Text) {
     if ([string]::IsNullOrWhiteSpace($Text)) { return }
     $patterns = @(
         @{ Regex = '(?i)\b(sk-[a-z0-9_\-]{12,}|ghp_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,}|AIza[0-9A-Za-z_\-]{20,})\b'; Reason = '疑似 API 密钥或令牌' },
-        @{ Regex = '(?i)\b(bearer\s+[a-z0-9._\-]{12,}|cookie\s*[:=]|password\s*[:=]|BEGIN\s+[A-Z ]*PRIVATE\s+KEY)\b'; Reason = '疑似认证凭据或私钥' },
+        @{ Regex = '(?i)\b(bearer\s+[a-z0-9._\-]{12,}\b|cookie\s*[:=]|password\s*[:=]|BEGIN\s+[A-Z ]*PRIVATE\s+KEY\b)'; Reason = '疑似认证凭据或私钥' },
         @{ Regex = '(?i)[a-z]:\\users\\[^\s]+'; Reason = '包含本机用户目录路径' },
         @{ Regex = '(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b'; Reason = '包含电子邮箱地址' },
         @{ Regex = '"grow-personal-backup-v1"|"shared_prefs"'; Reason = '疑似原始个人备份数据' }
@@ -83,7 +83,7 @@ if (!$ConfirmDataPolicy) {
 # Resolve official installed Codex CLI, never a workspace-local wrapper.
 $cli = $null
 try {
-    $cli = Get-Command -Name codex.exe, codex -CommandType Application -ErrorAction SilentlyContinue |
+    $cli = Get-Command -Name codex.exe -CommandType Application -ErrorAction SilentlyContinue |
         Select-Object -First 1
 } catch {}
 if (!$cli) {
@@ -98,7 +98,8 @@ if (!$cli) {
 $exe = if ($cli.PSObject.Properties['Source'] -and $cli.Source) { $cli.Source } else { $cli.FullName }
 $here = (Get-Location).ProviderPath
 if (($here -and (Split-Path -Parent $exe) -eq $here) -or
-    $exe.StartsWith($PSScriptRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    $exe.StartsWith($PSScriptRoot + '\', [StringComparison]::OrdinalIgnoreCase) -or
+    $exe.StartsWith((Split-Path -Parent $PSScriptRoot) + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw '拒绝从当前仓库或脚本目录启动 codex.exe。请使用系统安装的官方 Codex CLI。'
 }
 
@@ -149,6 +150,7 @@ try {
             throw "Codex 的 $($entry.Key) 评审返回空白内容。"
         }
         $plain = $reply -replace '[\p{Cf}\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]', ''
+        if ([string]::IsNullOrWhiteSpace($plain)) { throw 'Codex 未返回可显示的内容。' }
         Write-Output "[$($entry.Key)] $plain"
     }
 } finally {

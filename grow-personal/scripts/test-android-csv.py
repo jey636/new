@@ -90,6 +90,9 @@ def check_backup_restore(folder, suffix):
                "longGoals": [{"id": gid, "title": "阅读", "horizon": "year",
                               "milestones": [{"id": "ms", "t": "第一章", "d": True}]}
                              for gid in ("g-first", "g-second")],
+               "workAudit": [{"id": f"wa-{n}", "date": "2039-06-05", "kind": "draining",
+                              "stage": "跨表核对", "weeklyMins": n, "note": f"记录{n}"}
+                             for n in (15, 35)],
                "experiences": [{"id": task_id, "body": "附件恢复校验", "photos": [photo]}],
                "photoData": {photo: "YWJj"}}
     (folder / name).write_text(json.dumps(fixture), encoding="utf-8")
@@ -106,12 +109,16 @@ def check_backup_restore(folder, suffix):
     ui.press(text="关闭")
     ui.command("shell", "run-as", ui.PACKAGE, "rmdir", path)
     choose(name, menu)
+    assert "对照账本：新增 2 条（跳过 0 条）" in preview_text()
     ui.press(text="确认导入")
     restored = wait_rows(lambda current: task_id in current)
     assert restored[task_id]["end"] == 1735689600000 and not restored[task_id]["leads"]
     assert restored[task_id]["goalId"] == "g-second" and restored[task_id]["poolId"] == "p_read"
     assert ui.command("exec-out", "run-as", ui.PACKAGE, "cat", path).strip() == b"abc"
-    print("BACKUP_RESTORE attachment_failure=reported retry=ok", flush=True)
+    choose(name, menu)
+    assert "对照账本：新增 0 条（跳过 2 条）" in preview_text()
+    ui.press(text="取消")
+    print("BACKUP_RESTORE attachment_failure=reported retry=ok ledger=2 repeat=0", flush=True)
 
 
 def save_backup():
@@ -147,6 +154,8 @@ def export_android_backup():
     drafts = ui.command("exec-out", "run-as", ui.PACKAGE, "cat", "shared_prefs/journal_drafts.xml")
     assert marker.encode() in drafts, "Missing local draft fixture"
     backup = json.loads(raw)
+    assert sorted((w["id"], w["weeklyMins"], w["note"]) for w in backup["workAudit"]) == [
+        ("wa-15", 15, "记录15"), ("wa-35", 35, "记录35")]
     assert marker not in json.dumps(backup), "Private journal draft leaked into backup"
     saved = ui.command("exec-out", "run-as", ui.PACKAGE, "cat", "shared_prefs/experiences.xml")
     local_entries = [json.loads(item.text) for item in ElementTree.fromstring(saved).findall("string")]

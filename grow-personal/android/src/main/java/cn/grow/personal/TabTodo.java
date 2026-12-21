@@ -1177,7 +1177,6 @@ public class TabTodo {
     static void showTaskDetailModal(Main m, JSONObject t, int sceneIdx) {
         if (m.isFinishing() || m.isDestroyed()) return;
         Store.TaskStats st = Store.computeTaskStats(m, t.optString("id"));
-        Themes.Scene sc = Themes.sceneAt(sceneIdx);
         int focusMins = Math.max(1, t.optInt("focusMins", 25));
         boolean isHabit = t.optBoolean("isHabit", false);
         int habitGoal = t.optInt("habitGoalMins") > 0 ? t.optInt("habitGoalMins") : focusMins;
@@ -1209,12 +1208,14 @@ public class TabTodo {
             WorkSchedule.showCenterSheet(m);
         });
         btnAlarm.setTextSize(12 * m.fontScale);
+        btnAlarm.setMinimumHeight(m.dp(48));
         LinearLayout.LayoutParams alLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         alLp.setMargins(0, 0, m.dp(6), 0);
         btnAlarm.setLayoutParams(alLp);
 
         Button btnScene = m.styledButton(hRow, "画卷 · " + Themes.sceneAt(curScene[0]).name, m.RECESSED, m.SUB, 0, 10, 10, 5, null);
         btnScene.setTextSize(12 * m.fontScale);
+        btnScene.setMinimumHeight(m.dp(48));
         btnScene.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             pickScene(m, curScene[0], selected -> {
@@ -1226,7 +1227,7 @@ public class TabTodo {
         });
         btnScene.setMaxLines(1);
         btnScene.setEllipsize(TextUtils.TruncateAt.END);
-        hRow.addView(btnScene, new LinearLayout.LayoutParams(0, -2, 1));
+        btnScene.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
 
         Button btnDone = m.styledButton(hRow, t.optBoolean("done") ? "恢复待办" : "完成", m.ACCENT_SOFT, m.ACCENT, 0, 10, 12, 5, v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -1234,6 +1235,7 @@ public class TabTodo {
             m.toggleTaskDone(t);
         });
         btnDone.setTextSize(12 * m.fontScale);
+        btnDone.setMinimumHeight(m.dp(48));
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dLp.setMargins(m.dp(6), 0, 0, 0);
         btnDone.setLayoutParams(dLp);

@@ -84,6 +84,21 @@ for (const f of javaFiles) {
   const clean = stripJavaCommentsAndStrings(raw);
   rawSources[f] = raw;
   cleanSources[f] = clean;
+  // These helpers attach their return value. Layout changes must not attach it twice.
+  const attached = /\b(?:Button|LinearLayout)\s+(\w+)\s*=\s*m\.(?:styledButton|iconPillButton)\(\s*(\w+)\s*,/g;
+  for (const match of clean.matchAll(attached)) {
+    const [, child, parent] = match;
+    const events = new RegExp('\\b' + parent + '\\s*\\.\\s*(addView|removeView)\\(\\s*' + child + '\\s*[,)]|\\b' + parent + '\\s*\\.\\s*removeAllViews\\(|\\b(?:' + child + '|' + parent + ')\\s*=(?!=)|[{}]', 'g');
+    events.lastIndex = match.index + match[0].length;
+    let depth = 0, event;
+    while ((event = events.exec(clean))) {
+      if (event[0] === '{') { depth++; continue; }
+      if (event[0] === '}' && depth-- > 0) continue;
+      check(event[1] !== 'addView', f + ': ' + child + ' is already attached to ' + parent);
+      break;
+    }
+  }
+
 
   let b = 0, p = 0, sq = 0;
   for (const ch of clean) {

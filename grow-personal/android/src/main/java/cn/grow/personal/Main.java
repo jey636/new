@@ -2112,7 +2112,9 @@ public class Main extends Activity {
                         int count = Store.commitBackupImport(this, plan);
                         Store.settingsDb(this).edit().putBoolean("migrated150", true).apply();
                         note("已导入 " + plan.newTasks.size() + " 项待办、" + plan.newExps.size() + " 篇手记、"
-                            + plan.newDailyPlans.size() + " 天计划、" + plan.newLongGoals.size() + " 项目标，登记 " + count + " 次提醒");
+                            + plan.newDailyPlans.size() + " 天计划、" + plan.newLongGoals.size() + " 项目标"
+                            + (plan.newWorkAudit.isEmpty() ? "" : "、" + plan.newWorkAudit.size() + " 条工作对照")
+                            + "，登记 " + count + " 次提醒");
                         home();
                     } catch (java.io.IOException failure) {
                         showImportPreview("恢复中断，部分数据可能已保存。重新导入会跳过已有记录。\n" + failure.getMessage(), null);

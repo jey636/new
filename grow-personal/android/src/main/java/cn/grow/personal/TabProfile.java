@@ -19,6 +19,10 @@ public class TabProfile {
         title.setGravity(Gravity.CENTER_VERTICAL);
         m.page.addView(title, m.vParams(0, 10));
         m.text(title, "我的", 24, m.INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        Button library = m.styledButton(title, "♫ 曲库", m.ACCENT_SOFT, m.ACCENT, 0, 14, 14, 9, v -> showMusicLibrarySheet(m));
+        library.setContentDescription("打开专注曲库");
+        library.setMinimumHeight(m.dp(44));
+        Toolbox.space(m, library);
         Toolbox.button(m, title);
 
         // Hero Profile Card

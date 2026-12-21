@@ -213,11 +213,7 @@ def test_experience():
     locate(text="素雅极简纸本")
     print("UX_CHECK settings=ok", flush=True)
 
-    for _ in range(6):
-        if find(screen(), **row("选择默认专注音乐")) is not None:
-            break
-        device("input", "swipe", 480, 1770, 480, 1000, 420)
-    press(**row("选择默认专注音乐"))
+    press(**row("打开专注曲库"))
     for name in ("海风波萨", "梦境"):
         press(**row("试听 " + name))
         wait_for_music(True)

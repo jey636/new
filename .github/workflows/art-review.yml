@@ -13,8 +13,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: jey636/new
         run: |
-          gh run download 50718715693 -n Android-form-preview -D forms
-          gh run download 50718715723 -n Planner-evidence -D plan
+          gh run download 50774722213 -n Android-form-preview -D forms
+          gh run download 50774120506 -n Planner-evidence -D plan
           find forms plan -name '*.png'
           python3 -m pip install --only-binary=:all: Pillow==11.3.0
           python3 - <<'PY'

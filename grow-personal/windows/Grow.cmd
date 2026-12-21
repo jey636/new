@@ -1409,7 +1409,7 @@ try{
  $script:rows=@();$script:shown=@();$script:exps=@();$script:expShown=@();$script:pool=@();$script:poolShown=@()
  $script:editDrafts=@{}
  $script:tab='today';$script:taskFilter=0;$script:poolFilter='全部';$script:jTopic='全部';$script:jQuery=''
- $script:capOpen=$false;$script:capMins=30;$script:capMood='';$script:capFromTask='';$script:capPhotos=@()
+ $script:capOpen=$false;$script:capMins=30;$script:capMood='';$script:capFromTask='';$script:capTaskId='';$script:capPhotos=@()
  $script:justDone=$null;$script:todayDoneCnt=0;$script:todayTotalCnt=0
  $script:focusTotalSec=25*60;$script:focusRemainSec=25*60;$script:focusRunning=$false
  $script:selectedTaskId=$null
@@ -2050,6 +2050,8 @@ try{
  $readPrev=AddCtrl $reader Button '‹ 上一篇' 58 570 108 34
  $readNext=AddCtrl $reader Button '下一篇 ›' 562 570 108 34
  $readPhotos=AddCtrl $reader Button '照片' 184 570 96 34
+ $readTask=AddCtrl $reader Button '查看关联待办  ›' 302 566 152 42
+ $readTask.Anchor='Bottom,Left'
  $readPrev.Anchor='Bottom,Left';$readNext.Anchor='Bottom,Right';$readPhotos.Anchor='Bottom,Left'
  foreach($c in @($readStamp,$readTitle,$readMeta)){$c.Anchor='Top,Left,Right'}
  foreach($c in @($readEdit,$readSmaller,$readLarger)){$c.Anchor='Top,Right'}
@@ -2071,6 +2073,8 @@ try{
    $readMeta.Text=$info -join '    ·    '
    $readBody.Text=([string]$entry.body) -replace '\r\n?|\n',"`r`n"
    $photoNames=@($entry.photos|Where-Object {$_})
+   $readTask.Tag=[string]$entry.taskId
+   $readTask.Visible=![string]::IsNullOrWhiteSpace($readTask.Tag)
    $readPhotos.Visible=$photoNames.Count -gt 0
    $readPhotos.Text="照片  $($photoNames.Count)"
    $readPrev.Enabled=$index -gt 0;$readNext.Enabled=$index+1 -lt $script:expShown.Count
@@ -2105,6 +2109,22 @@ try{
  $readPrev.Add_Click({ShowReading ($expList.SelectedIndex-1)})
  $readNext.Add_Click({ShowReading ($expList.SelectedIndex+1)})
  $readEdit.Add_Click({CloseReading;$jEditBtn.PerformClick()})
+ $readTask.Add_Click({
+  $link=[string]$readTask.Tag
+  if(!$link){return}
+  $linked=Records -ReadOnly | Where-Object {[string]$_.id -ceq $link} | Select-Object -First 1
+  if(!$linked){SetStatus '未找到原待办，手记仍保留。';return}
+  $findTask.Clear()
+  $script:justDone=$null
+  $script:taskFilter=if($linked.done){3}else{0}
+  $script:selectedTaskId=$link
+  SwitchTab 'today'
+  if($taskList.SelectedIndex -ge 0 -and $taskList.Visible){
+   $taskList.TopIndex=$taskList.SelectedIndex
+   [void]$taskList.Focus()
+  }elseif($deckPanel.Visible){[void]$deckToggle.Focus()}
+  SetStatus ('关联待办  ·  '+$linked.title)
+ })
  $readPhotos.Add_Click({
   $menu=New-Object Windows.Forms.ContextMenuStrip
   $i=0
@@ -2626,14 +2646,19 @@ try{
   $readStamp.ForeColor=$C_ACCENT;$readTitle.ForeColor=$C_INK;$readMeta.ForeColor=$C_SUB
   $readPos.ForeColor=$C_SUB;$readMark.BackColor=$C_ACCENT
   foreach($c in @($readPrev,$readNext,$readSmaller,$readLarger,$readPhotos,$readBack)){StyleBtn $c $C_REC $C_SUB $null}
+  StyleBtn $readTask $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $readEdit $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $jDelBtn $C_CARD $C_URGENT $C_LINE;StyleBtn $jEditBtn $C_ACCENT_SOFT $C_ACCENT $null
   SyncCaptureUI;RefreshToday;RefreshPool;RefreshJournal;$form.Invalidate($true)
   SetStatus ("已切换至「$($THEMES[$k].name)」纸本主题。")
  }
  function ShowExpDialog($old){
+  $script:lastExpOutcome='cancel'
   $draftPath=JournalDraftPath $old.id
   try{$restored=ReadJournalDraft $draftPath}catch{Message ("本地草稿无法读取，已保留在 "+$draftPath);return}
+  $origin=if($restored -and !$old.id){$restored}else{$old}
+  $sourceTaskId=[string]$origin.taskId
+  $sourceTitle=[string]$origin.fromTask
   $docState=@{pending=$false;stored=($null -ne $restored);cursor=[int]$restored.cursor;discard=$false;details=$false;sections=@();filtered=@()}
   $d=New-Object Windows.Forms.Form
   $d.Text=if($old -and $old.id){'阅读 / 编辑经历手记'}else{'写一条经历手记'}
@@ -2825,7 +2850,7 @@ try{
      $docState.stored=$false;$docState.pending=$false;WritingStatus 'Ctrl+S 保存'
      return
     }
-    $draft=[pscustomobject]@{version=1;title=$tbTitle.Text;body=$tbBody.Text;date=$tbDate.Text;range=$tbRange.Text;topic=$cbTp.Text;mood=$cbMd.Text;photos=@($script:dlgPhotos);cursor=$tbBody.SelectionStart}
+    $draft=[pscustomobject]@{version=1;taskId=$sourceTaskId;fromTask=$sourceTitle;title=$tbTitle.Text;body=$tbBody.Text;date=$tbDate.Text;range=$tbRange.Text;topic=$cbTp.Text;mood=$cbMd.Text;photos=@($script:dlgPhotos);cursor=$tbBody.SelectionStart}
     WriteJournalDraft $draftPath $draft
     $docState.cursor=$draft.cursor
     $docState.stored=$true;$docState.pending=$false;WritingStatus '已暂存到本机'
@@ -2870,8 +2895,8 @@ try{
    $dtStr=$tbDate.Text.Trim();if(!$dtStr){$dtStr=Get-Date -Format 'yyyy-MM-dd'}
    $rgStr=$tbRange.Text.Trim();if(!$rgStr){$rgStr=FmtRange 30}
    $id=if($old -and $old.id){[string]$old.id}else{[guid]::NewGuid().ToString('N')}
-   $ft=if($old -and $old.fromTask){[string]$old.fromTask}else{''}
-   $item=[pscustomobject]@{id=$id;date=$dtStr;range=$rgStr;topic=[string]$cbTp.SelectedItem;mood=$(if($cbMd.SelectedIndex -gt 0){[string]$cbMd.SelectedItem}else{''});title=$tt;body=$bd;fromTask=$ft;photos=@($script:dlgPhotos)}
+   $created=if($old.id){[long]$old.createdAt}else{[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()}
+   $item=[pscustomobject]@{id=$id;date=$dtStr;range=$rgStr;topic=[string]$cbTp.SelectedItem;mood=$(if($cbMd.SelectedIndex -gt 0){[string]$cbMd.SelectedItem}else{''});title=$tt;body=$bd;fromTask=$sourceTitle;taskId=$sourceTaskId;createdAt=$created;photos=@($script:dlgPhotos)}
    $others=@(LoadExperiences|Where-Object {$_.id -ne $id})
    $all=@($item)+$others
    try{WriteExperiences $all}catch{Message ('保存失败，内容仍在编辑器内。'+$_.Exception.Message);return}
@@ -2881,7 +2906,6 @@ try{
    $d.DialogResult=[Windows.Forms.DialogResult]::OK;$d.Close()
   })
   try{
-   $script:lastExpOutcome='cancel'
    $result=$d.ShowDialog($form)
    if($docState.discard){CleanupUnusedPhotos (@(LoadExperiences)+@([pscustomobject]@{photos=$script:capPhotos}))}
    RefreshJournal
@@ -3163,13 +3187,17 @@ try{
   }
  })
  $capExpandBtn.Add_Click({
+  if([IO.File]::Exists((JournalDraftPath ''))){
+   SetStatus '大窗有另一篇草稿，快记内容已保留。请先在「手记 → 继续草稿」处理，或直接保存快记。'
+   return
+  }
   $raw=$capInput.Text.Trim()
   $topic='觉察'
   if($raw -match '(?:^|\s)#([^\s#]+)'){$topic=$Matches[1]}
-  $seed=[pscustomobject]@{id='';date=(Get-Date -Format 'yyyy-MM-dd');range=(FmtRange $script:capMins);topic=$topic;mood=$script:capMood;title='';body=$raw;fromTask=$script:capFromTask;photos=@($script:capPhotos)}
+  $seed=[pscustomobject]@{id='';date=(Get-Date -Format 'yyyy-MM-dd');range=(FmtRange $script:capMins);topic=$topic;mood=$script:capMood;title='';body=$raw;fromTask=$script:capFromTask;taskId=$script:capTaskId;photos=@($script:capPhotos)}
   ShowExpDialog $seed
   if($script:lastExpOutcome -in @('saved','draft','discard')){
-   $capInput.Text='';$script:capMood='';$script:capFromTask='';$script:capPhotos=@();SetCaptureOpen $false
+   $capInput.Text='';$script:capMood='';$script:capFromTask='';$script:capTaskId='';$script:capPhotos=@();SetCaptureOpen $false
   }
  })
  $capSave.Add_Click({
@@ -3180,10 +3208,10 @@ try{
   $body=($raw -replace '(?<!\S)#[^\s#]+[ \t]*','').Trim()
   if(!$body){$body=if($raw){$raw}else{'留下一帧此刻画面'}}
   $range=FmtRange $script:capMins
-  $entry=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');date=(Get-Date -Format 'yyyy-MM-dd');range=$range;topic=$topic;mood=$script:capMood;title=(JournalHeading $body);body=$body;fromTask=$script:capFromTask;photos=@($script:capPhotos)}
+  $entry=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');date=(Get-Date -Format 'yyyy-MM-dd');range=$range;topic=$topic;mood=$script:capMood;title=(JournalHeading $body);body=$body;fromTask=$script:capFromTask;taskId=$script:capTaskId;createdAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds();photos=@($script:capPhotos)}
   $all=@($entry)+@(LoadExperiences)
   WriteExperiences $all;$script:exps=$all
-  $capInput.Text='';$script:capMood='';$script:capFromTask='';$script:capPhotos=@();SetCaptureOpen $false;RefreshNav
+  $capInput.Text='';$script:capMood='';$script:capFromTask='';$script:capTaskId='';$script:capPhotos=@();SetCaptureOpen $false;RefreshNav
   SetStatus "已记入 $range 时间段与经历手记。"
  })
  foreach($duration in @($focus15,$focus25,$focus45)){
@@ -4023,6 +4051,7 @@ try{
    return
   }
   $script:capFromTask=[string]$t.title
+  $script:capTaskId=[string]$t.id
   $capInput.Text="#$($t.topic) 完成了「$($t.title)」："
   SetCaptureOpen $true;SyncTaskActions
   $capInput.SelectionStart=$capInput.Text.Length

@@ -25,6 +25,10 @@ class Mock {
             Console.WriteLine(Environment.GetEnvironmentVariable("GROW_TEST_BAD_REPLY") == "1" ? "not OK" : "OK");
             return 0;
         }
+        if (a[1].Contains("同名待办") && a[1].Contains("旧手记") && a[1].Contains("Windows")) {
+            Console.WriteLine("journal-review");
+            return 0;
+        }
         if (a[1].Contains("JSON")) return 11;
         if (a[1].Contains("DPI")) return 0;
         if (!a[1].Contains("332dp") || !a[1].Contains("安卓")) return 12;
@@ -38,6 +42,9 @@ class Mock {
     & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$fake" $cs
     if ($LASTEXITCODE) { throw 'Failed to compile mock' }
     $env:PATH = $testDir
+    $journal = @(& $client -Task JournalLink -Preview)
+    if ($journal.Count -ne 1 -or $journal[0] -notmatch '同名待办.*旧手记') { throw 'Missing journal review' }
+    if ((& $client -Task JournalLink) -cne '[JournalLink] journal-review') { throw 'Unexpected journal reply' }
     $checked = @(& $client -Check)
     if ($checked[0] -notlike 'AGY_CLI_OK *' -or $checked.Count -ne 2) { throw 'Bad local probe' }
     if ((& $client -Probe) -cne 'AGY_PROBE_OK') { throw 'No exact OK' }

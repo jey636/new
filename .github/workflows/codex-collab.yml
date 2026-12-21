@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - tools/ask-codex.ps1
+      - tools/ask-antigravity.ps1
       - tools/collab-review.ps1
       - tools/test-codex.ps1
       - .github/workflows/codex-collab.yml

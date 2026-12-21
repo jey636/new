@@ -6,9 +6,6 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 
-/**
- * Tab 4 (我的 — Luminous Aurora Frosted Grouped Cards + Colored Squircle Icons + 1-Tap Direct Inline Controls).
- */
 public class TabProfile {
 
 
@@ -25,49 +22,38 @@ public class TabProfile {
         Toolbox.space(m, library);
         Toolbox.button(m, title);
 
-        // Hero Profile Card
         LinearLayout hero = new LinearLayout(m);
         hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 24));
-        hero.setPadding(m.dp(18), m.dp(16), m.dp(18), m.dp(16));
-        m.page.addView(hero, m.vParams(0, 14));
+        hero.setBackground(new Postcard(m.th, m.dp(22), false));
+        hero.setPadding(m.dp(18), m.dp(15), m.dp(14), m.dp(12));
+        m.page.addView(hero, m.vParams(0, 10));
 
-        LinearLayout hTop = new LinearLayout(m);
-        hTop.setOrientation(LinearLayout.HORIZONTAL);
-        hTop.setGravity(Gravity.CENTER_VERTICAL);
-        hero.addView(hTop);
+        ArrayList<Store.BadgeInfo> medals = Store.evaluateBadges(g);
+        int unlocked = 0;
+        for (Store.BadgeInfo medal : medals) if (medal.unlocked) unlocked++;
+        LinearLayout identity = new LinearLayout(m);
+        identity.setGravity(Gravity.CENTER_VERTICAL);
+        hero.addView(identity);
+        m.text(identity, "向内生长", 19, m.INK, true).setTypeface(Typeface.SERIF, Typeface.BOLD);
+        TextView badge = m.text(identity, "勋章 " + unlocked + "/" + medals.size() + "  ›", 12, m.AMBER_INK, true);
+        badge.setBackground(m.round(m.AMBER_BG, 0, 12));
+        badge.setPadding(m.dp(9), m.dp(5), m.dp(9), m.dp(5));
+        ((LinearLayout.LayoutParams) badge.getLayoutParams()).leftMargin = m.dp(9);
+        hero.setOnClickListener(v -> showBadgesSheet(m, medals));
+        hero.setContentDescription("查看勋章，已获得 " + unlocked + " 枚");
 
-        CraftViews.SquircleIconView avatar = new CraftViews.SquircleIconView(m, m.ACCENT, "sparkle");
-        LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(m.dp(50), m.dp(50));
-        aLp.setMargins(0, 0, m.dp(14), 0);
-        hTop.addView(avatar, aLp);
-
-        LinearLayout hInfo = new LinearLayout(m);
-        hInfo.setOrientation(LinearLayout.VERTICAL);
-        hTop.addView(hInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        m.text(hInfo, "向内生长", 17.5f, m.INK, true);
-
-        HorizontalScrollView badgeScroll = new HorizontalScrollView(m);
-        badgeScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout badges = new LinearLayout(m);
-        badges.setOrientation(LinearLayout.HORIZONTAL);
-        badgeScroll.addView(badges);
-        hInfo.addView(badgeScroll, m.vParams(5, 0));
-        addMiniPill(m, badges, "共专注 " + g.totalFocusDays + " 天", m.ACCENT_SOFT, m.ACCENT);
-        addMiniPill(m, badges, "连续 " + g.streakDays + " 天", m.RECESSED, m.SUB);
-        ArrayList<Store.BadgeInfo> medalList = Store.evaluateBadges(g);
-        int unlockedCnt = 0;
-        for (Store.BadgeInfo bi : medalList) if (bi.unlocked) unlockedCnt++;
-        TextView medalPill = m.text(badges, "✦ 勋章 " + unlockedCnt + "/" + medalList.size() + " ›", 11, m.AMBER_INK, true);
-        medalPill.setBackground(m.round(m.AMBER_BG, 0, 10));
-        medalPill.setPadding(m.dp(8), m.dp(3), m.dp(8), m.dp(3));
-        medalPill.setOnClickListener(v -> showBadgesSheet(m, medalList));
-        CraftViews.attachPressScale(medalPill);
-
-        String motto = Store.getUserMotto(m);
-        TextView tvMotto = m.text(hero, motto + "  ✎", 12.5f, m.MUTED, false);
-        tvMotto.setPadding(0, m.dp(12), 0, 0);
-        tvMotto.setOnClickListener(v -> showMottoDialog(m));
+        TextView streak = m.text(hero, "专注 " + g.totalFocusDays + " 天   ·   连续 " + g.streakDays + " 天", 13, m.SUB, true);
+        streak.setFontFeatureSettings("tnum");
+        streak.setPadding(0, m.dp(7), 0, 0);
+        TextView motto = m.text(hero, Store.getUserMotto(m) + "  ✎", 13, m.SUB, false);
+        motto.setMinimumHeight(m.dp(44));
+        motto.setGravity(Gravity.CENTER_VERTICAL);
+        motto.setMaxLines(2);
+        motto.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        motto.setContentDescription("编辑座右铭 " + Store.getUserMotto(m));
+        motto.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        ((LinearLayout.LayoutParams) motto.getLayoutParams()).rightMargin = m.dp(95);
+        motto.setOnClickListener(v -> showMottoDialog(m));
 
         // 3-Column Quick Strip (未来倒计时 | 专注历史 | 备份恢复)
         LinearLayout quickCard = new LinearLayout(m);
@@ -76,9 +62,9 @@ public class TabProfile {
         quickCard.setPadding(m.dp(8), m.dp(12), m.dp(8), m.dp(12));
         m.page.addView(quickCard, m.vParams(0, 18));
 
-        TabTodo.addQuickTile(m, quickCard, 0xFF34C759, "clock", "未来倒计时", v -> TabTodo.showCountdownsDialog(m));
-        TabTodo.addQuickTile(m, quickCard, 0xFF3E7BFA, "chart", "专注历史记录", v -> Toolbox.sessions(m));
-        TabTodo.addQuickTile(m, quickCard, 0xFF5856D6, "backup", "数据导入", v -> m.showBackupMenu());
+        TabTodo.addQuickTile(m, quickCard, 0xFFC07A32, "clock", "未来倒计时", v -> TabTodo.showCountdownsDialog(m));
+        TabTodo.addQuickTile(m, quickCard, 0xFF28786C, "chart", "专注历史记录", v -> Toolbox.sessions(m));
+        TabTodo.addQuickTile(m, quickCard, 0xFF496E90, "backup", "数据导入", v -> m.showBackupMenu());
 
         if (Updater.STABLE.equals(m.getPackageName()) && !Store.settingsDb(m).getBoolean("migrated150", false)) {
             addSettingRow(m, glassGroup(m), 0xFF5856D6, "backup", "从旧版迁移",
@@ -100,76 +86,49 @@ public class TabProfile {
         btnStudio.setOnClickListener(v -> showThemeStudioSheet(m));
         CraftViews.attachPressScale(btnStudio);
 
-        HorizontalScrollView swScroll = new HorizontalScrollView(m);
-        swScroll.setHorizontalScrollBarEnabled(false);
+        themeHead.setOnClickListener(v -> showThemeStudioSheet(m));
+        btnStudio.setMinHeight(m.dp(40));
+        btnStudio.setGravity(Gravity.CENTER);
         LinearLayout swRow = new LinearLayout(m);
-        swRow.setOrientation(LinearLayout.HORIZONTAL);
-        swRow.setPadding(m.dp(50), 0, m.dp(4), m.dp(8));
-        swScroll.addView(swRow);
-        grpAppear.addView(swScroll);
-
-        // "随系统" pill first (exact Screenshot 1 "跟随系统" capability!)
-        TextView sysPill = m.text(swRow, "随系统", 11.5f, followSys ? m.ON_ACCENT : m.SUB, followSys);
-        sysPill.setGravity(Gravity.CENTER);
-        sysPill.setBackground(m.round(followSys ? m.ACCENT : m.RECESSED, 0, 11));
-        sysPill.setPadding(m.dp(10), m.dp(6), m.dp(10), m.dp(6));
-        sysPill.setOnClickListener(v -> {
+        swRow.setGravity(Gravity.CENTER_VERTICAL);
+        grpAppear.addView(swRow, m.vParams(2, 10));
+        TextView system = m.text(swRow, "随系统", 11.5f, followSys ? m.ON_ACCENT : m.SUB, true);
+        system.setGravity(Gravity.CENTER);
+        system.setSelected(followSys);
+        system.setBackground(m.round(followSys ? m.ACCENT : m.RECESSED, 0, 12));
+        system.setLayoutParams(new LinearLayout.LayoutParams(0, m.dp(62), 1));
+        system.setOnClickListener(v -> {
+            if (followSys) return;
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             Store.setFollowSystemTheme(m, true);
             m.applyTheme(Store.getThemeKey(m), false);
             m.home();
         });
-        CraftViews.attachPressScale(sysPill);
-        LinearLayout.LayoutParams sysLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sysLp.setMargins(0, 0, m.dp(6), 0);
-        sysPill.setLayoutParams(sysLp);
-
         for (Themes item : Themes.ALL) {
-            boolean on = !followSys && item.key.equals(m.th.key);
-            TextView pill = m.text(swRow, item.name.substring(0, 2), 11.5f, on ? item.onAccent : m.SUB, on);
-            pill.setGravity(Gravity.CENTER);
-            pill.setBackground(m.round(on ? item.accent : item.swatch, on ? item.accent : m.HAIRLINE, 11));
-            pill.setPadding(m.dp(10), m.dp(6), m.dp(10), m.dp(6));
-            pill.setOnClickListener(v -> {
+            boolean on = !followSys && item == m.th;
+            LinearLayout tile = new LinearLayout(m);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setPadding(m.dp(3), m.dp(3), m.dp(3), m.dp(4));
+            tile.setSelected(on);
+            tile.setContentDescription("主题 " + item.name);
+            tile.setBackground(m.round(on ? m.ACCENT : item.swatch, on ? 0 : m.HAIRLINE, 12));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.leftMargin = m.dp(5);
+            swRow.addView(tile, lp);
+            View print = new View(m);
+            print.setBackground(new Postcard(item, m.dp(9), true));
+            tile.addView(print, new LinearLayout.LayoutParams(-1, m.dp(34)));
+            TextView label = m.text(tile, item.name.substring(0, 2), 12, on ? m.ON_ACCENT : item.ink, on);
+            label.setPadding(0, m.dp(3), 0, 0);
+            tile.setMinimumHeight(m.dp(62));
+            tile.setOnClickListener(v -> {
+                if (on) return;
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 m.applyTheme(item.key, true);
                 m.home();
             });
-            CraftViews.attachPressScale(pill);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            slp.setMargins(0, 0, m.dp(6), 0);
-            pill.setLayoutParams(slp);
-        }
-
-        // Inline 7-Dot Custom Accent Color Strip right below theme chips
-        HorizontalScrollView accScroll = new HorizontalScrollView(m);
-        accScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout accRow = new LinearLayout(m);
-        accRow.setOrientation(LinearLayout.HORIZONTAL);
-        accRow.setGravity(Gravity.CENTER_VERTICAL);
-        accRow.setPadding(m.dp(50), 0, m.dp(4), m.dp(13));
-        accScroll.addView(accRow);
-        grpAppear.addView(accScroll);
-
-        int curCustomAcc = Store.getCustomAccent(m);
-        for (int i = 0; i < Themes.ACCENT_COLORS.length; i++) {
-            final int col = Themes.ACCENT_COLORS[i];
-            boolean sel = curCustomAcc == col;
-            TextView dot = m.text(accRow, i == 0 ? "默认" : (sel ? "✓" : ""), 10.5f,
-                i == 0 ? (sel ? m.ON_ACCENT : m.SUB) : Color.WHITE, true);
-            dot.setGravity(Gravity.CENTER);
-            int fill = i == 0 ? (sel ? m.th.accent : m.RECESSED) : col;
-            dot.setBackground(m.round(fill, sel && i > 0 ? m.INK : 0, 12));
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(i == 0 ? m.dp(40) : m.dp(24), m.dp(24));
-            dlp.setMargins(0, 0, m.dp(7), 0);
-            dot.setLayoutParams(dlp);
-            dot.setOnClickListener(v -> {
-                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                Store.setCustomAccent(m, col);
-                m.applyTheme(Store.getThemeKey(m), false);
-                m.home();
-            });
-            CraftViews.attachPressScale(dot);
+            CraftViews.attachPressScale(tile);
         }
         addIndentedDivider(m, grpAppear);
 
@@ -199,6 +158,7 @@ public class TabProfile {
         btnDockCustom.setBackground(m.round(m.ACCENT_SOFT, 0, 11));
         btnDockCustom.setPadding(m.dp(10), m.dp(5), m.dp(10), m.dp(5));
         btnDockCustom.setOnClickListener(v -> showDockCustomizerSheet(m));
+        dockHead.setOnClickListener(v -> showDockCustomizerSheet(m));
         CraftViews.attachPressScale(btnDockCustom);
 
         int activePack = detectActiveDockPack(m);
@@ -436,7 +396,7 @@ public class TabProfile {
         row.setPadding(0, m.dp(12), 0, m.dp(8));
         group.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        CraftViews.SquircleIconView ic = new CraftViews.SquircleIconView(m, iconColor, glyph);
+        CraftViews.SquircleIconView ic = new CraftViews.SquircleIconView(m, CraftViews.blend(iconColor, 0xFF245957, .46f), glyph);
         LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(m.dp(36), m.dp(36));
         icLp.setMargins(0, 0, m.dp(14), 0);
         row.addView(ic, icLp);
@@ -465,6 +425,9 @@ public class TabProfile {
             tv.setGravity(Gravity.CENTER);
             if (on) tv.setBackground(m.round(m.ACCENT, 0, 9));
             tv.setPadding(m.dp(10), m.dp(5), m.dp(10), m.dp(5));
+            tv.setMinHeight(m.dp(40));
+            tv.setMinWidth(m.dp(42));
+            tv.setSelected(on);
             tv.setOnClickListener(v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 if (idx != selected && cb != null) cb.onPick(idx);
@@ -510,15 +473,6 @@ public class TabProfile {
         }
     }
 
-    static void addMiniPill(Main m, LinearLayout parent, String txt, int bg, int fg) {
-        TextView tv = m.text(parent, txt, 11, fg, true);
-        tv.setBackground(m.round(bg, 0, 10));
-        tv.setPadding(m.dp(8), m.dp(3), m.dp(8), m.dp(3));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, m.dp(6), 0);
-        tv.setLayoutParams(lp);
-    }
-
     static void groupTitle(Main m, String title) {
         TextView tv = m.text(m.page, title, 12.5f, m.MUTED, false);
         tv.setPadding(m.dp(12), m.dp(2), 0, m.dp(8));
@@ -542,7 +496,7 @@ public class TabProfile {
         CraftViews.attachPressScale(row);
         group.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        CraftViews.SquircleIconView ic = new CraftViews.SquircleIconView(m, iconColor, glyph);
+        CraftViews.SquircleIconView ic = new CraftViews.SquircleIconView(m, CraftViews.blend(iconColor, 0xFF245957, .46f), glyph);
         LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(m.dp(36), m.dp(36));
         icLp.setMargins(0, 0, m.dp(14), 0);
         row.addView(ic, icLp);
@@ -567,7 +521,7 @@ public class TabProfile {
         row.setPadding(0, m.dp(13), 0, m.dp(13));
         group.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        CraftViews.SquircleIconView ic = new CraftViews.SquircleIconView(m, iconColor, glyph);
+        CraftViews.SquircleIconView ic = new CraftViews.SquircleIconView(m, CraftViews.blend(iconColor, 0xFF245957, .46f), glyph);
         LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(m.dp(36), m.dp(36));
         icLp.setMargins(0, 0, m.dp(14), 0);
         row.addView(ic, icLp);
@@ -632,7 +586,7 @@ public class TabProfile {
 
     private static void fillThemeStudio(Main m, LinearLayout box, AlertDialog d) {
         m.text(box, "外观主题工作台", 18, m.INK, true);
-        m.text(box, "实时调整深浅模式、纸本/流光材质、强调色与毛玻璃浓度", 12, m.MUTED, false)
+        m.text(box, "轻点色卡即刻预览，设置自动保存。", 12, m.MUTED, false)
             .setPadding(0, m.dp(4), 0, m.dp(12));
 
         // Live Preview Card inside Studio
@@ -646,11 +600,11 @@ public class TabProfile {
         LinearLayout pLeft = new LinearLayout(m);
         pLeft.setOrientation(LinearLayout.VERTICAL);
         previewCard.addView(pLeft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        m.text(pLeft, "当前视觉预览 · " + m.th.name, 14.5f, m.INK, true);
-        final TextView pSub = m.text(pLeft, "毛玻璃浓度 " + Store.getGlassOpacityPct(m) + "% · 液态流光渲染", 11.5f, m.MUTED, false);
+        m.text(pLeft, "" + m.th.name, 14.5f, m.INK, true);
+        final TextView pSub = m.text(pLeft, m.liquidGlass ? "毛玻璃浓度 " + Store.getGlassOpacityPct(m) + "%" : "已关闭毛玻璃", 11.5f, m.MUTED, false);
         pSub.setPadding(0, m.dp(3), 0, 0);
 
-        TextView pBadge = m.text(previewCard, "开始专注", 12, m.ON_ACCENT, true);
+        TextView pBadge = m.text(previewCard, "强调色", 12, m.ON_ACCENT, true);
         pBadge.setBackground(m.round(m.ACCENT, 0, 12));
         pBadge.setPadding(m.dp(12), m.dp(7), m.dp(12), m.dp(7));
 
@@ -700,7 +654,7 @@ public class TabProfile {
         for (int i = 0; i < Themes.ALL.length; i++) {
             final Themes item = Themes.ALL[i];
             boolean on = !followSys && item.key.equals(m.th.key);
-            Button tb = m.styledButton(baseRow, item.name, on ? item.accent : item.swatch, on ? item.onAccent : m.INK,
+            Button tb = m.styledButton(baseRow, item.name, on ? item.accent : item.swatch, on ? item.onAccent : item.ink,
                 on ? 0 : m.HAIRLINE, 12, 6, 9, v -> {
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     m.applyTheme(item.key, true);
@@ -725,8 +679,9 @@ public class TabProfile {
         for (int i = 0; i < Themes.ACCENT_COLORS.length; i++) {
             final int col = Themes.ACCENT_COLORS[i];
             boolean sel = curAcc == col;
-            int bgCol = i == 0 ? (sel ? m.th.accent : m.RECESSED) : col;
-            int fgCol = (i == 0 && !sel) ? m.SUB : Color.WHITE;
+            int bgCol = i == 0 ? (sel ? m.th.accent : m.RECESSED)
+                : m.th.readableAccent(col, CraftViews.blend(m.ELEVATED, col, m.th.dark ? .22f : .12f));
+            int fgCol = (i == 0 && !sel) ? m.SUB : m.th.onAccent;
             Button ab = m.styledButton(acRow, (sel ? "✓ " : "") + Themes.ACCENT_NAMES[i], bgCol, fgCol, 0, 12, 11, 7, v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 Store.setCustomAccent(m, col);
@@ -750,13 +705,15 @@ public class TabProfile {
         glVal.setFontFeatureSettings("tnum");
 
         SeekBar sbGlass = new SeekBar(m);
+        sbGlass.setProgressTintList(android.content.res.ColorStateList.valueOf(m.ACCENT));
+        sbGlass.setThumbTintList(android.content.res.ColorStateList.valueOf(m.ACCENT));
         sbGlass.setMax(33); // 65..98
         sbGlass.setProgress(Store.getGlassOpacityPct(m) - 65);
         sbGlass.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
                 int pct = 65 + progress;
                 glVal.setText(pct + "%");
-                pSub.setText("毛玻璃浓度 " + pct + "% · 液态流光渲染");
+                pSub.setText(m.liquidGlass ? "毛玻璃浓度 " + pct + "%" : "已关闭毛玻璃");
                 if (fromUser) {
                     Store.setGlassOpacityPct(m, pct);
                     previewCard.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));

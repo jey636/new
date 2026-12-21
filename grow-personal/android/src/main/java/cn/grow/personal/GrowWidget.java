@@ -71,13 +71,19 @@ public class GrowWidget extends AppWidgetProvider {
         Store.GlobalStats gs = Store.computeGlobalStats(c, 0);
         ArrayList<JSONObject> active = TaskQueue.load(c, false);
         JSONObject topTask = active.isEmpty() ? null : active.get(0);
-        String titleTxt = gs.todaySec > 0
-            ? ("今日已专注 " + Store.formatSeconds(gs.todaySec))
-            : "今日待开启专注";
-        String metaTxt = "待办 " + active.size() + " 项 · 连续专注 " + gs.streakDays + " 天";
+        int focusMins = Math.max(1, topTask != null
+            ? topTask.optInt("focusMins", 25)
+            : Store.getDefaultFocusMins(c));
+        // Keep the duration compact at the minimum widget width. TalkBack reads the exact time.
+        String duration = gs.todaySec > 0 && gs.todaySec < 60
+            ? Store.formatSeconds(gs.todaySec)
+            : Store.formatDurationCn(gs.todaySec / 60);
+        if (gs.todaySec >= 3600) duration = duration.replace(" ", "").replace("分钟", "分");
+        String titleTxt = "今日 " + duration;
+        String metaTxt = "待办 " + active.size() + " · 连续 " + gs.streakDays + " 天";
         String taskTxt = topTask != null
-            ? ("● 首要待办：" + topTask.optString("title") + "（" + Math.max(1, topTask.optInt("focusMins", 25)) + " 分钟）")
-            : "● 此刻手头清净 · 点「⚡ 专注」自由计时";
+            ? focusMins + " 分钟 · " + topTask.optString("title")
+            : "自由专注 · " + focusMins + " 分钟";
 
         Intent openMain = new Intent(c, Main.class)
             .setData(Uri.parse("grow://widget/open"))
@@ -96,13 +102,14 @@ public class GrowWidget extends AppWidgetProvider {
             .putExtra("taskId", topTask != null ? topTask.optString("id") : "quick_focus")
             .putExtra("taskTitle", topTask != null ? topTask.optString("title") : "此刻自由专注")
             .putExtra("taskTopic", topTask != null ? topTask.optString("topic", "专注") : "专注")
-            .putExtra("focusMins", topTask != null ? Math.max(1, topTask.optInt("focusMins", 25)) : Store.getDefaultFocusMins(c))
+            .putExtra("focusMins", focusMins)
             .putExtra("scene", topTask != null ? topTask.optInt("scene", 0) : 0);
         PendingIntent piFocus = PendingIntent.getActivity(c, 12, openFocus, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
         for (int appWidgetId : ids) {
             RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.grow_widget);
             rv.setTextViewText(R.id.wg_today_mins, titleTxt);
+            rv.setContentDescription(R.id.wg_today_mins, "今日已专注 " + Store.formatSeconds(gs.todaySec));
             rv.setTextViewText(R.id.wg_sub_meta, metaTxt);
             rv.setTextViewText(R.id.wg_top_task, taskTxt);
             rv.setOnClickPendingIntent(R.id.wg_root, piMain);

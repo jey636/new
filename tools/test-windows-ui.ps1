@@ -157,6 +157,19 @@ $probe = @'
     return $argsKey.SuppressKeyPress
    }
    CheckWorkspaceLayout
+   function CheckFocusArt {
+    $img=$focusStrip.BackgroundImage
+    if(!$img -or $img.Width -ne $focusStrip.ClientSize.Width -or $img.Height -ne $focusStrip.ClientSize.Height){throw 'Focus landscape did not resize'}
+    if($img.GetPixel($img.Width-286,30).ToArgb() -eq $img.GetPixel(100,30).ToArgb()){throw 'Landscape missing behind focus controls'}
+    if($focusMusic.Top -le $focus15.Bottom -or $focusMusic.Right -ge $focusToggle.Left -or $focusMusic.Bottom -gt $focusStrip.Height -or $focusTitle.Right -ge $focusMusic.Left){throw 'Focus controls overlap'}
+   }
+   CheckFocusArt
+   $tapHeader=[Windows.Forms.Control].GetMethod('OnClick',[Reflection.BindingFlags]'Instance,NonPublic')
+   [void]$tapHeader.Invoke($tStats,@([EventArgs]::Empty))
+   if($script:taskFilter -ne 3 -or $tH1.Text -ne '已完成'){throw 'Statistics shortcut did not show completed tasks'}
+   [void]$tapHeader.Invoke($tPie,@([EventArgs]::Empty))
+   if($script:taskFilter -ne 0 -or $tH1.Text -ne '待办'){throw 'Statistics shortcut could not return'}
+   Write-Host 'VISUAL_NAV_PASS'
    if(!$workspaceEdit.Visible -or $workspaceButtons[1].Tag.id -ne 'daily' -or (@(LoadWorkspace) -join ',') -ne 'dayPlanner,daily,newTask'){throw 'Old settings did not get workspace defaults'}
    $beforePrefs=[IO.File]::ReadAllText($setDb)
    try{
@@ -323,6 +336,7 @@ $probe = @'
    foreach ($button in $thBtns) {
      $button.PerformClick()
      $form.Refresh()
+     CheckFocusArt
      if (!$pnlPool.Visible -or $script:themeKey -ne $button.Tag) { throw 'Theme switch lost the active view' }
    }
    $navToday.PerformClick()
@@ -367,6 +381,7 @@ $probe = @'
      $form.Size=$size
      $form.Refresh()
      CheckWorkspaceLayout
+     CheckFocusArt
      if(!$reviewPrevious.Visible -or !$stepBar.Visible -or $reviewPrevious.Top -le $tSep.Bottom -or $reviewPrevious.Bottom -gt $taskList.Top -or $taskList.Bottom -gt $stepBar.Top -or $reviewPrevious.Width -ne $taskList.Width){throw 'Review overlaps capture, steps or list'}
    }
    $deckToggle.PerformClick()

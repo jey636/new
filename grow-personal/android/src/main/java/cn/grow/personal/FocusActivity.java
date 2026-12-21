@@ -11,11 +11,7 @@ import android.widget.*;
 import org.json.JSONObject;
 import java.util.*;
 
-/**
- * Full-Screen Immersive Focus Timer Activity (Video 00:29-00:41):
- * Scenic sky backdrop + daily calm quote + giant 230dp luminous ring +
- * offline/online/local focus music and soundscapes + early finish / reflection capture.
- */
+/** Scenic timer with an itinerary for the current task and the next queued stop. */
 public class FocusActivity extends Activity {
     static final int REQ_PICK_MUSIC = 201;
     static final String[] QUOTES = {
@@ -34,6 +30,13 @@ public class FocusActivity extends Activity {
     int elapsedCountUpSec = 0;
     long sessionStartMs = 0L;
     long activeMs, resumedAt;
+    private static final int SUN = 0xFFFFDF9E;
+    private static final int PINE = 0xFF123534;
+    private static final int CREAM = 0xFFFFF5DF;
+    private Journey journey;
+    private TextView phase;
+    private long displayedMinute = Long.MIN_VALUE;
+    private String endLabel;
     TextView upcoming;
     JSONObject nextTask;
     long targetEndElapsedMs = 0L;
@@ -73,7 +76,7 @@ public class FocusActivity extends Activity {
 
     void updateBreathCue() {
         if (tvBreathCue == null) return;
-        if (!breathGuideOn || finished || !running) {
+        if (!breathGuideOn || finished || !running || restMode || countUpMode) {
             tvBreathCue.setVisibility(View.GONE);
             return;
         }
@@ -167,7 +170,6 @@ public class FocusActivity extends Activity {
         }
 
         buildUI();
-        // Auto-start countdown cleanly just like tapping "开始" in Video 00:29 -> 00:30
         startTimer();
     }
 
@@ -184,7 +186,8 @@ public class FocusActivity extends Activity {
 
         LinearLayout frame = new LinearLayout(this);
         frame.setOrientation(LinearLayout.VERTICAL);
-        root.addView(frame, new FrameLayout.LayoutParams(-1, -1));
+        int pageWidth = getResources().getConfiguration().screenWidthDp > 560 ? dp(560) : -1;
+        root.addView(frame, new FrameLayout.LayoutParams(pageWidth, -1, Gravity.CENTER_HORIZONTAL));
         ScrollView viewport = new ScrollView(this);
         viewport.setFillViewport(true);
         viewport.setVerticalScrollBarEnabled(false);
@@ -194,7 +197,7 @@ public class FocusActivity extends Activity {
         col.setGravity(Gravity.CENTER_HORIZONTAL);
         viewport.addView(col, new ScrollView.LayoutParams(-1, -2));
         boolean compact = getResources().getConfiguration().screenWidthDp < 380;
-        int inset = dp(compact ? 10 : 20);
+        int inset = dp(compact ? 10 : 18);
         frame.setPadding(inset, dp(12), inset, dp(10));
 
         // Top Bar
@@ -204,6 +207,10 @@ public class FocusActivity extends Activity {
         col.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView backBtn = glassChip("‹  返回");
+        backBtn.setBackground(null);
+        backBtn.setTextSize(15);
+        backBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        backBtn.setShadowLayer(dp(3), 0, dp(1), 0x88041824);
         backBtn.setOnClickListener(v -> handleExitRequest());
         CraftViews.attachPressScale(backBtn);
         top.addView(backBtn);
@@ -263,36 +270,32 @@ public class FocusActivity extends Activity {
         sceneBtn.setEllipsize(android.text.TextUtils.TruncateAt.END);
         top.addView(sceneBtn);
 
-        // Inspirational Quote (Video 00:29)
-        LinearLayout quoteBox = new LinearLayout(this);
-        quoteBox.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        qLp.setMargins(dp(8), dp(28), dp(8), dp(12));
-        col.addView(quoteBox, qLp);
-
-        TextView qMark = new TextView(this);
-        qMark.setText("“");
-        qMark.setTextSize(32);
-        qMark.setTextColor(0xBBFFFFFF);
-        qMark.setTypeface(Typeface.SERIF, Typeface.BOLD);
-        quoteBox.addView(qMark);
-
+        // Keep the upper right of the landscape clear.
         tvQuote = new TextView(this);
         tvQuote.setText(QUOTES[quoteIdx]);
-        tvQuote.setTextSize(15);
-        tvQuote.setTextColor(0xEEFFFFFF);
-        tvQuote.setLineSpacing(dp(4), 1f);
+        tvQuote.setTextSize(14);
+        tvQuote.setTextColor(CREAM);
+        tvQuote.setTypeface(Typeface.SERIF);
+        tvQuote.setShadowLayer(dp(4), 0, dp(1), 0xCC041A26);
+        tvQuote.setLineSpacing(dp(3), 1f);
+        tvQuote.setMaxLines(3);
+        tvQuote.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tvQuote.setPadding(dp(10), 0, dp(6), 0);
+        tvQuote.setGravity(Gravity.CENTER_VERTICAL);
+        tvQuote.setMinHeight(dp(44));
         tvQuote.setOnClickListener(v -> {
             quoteIdx = (quoteIdx + 1) % QUOTES.length;
             tvQuote.setText(QUOTES[quoteIdx]);
         });
-        quoteBox.addView(tvQuote);
+        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(-2, -2);
+        qLp.gravity = Gravity.START;
+        qLp.setMargins(0, dp(20), 0, dp(6));
+        col.addView(tvQuote, qLp);
 
         // Flexible center area
         View topSpring = new View(this);
-        col.addView(topSpring, new LinearLayout.LayoutParams(1, 0, 1f));
+        col.addView(topSpring, new LinearLayout.LayoutParams(1, 0, 2f));
 
-        // Giant 236dp Luminous Ring
         ring = new CraftViews.ImmersiveRingView(this);
         LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(dp(236), dp(236));
         ring.setOnClickListener(v -> {
@@ -302,39 +305,19 @@ public class FocusActivity extends Activity {
         });
         col.addView(ring, rLp);
 
-        tvTitle = new TextView(this);
-        tvTitle.setText(taskTitle);
-        tvTitle.setMaxLines(2);
-        tvTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        tvTitle.setTextSize(18);
-        tvTitle.setTextColor(Color.WHITE);
-        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        tvTitle.setGravity(Gravity.CENTER);
-        tvTitle.setPadding(dp(12), dp(20), dp(12), dp(4));
-        col.addView(tvTitle);
-
         Intent source = getIntent();
         nextTask = TaskQueue.next(this, taskId, source.getIntExtra("filter", 0),
                 source.hasExtra("set") ? source.getStringExtra("set") : "");
-        {
-            upcoming = glassChip("");
-            upcoming.setVisibility(nextTask == null ? View.GONE : View.VISIBLE);
-            upcoming.setMaxLines(2);
-            upcoming.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            upcoming.setMinHeight(dp(44));
-            upcoming.setOnClickListener(v -> previewNext());
-            LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(-1, -2);
-            nextLp.setMargins(dp(12), dp(6), dp(12), dp(4));
-            col.addView(upcoming, nextLp);
-        }
 
         tvStatus = new TextView(this);
         tvStatus.setText("进行中");
         tvStatus.setTextSize(13);
-        tvStatus.setTextColor(0xDDFFFFFF);
+        tvStatus.setTextColor(CREAM);
+        tvStatus.setFontFeatureSettings("tnum");
+        tvStatus.setShadowLayer(dp(3), 0, dp(1), 0xAA031821);
         tvStatus.setGravity(Gravity.CENTER);
         tvStatus.setPadding(dp(10), dp(4), dp(10), dp(4));
-        tvStatus.setMinHeight(dp(40));
+        tvStatus.setMinHeight(dp(44));
         tvStatus.setOnClickListener(v -> {
             if (!finished && !restMode && !countUpMode) showDurationQuickPicker();
         });
@@ -347,7 +330,7 @@ public class FocusActivity extends Activity {
         tvBreathCue.setGravity(Gravity.CENTER);
         tvBreathCue.setPadding(dp(14), dp(5), dp(14), dp(5));
         GradientDrawable cueBg = new GradientDrawable();
-        cueBg.setColor(0x28FFFFFF);
+        cueBg.setColor(0xAF102D35);
         cueBg.setCornerRadius(dp(14));
         tvBreathCue.setBackground(cueBg);
         tvBreathCue.setVisibility(View.GONE);
@@ -360,7 +343,7 @@ public class FocusActivity extends Activity {
         adjustRow.setOrientation(LinearLayout.HORIZONTAL);
         adjustRow.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams adjLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        adjLp.setMargins(0, dp(14), 0, 0);
+        adjLp.setMargins(0, dp(2), 0, 0);
         col.addView(adjustRow, adjLp);
 
         TextView btnMinus5 = glassChip("− 5 分");
@@ -395,29 +378,76 @@ public class FocusActivity extends Activity {
         restRow.setGravity(Gravity.CENTER);
         restRow.setVisibility(View.GONE);
         LinearLayout.LayoutParams rrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rrLp.setMargins(0, dp(14), 0, 0);
+        rrLp.setMargins(0, dp(2), 0, 0);
         col.addView(restRow, rrLp);
 
-        TextView btnRest = glassChip("☕ 休息 5 分钟");
+        TextView btnRest = glassChip("休息 5 分钟");
         btnRest.setOnClickListener(v -> startRestTimer());
         CraftViews.attachPressScale(btnRest);
         LinearLayout.LayoutParams rsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rsLp.setMargins(0, 0, dp(10), 0);
         restRow.addView(btnRest, rsLp);
 
-        TextView btnWriteRef = glassChip("✎ 写一句心得");
+        TextView btnWriteRef = glassChip("写一句心得");
         btnWriteRef.setOnClickListener(v -> showReflectionDialog());
         CraftViews.attachPressScale(btnWriteRef);
         restRow.addView(btnWriteRef);
 
         View botSpring = new View(this);
-        col.addView(botSpring, new LinearLayout.LayoutParams(1, 0, 1.2f));
+        col.addView(botSpring, new LinearLayout.LayoutParams(1, 0, 1f));
+
+        journey = new Journey();
+        LinearLayout.LayoutParams routeLp = new LinearLayout.LayoutParams(-1, -2);
+        routeLp.setMargins(dp(4), dp(12), dp(4), dp(12));
+        col.addView(journey, routeLp);
+
+        phase = new TextView(this);
+        phase.setTextSize(12);
+        phase.setTextColor(SUN);
+        phase.setTypeface(Typeface.DEFAULT_BOLD);
+        phase.setSingleLine(true);
+        phase.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        journey.addView(phase, new LinearLayout.LayoutParams(-1, -2));
+
+        tvTitle = new TextView(this);
+        tvTitle.setText(taskTitle);
+        tvTitle.setMaxLines(2);
+        tvTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tvTitle.setTextSize(compact ? 20 : 22);
+        tvTitle.setTextColor(Color.WHITE);
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tvTitle.setGravity(Gravity.CENTER_VERTICAL);
+        tvTitle.setMinHeight(dp(42));
+        tvTitle.setOnClickListener(v -> {
+            if (tvTitle.getMaxLines() == 2 && tvTitle.getLayout() != null && tvTitle.getLineCount() > 0 &&
+                    tvTitle.getLayout().getEllipsisCount(tvTitle.getLineCount() - 1) > 0) {
+                tvTitle.setMaxLines(Integer.MAX_VALUE);
+            } else if (tvTitle.getMaxLines() != 2) {
+                tvTitle.setMaxLines(2);
+            } else {
+                ring.performClick();
+            }
+        });
+        journey.addView(tvTitle, new LinearLayout.LayoutParams(-1, -2));
+
+        upcoming = new TextView(this);
+        upcoming.setVisibility(nextTask == null ? View.GONE : View.VISIBLE);
+        upcoming.setTextColor(0xFFE0EBE5);
+        upcoming.setGravity(Gravity.CENTER_VERTICAL);
+        upcoming.setTextSize(14);
+        upcoming.setMaxLines(2);
+        upcoming.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        upcoming.setMinHeight(dp(46));
+        upcoming.setPadding(0, dp(4), dp(18), dp(4));
+        upcoming.setOnClickListener(v -> previewNext());
+        CraftViews.attachPressScale(upcoming);
+        journey.addView(upcoming, new LinearLayout.LayoutParams(-1, -2));
 
         // Bottom Frosted Control Capsule (pure vector icons stacked cleanly over centered labels)
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER);
-        bar.setBackground(new CraftViews.LiquidGlassDrawable(0x2AFFFFFF, 0x52FFFFFF, dp(28), dp(1), true, true));
+        bar.setBackground(panel(0xE00C292E, 0x36FFF3DA, 26));
         bar.setElevation(dp(8));
         bar.setPadding(dp(2), dp(6), dp(2), dp(6));
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -425,8 +455,10 @@ public class FocusActivity extends Activity {
         frame.addView(bar, bLp);
         viewport.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             int height = b - t;
-            quoteBox.setVisibility(height < dp(685) ? View.GONE : View.VISIBLE);
-            int size = Math.max(dp(140), Math.min(dp(236), height - dp(305)));
+            boolean spacious = height >= dp(690);
+            tvQuote.setVisibility(spacious ? View.VISIBLE : View.GONE);
+            tvQuote.setMaxWidth((r - l) * 3 / 5);
+            int size = Math.min(r - l, Math.max(dp(134), Math.min(dp(242), height - dp(spacious ? 434 : 350))));
             if (rLp.height != size) {
                 rLp.height = rLp.width = size;
                 ring.setLayoutParams(rLp);
@@ -446,6 +478,13 @@ public class FocusActivity extends Activity {
 
         icSound = new CraftViews.ActionGlyphView(this, "sound", Color.WHITE);
         btnSound = dockIconAction(bar, icSound, "音乐", v -> showAmbientSoundSheet());
+        ((View) btnSound.getParent()).setOnLongClickListener(v -> {
+            if (finished) return false;
+            setSoundEnabled(!soundOn);
+            Toast.makeText(this, soundOn ? (running ? "正在播放 " : "已选择 ") + AmbientAudio.labelOf(this, soundKey)
+                    : "音乐已关闭", Toast.LENGTH_SHORT).show();
+            return true;
+        });
 
         dockIconAction(bar, new CraftViews.ActionGlyphView(this, "pen", Color.WHITE), "快记", v -> {
             if (isFinishing() || isDestroyed()) return;
@@ -461,12 +500,16 @@ public class FocusActivity extends Activity {
             sheet.show();
         });
 
-        icPlay = new CraftViews.ActionGlyphView(this, "pause", Color.WHITE);
+        icPlay = new CraftViews.ActionGlyphView(this, "pause", PINE);
         btnPlay = dockIconAction(bar, icPlay, "暂停", v -> {
             if (finished) showReflectionDialog();
             else if (running) pauseTimer();
             else startTimer();
         });
+
+        View mainAction = (View) btnPlay.getParent();
+        mainAction.setBackground(panel(SUN, 0, 19));
+        btnPlay.setTextColor(PINE);
 
         dockIconAction(bar, new CraftViews.ActionGlyphView(this, "reset", Color.WHITE), "重置", v -> {
             if (restMode || finished || sessionStartMs == 0L) {
@@ -490,7 +533,6 @@ public class FocusActivity extends Activity {
         dockIconAction(bar, new CraftViews.ActionGlyphView(this, "stop", Color.WHITE), "结束", v -> {
             if (finished) finish();
             else showStopOptionsDialog();
-
         });
 
         root.setOnApplyWindowInsetsListener((v, in) -> {
@@ -542,6 +584,80 @@ public class FocusActivity extends Activity {
         dialog.show();
     }
 
+    private GradientDrawable panel(int fill, int stroke, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(dp(radius));
+        if (stroke != 0) d.setStroke(dp(1), stroke);
+        return d;
+    }
+
+    /** Marks align to the title and the preview even when either wraps. */
+    private final class Journey extends LinearLayout {
+        private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path mark = new Path();
+        private boolean stamped;
+        private final GradientDrawable paper = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[] {0xCF123536, 0xB20E242B});
+
+        Journey() {
+            super(FocusActivity.this);
+            setOrientation(VERTICAL);
+            setPadding(dp(40), dp(12), dp(14), dp(8));
+            paper.setCornerRadius(dp(21));
+            paper.setStroke(dp(1), 0x3AFFF2D1);
+            setBackground(paper);
+            setWillNotDraw(false);
+            pen.setStrokeCap(Paint.Cap.ROUND);
+            pen.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        void setStamped(boolean value) {
+            if (value == stamped) return;
+            stamped = value;
+            paper.setStroke(dp(1), value ? 0x9DFFDF9E : 0x3AFFF2D1);
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            float x = dp(21);
+            float y = tvTitle.getTop() + tvTitle.getHeight() / 2f;
+            pen.setStrokeWidth(Math.max(1, dp(1)));
+            if (upcoming.getVisibility() == VISIBLE) {
+                float next = upcoming.getTop() + upcoming.getHeight() / 2f;
+                pen.setColor(0x80FFF1CF);
+                for (float at = y + dp(14); at < next - dp(9); at += dp(6))
+                    c.drawLine(x, at, x, at + dp(2), pen);
+                pen.setStyle(Paint.Style.STROKE);
+                pen.setStrokeWidth(dp(1.5f));
+                pen.setColor(stamped ? SUN : 0xCDDEF2EB);
+                c.drawCircle(x, next, dp(4), pen);
+                float right = getWidth() - dp(20);
+                mark.reset();
+                mark.moveTo(right - dp(4), next - dp(4));
+                mark.lineTo(right, next);
+                mark.lineTo(right - dp(4), next + dp(4));
+                c.drawPath(mark, pen);
+            }
+            pen.setStyle(Paint.Style.FILL);
+            pen.setColor(0x30FFE2A0);
+            c.drawCircle(x, y, dp(11), pen);
+            pen.setColor(SUN);
+            c.drawCircle(x, y, dp(stamped ? 9 : 5), pen);
+            if (stamped) {
+                pen.setStyle(Paint.Style.STROKE);
+                pen.setStrokeWidth(dp(2));
+                pen.setColor(PINE);
+                mark.reset();
+                mark.moveTo(x - dp(4), y);
+                mark.lineTo(x - dp(1), y + dp(3));
+                mark.lineTo(x + dp(4), y - dp(3));
+                c.drawPath(mark, pen);
+            }
+        }
+    }
+
     TextView glassChip(String label) {
         TextView tv = new TextView(this);
         tv.setText(label);
@@ -549,12 +665,10 @@ public class FocusActivity extends Activity {
         tv.setTextColor(Color.WHITE);
         tv.setIncludeFontPadding(false);
         tv.setGravity(Gravity.CENTER);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x2EFFFFFF);
-        bg.setCornerRadius(dp(16));
-        bg.setStroke(dp(1), 0x45FFFFFF);
-        tv.setBackground(bg);
-        tv.setPadding(dp(12), dp(7), dp(12), dp(7));
+        tv.setMinHeight(dp(44));
+        tv.setBackground(panel(0x99112D38, 0x40FFEFCD, 18));
+        int pad = dp(getResources().getConfiguration().screenWidthDp < 360 ? 9 : 13);
+        tv.setPadding(pad, dp(6), pad, dp(6));
         return tv;
     }
 
@@ -563,18 +677,20 @@ public class FocusActivity extends Activity {
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
         item.setPadding(dp(1), dp(6), dp(1), dp(6));
+        item.setMinimumHeight(dp(52));
         item.setOnClickListener(click);
         CraftViews.attachPressScale(item);
         item.addView(icon, new LinearLayout.LayoutParams(dp(19), dp(19)));
 
         TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextSize(11);
+        tv.setTextSize(11.5f);
         tv.setTextColor(Color.WHITE);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setIncludeFontPadding(false);
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
+        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, dp(3), 0, 0);
         item.addView(tv, lp);
@@ -695,48 +811,75 @@ public class FocusActivity extends Activity {
         }
     }
 
+    private String projectedEnd() {
+        long end = System.currentTimeMillis() + Math.max(0L, targetEndElapsedMs - SystemClock.elapsedRealtime());
+        long minute = end / 60000L;
+        if (minute != displayedMinute) {
+            displayedMinute = minute;
+            endLabel = android.text.format.DateFormat.getTimeFormat(this).format(new Date(end));
+        }
+        return endLabel;
+    }
+
     void syncUI() {
         if (ring == null) return;
+        boolean achieved = finished && savedSession != null;
+        journey.setStamped(achieved);
+        String state = achieved ? "专注完成" : finished ? "未保存" : restMode ? "休息中" :
+                running ? "当前专注" : "已暂停";
+        String labelNow = state + "  ·  " + taskTopic;
+        if (!labelNow.contentEquals(phase.getText())) phase.setText(labelNow);
+        btnMode.setEnabled(!finished && !restMode);
+        btnMode.setAlpha(btnMode.isEnabled() ? 1f : .55f);
+        tvStatus.setClickable(!finished && !restMode && !countUpMode);
         if (upcoming != null && nextTask != null) {
             String label = (finished && savedSession != null ? "开始下一项  ›  " : "接下来  ·  ") + nextTask.optString("title");
-            if (!label.contentEquals(upcoming.getText())) upcoming.setText(label);
+            if (!label.contentEquals(upcoming.getText())) {
+                upcoming.setText(label);
+                upcoming.setTextColor(achieved ? SUN : 0xFFE0EBE5);
+                upcoming.setTypeface(achieved ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            }
         }
         ring.setBreathing(running && !finished);
         if (adjustRow != null) adjustRow.setVisibility(!finished && !countUpMode && !restMode ? View.VISIBLE : View.GONE);
         if (restRow != null) restRow.setVisibility(finished ? View.VISIBLE : View.GONE);
         if (finished) {
-            ring.setState(1f, "已完成", "点击此处填写心得");
+            ring.setState(1f, "已完成", "轻点写心得");
             ring.setContentDescription("专注完成");
             tvStatus.setText(savedSession != null ? completionSummary : "专注记录保存失败，请检查存储空间");
             btnPlay.setText("写心得");
-            if (icPlay != null) icPlay.update("pen", Color.WHITE);
+            if (icPlay != null) icPlay.update("pen", PINE);
         } else if (restMode) {
             float pct = 1f - ((float) remainSec / Math.max(1, totalSec));
             ring.setState(pct, Main.fmtMMSS(remainSec), running ? "休息中" : "已暂停休息");
             tvStatus.setText("放松双肩与双眼 · 点右下角结束可跳过休息");
             btnPlay.setText(running ? "暂停" : "继续");
-            if (icPlay != null) icPlay.update(running ? "pause" : "play", Color.WHITE);
+            if (icPlay != null) icPlay.update(running ? "pause" : "play", PINE);
         } else if (countUpMode) {
             float pct = Math.min(1f, (float) (elapsedCountUpSec % 3600) / 3600f);
             ring.setState(Math.max(0.04f, pct), Main.fmtMMSS(elapsedCountUpSec), running ? "心流正计时" : "轻点继续");
             tvStatus.setText(running ? "正计时进行中 · 随时点结束归档" : "已暂停 · 轻点圆环继续");
             btnPlay.setText(running ? "暂停" : "继续");
-            if (icPlay != null) icPlay.update(running ? "pause" : "play", Color.WHITE);
+            if (icPlay != null) icPlay.update(running ? "pause" : "play", PINE);
         } else {
             float pct = 1f - ((float) remainSec / Math.max(1, totalSec));
             ring.setState(pct, Main.fmtMMSS(remainSec), running ? "" : "轻点继续");
-            tvStatus.setText(running ? ("进行中 · 目标 " + focusMins + " 分钟 ▾") : ("已暂停 · 目标 " + focusMins + " 分钟 ▾"));
+            tvStatus.setText((running ? "预计 " + projectedEnd() + " 结束" : "已专注 " + Store.formatSeconds(activeSeconds()))
+                    + "   ·   目标 " + focusMins + " 分钟 ▾");
             btnPlay.setText(running ? "暂停" : "继续");
-            if (icPlay != null) icPlay.update(running ? "pause" : "play", Color.WHITE);
+            if (icPlay != null) icPlay.update(running ? "pause" : "play", PINE);
         }
         if (finished && refreshSoundSheet != null && activeDialog != null) activeDialog.dismiss();
         ((View) btnSound.getParent()).setEnabled(!finished);
         ((View) btnSound.getParent()).setAlpha(finished ? 0.5f : 1f);
-        int sndColor = soundOn && running ? 0xFFA6F5C4 : Color.WHITE;
-        btnSound.setText(soundOn ? (running ? "播放中" : "已选曲") : "音乐");
+        int sndColor = soundOn && running ? SUN : Color.WHITE;
+        String track = soundOn ? AmbientAudio.labelOf(this, soundKey) : "音乐";
+        if (!track.contentEquals(btnSound.getText())) btnSound.setText(track);
         btnSound.setTextColor(sndColor);
-        ((View) btnSound.getParent()).setContentDescription(soundOn ? "专注音乐 · " + AmbientAudio.labelOf(this, soundKey) : "选择专注音乐");
+        ((View) btnSound.getParent()).setContentDescription(soundOn ? "专注音乐 · " + track : "选择专注音乐");
         if (icSound != null) icSound.update("sound", sndColor);
+        if (!finished) ring.setContentDescription((restMode ? "休息" : "专注") +
+                Main.fmtMMSS(countUpMode ? elapsedCountUpSec : remainSec) + (running ? "，点击暂停" : "，点击继续"));
         updateBreathCue();
     }
 
@@ -784,8 +927,10 @@ public class FocusActivity extends Activity {
         syncUI();
         if (saved != null) {
             tvQuote.setText("完成了一段专注。今天已累计 " + Store.formatSeconds(stats.todaySec) + "。");
-            if (!away) {
-                tvStatus.announceForAccessibility("专注完成。" + completionSummary);
+            if (!away) tvStatus.announceForAccessibility("专注完成。" + completionSummary);
+            if (!away && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                journey.setTranslationY(dp(7));
+                journey.animate().translationY(0).setDuration(320).setInterpolator(CraftViews.CALM_EASE).start();
                 tvStatus.setScaleX(0.93f);
                 tvStatus.setScaleY(0.93f);
                 tvStatus.animate().scaleX(1f).scaleY(1f).setDuration(280).start();
@@ -999,7 +1144,8 @@ public class FocusActivity extends Activity {
             sw.setChecked(soundOn);
             sw.setContentDescription(soundOn ? "关闭音乐" : "开启音乐");
             String status = running ? "正在播放" : "继续计时后播放";
-            hint.setText(soundOn ? status + " · " + AmbientAudio.labelOf(this, soundKey) : (running ? "点选曲目，即可循环播放" : "选好曲目，继续计时后播放"));
+            hint.setText(soundOn ? status + " · " + AmbientAudio.labelOf(this, soundKey) :
+                    (running ? "点曲目循环播放，长按底栏音乐可开关" : "选好曲目，继续计时后播放"));
             for (int i = 0; i < tiles.length; i++) {
                 boolean selected = soundOn && soundKey.equals(AmbientAudio.SOUNDS[i][0]);
                 TextView tile = tiles[i];

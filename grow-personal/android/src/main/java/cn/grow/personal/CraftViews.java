@@ -104,10 +104,10 @@ public class CraftViews {
                 strokeRect.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
                 clipPath.reset();
                 clipPath.addRoundRect(rect, radiusPx, radiusPx, Path.Direction.CW);
-                int topAlpha = dark ? (strongSheen ? 26 : 16) : (strongSheen ? 88 : 56);
+                int topAlpha = dark ? (strongSheen ? 16 : 8) : (strongSheen ? 58 : 32);
                 sheenSh = new LinearGradient(0, b.top, 0, b.top + h * 0.48f,
                     withAlpha(Color.WHITE, topAlpha), 0x00FFFFFF, Shader.TileMode.CLAMP);
-                int rimTop = dark ? (strongSheen ? 86 : 52) : (strongSheen ? 215 : 148);
+                int rimTop = dark ? (strongSheen ? 52 : 32) : (strongSheen ? 136 : 95);
                 rimSh = new LinearGradient(0, b.top, 0, b.top + Math.min(h * 0.52f, radiusPx * 2.4f),
                     withAlpha(Color.WHITE, rimTop), 0x00FFFFFF, Shader.TileMode.CLAMP);
             }
@@ -145,6 +145,8 @@ public class CraftViews {
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         int lastW = -1, lastH = -1;
         Shader sh1, sh2, sh3;
+        final Path contours = new Path();
+        final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
         AuroraBgDrawable(Themes th, boolean aurora) {
             this.th = th;
             this.aurora = aurora;
@@ -163,6 +165,17 @@ public class CraftViews {
             float r3 = Math.max(w, h) * 0.60f;
             if (w != lastW || h != lastH || sh1 == null) {
                 lastW = w; lastH = h;
+                contours.reset();
+                float unit = Math.min(w, h) / 360f;
+                line.setStyle(Paint.Style.STROKE);
+                line.setStrokeWidth(.7f * unit);
+                line.setColor(withAlpha(th.accent, th.dark ? 18 : 21));
+                for (int i = 0; i < 8; i++) {
+                    float inset = i * 10 * unit;
+                    contours.moveTo(w * .27f + inset, 0);
+                    contours.cubicTo(w * .40f + inset, 85 * unit, w * .75f + inset, 24 * unit,
+                        w, 149 * unit - inset);
+                }
                 sh1 = new RadialGradient(w * 0.14f, h * 0.12f, r1, th.auroraA, th.auroraA & 0x00FFFFFF, Shader.TileMode.CLAMP);
                 sh2 = new RadialGradient(w * 0.88f, h * 0.34f, r2, th.auroraB, th.auroraB & 0x00FFFFFF, Shader.TileMode.CLAMP);
                 sh3 = new RadialGradient(w * 0.25f, h * 0.84f, r3, th.auroraC, th.auroraC & 0x00FFFFFF, Shader.TileMode.CLAMP);
@@ -173,6 +186,7 @@ public class CraftViews {
             canvas.drawCircle(w * 0.88f, h * 0.34f, r2, p);
             p.setShader(sh3);
             canvas.drawCircle(w * 0.25f, h * 0.84f, r3, p);
+            canvas.drawPath(contours, line);
             p.setShader(null);
         }
         @Override public void setAlpha(int a) {}
@@ -221,7 +235,7 @@ public class CraftViews {
                 if (focus) {
                     // Keep the upper illustration visible and darken the central timer and footer.
                     p.setShader(new LinearGradient(0, 0, 0, h,
-                        new int[]{0xAD0B1E34, 0x720B1E34, 0xAF0B1E34, 0xBA0B1E34},
+                        new int[]{0xB8092030, 0x460B2630, 0xB20B2530, 0xD4071C27},
                         new float[]{0, .25f, .46f, 1}, Shader.TileMode.CLAMP));
                 } else if (chip) {
                     p.setShader(new LinearGradient(w * .58f, 0, w, 0,
@@ -1176,10 +1190,14 @@ public class CraftViews {
             boolean tone = (renderStyle == 2);
 
             if (kind == 0) { // ---- Tab 0: 待办 ----
-                if (variant == 0) { // 双横线 (geometrically centered!)
-                    if (tone || solid) canvas.drawRoundRect(cx - u * 0.92f, cy - u * 0.80f, cx + u * 0.92f, cy + u * 0.80f, u * 0.28f, u * 0.28f, duo);
-                    canvas.drawLine(cx - u * 0.68f, cy - u * 0.34f, cx + u * 0.68f, cy - u * 0.34f, s);
-                    canvas.drawLine(cx - u * 0.68f, cy + u * 0.34f, cx + u * 0.68f, cy + u * 0.34f, s);
+                if (variant == 0) {
+                    if (tone || solid) canvas.drawCircle(cx, cy, u, duo);
+                    canvas.drawArc(cx - u, cy - u, cx + u, cy + u, -10, 316, false, s);
+                    path.reset();
+                    path.moveTo(cx - u * .47f, cy);
+                    path.lineTo(cx - u * .11f, cy + u * .36f);
+                    path.lineTo(cx + u * .91f, cy - u * .68f);
+                    canvas.drawPath(path, s);
                 } else if (variant == 1) { // 勾选框
                     if (tone) canvas.drawRoundRect(cx - u * 0.84f, cy - u * 0.84f, cx + u * 0.84f, cy + u * 0.84f, u * 0.28f, u * 0.28f, duo);
                     canvas.drawRoundRect(cx - u * 0.84f, cy - u * 0.84f, cx + u * 0.84f, cy + u * 0.84f, u * 0.28f, u * 0.28f, s);
@@ -1361,6 +1379,9 @@ public class CraftViews {
         final Paint textP = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint subP = new Paint(Paint.ANTI_ALIAS_FLAG);
         final RectF oval = new RectF();
+        final Paint.FontMetrics metrics = new Paint.FontMetrics();
+        final Paint ticks = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final float[] marks = new float[60 * 4];
         float pct = 0f;
         float displayPct = 0f;
         float breath = 0f;
@@ -1374,12 +1395,12 @@ public class CraftViews {
             super(c);
             auraP.setStyle(Paint.Style.STROKE);
             haloP.setStyle(Paint.Style.FILL);
-            haloP.setColor(0x18FFFFFF);
+            haloP.setColor(0x620A222C);
             trackP.setStyle(Paint.Style.STROKE);
-            trackP.setColor(0x4CFFFFFF);
+            trackP.setColor(0x78FFFFFF);
             arcP.setStyle(Paint.Style.STROKE);
             arcP.setStrokeCap(Paint.Cap.ROUND);
-            arcP.setColor(Color.WHITE);
+            arcP.setColor(0xFFFFD892);
             textP.setColor(Color.WHITE);
             textP.setTextAlign(Paint.Align.CENTER);
             textP.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
@@ -1433,12 +1454,33 @@ public class CraftViews {
             invalidate();
         }
 
+        @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+            super.onSizeChanged(w, h, oldW, oldH);
+            float s = Math.min(w, h);
+            if (s <= 0) return;
+            float r = s * .405f;
+            ticks.setStrokeCap(Paint.Cap.ROUND);
+            ticks.setStrokeWidth(Math.max(1, s * .005f));
+            ticks.setColor(0x9EFFF6E6);
+            for (int i = 0; i < 60; i++) {
+                double a = i * Math.PI / 30;
+                float x = (float) Math.cos(a), y = (float) Math.sin(a);
+                float inner = r - s * (i % 5 == 0 ? .029f : .009f);
+                marks[i*4] = w * .5f + x * inner;
+                marks[i*4+1] = h * .5f + y * inner;
+                marks[i*4+2] = w * .5f + x * r;
+                marks[i*4+3] = h * .5f + y * r;
+            }
+            haloP.setShader(new RadialGradient(w * .5f, h * .5f, s * .44f,
+                0xAC0A202E, 0x800C2B37, Shader.TileMode.CLAMP));
+        }
+
         @Override protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
             float s = Math.min(w, h);
             if (s <= 0) return;
-            float stroke = Math.max(5f, s * 0.022f);
-            float r = (s - stroke * 6.8f) / 2f;
+            float stroke = s * .016f;
+            float r = s * .44f;
             float cx = w / 2f, cy = h / 2f;
 
             if (breathing) {
@@ -1455,30 +1497,34 @@ public class CraftViews {
             }
 
             canvas.drawCircle(cx, cy, r, haloP);
-            trackP.setStrokeWidth(stroke);
-            arcP.setStrokeWidth(stroke * 1.48f);
+            canvas.drawLines(marks, ticks);
+            trackP.setStrokeWidth(stroke * .75f);
+            arcP.setStrokeWidth(stroke * 1.2f);
             oval.set(cx - r, cy - r, cx + r, cy + r);
             canvas.drawOval(oval, trackP);
-            if (displayPct > 0.002f) {
-                canvas.drawArc(oval, -90f, displayPct * 360f, false, arcP);
-                double rad = Math.toRadians(-90.0 + displayPct * 360.0);
-                float tipX = cx + (float) (Math.cos(rad) * r);
-                float tipY = cy + (float) (Math.sin(rad) * r);
-                haloP.setColor(0x5AFFFFFF);
-                canvas.drawCircle(tipX, tipY, stroke * (1.55f + breath * 0.35f), haloP);
-                haloP.setColor(Color.WHITE);
-                canvas.drawCircle(tipX, tipY, stroke * 0.85f, haloP);
-                haloP.setColor(0x18FFFFFF);
-            }
+            if (displayPct > 0) canvas.drawArc(oval, -90f, displayPct * 360f, false, arcP);
+            double rad = Math.toRadians(-90.0 + displayPct * 360.0);
+            float tipX = cx + (float) (Math.cos(rad) * r);
+            float tipY = cy + (float) (Math.sin(rad) * r);
+            auraP.setStyle(Paint.Style.FILL);
+            auraP.setColor(0x5AFFD989);
+            canvas.drawCircle(tipX, tipY, stroke * (2.8f + breath * .35f), auraP);
+            auraP.setColor(0xFFFFDF97);
+            canvas.drawCircle(tipX, tipY, stroke * 1.55f, auraP);
+            auraP.setStyle(Paint.Style.STROKE);
 
             boolean isClock = mainText.contains(":");
             textP.setTextSize(isClock ? s * 0.205f : s * 0.165f);
-            Paint.FontMetrics fm = textP.getFontMetrics();
-            float ty = cy - (fm.ascent + fm.descent) / 2f - (subText.isEmpty() ? 0 : s * 0.045f);
+            float measured = textP.measureText(mainText);
+            if (measured > s * .68f) textP.setTextSize(textP.getTextSize() * s * .68f / measured);
+            textP.getFontMetrics(metrics);
+            float ty = cy - (metrics.ascent + metrics.descent) / 2f - (subText.isEmpty() ? 0 : s * 0.045f);
             canvas.drawText(mainText, cx, ty, textP);
             if (!subText.isEmpty()) {
-                subP.setTextSize(s * 0.058f);
-                canvas.drawText(subText, cx, ty + s * 0.135f, subP);
+                subP.setTextSize(s * .065f);
+                float width = subP.measureText(subText);
+                if (width > s * .60f) subP.setTextSize(subP.getTextSize() * s * .60f / width);
+                canvas.drawText(subText, cx, ty + s * .15f, subP);
             }
         }
     }
@@ -1981,7 +2027,7 @@ public class CraftViews {
     static Drawable sheetSurfaceBg(Context c, Themes th, boolean liquidGlass, int radiusDp) {
         int rPx = dp(c, radiusDp);
         if (liquidGlass) {
-            int fill = th.dark ? 0xF21E2834 : 0xF6FFFFFF;
+            int fill = withAlpha(th.elevated, 248);
             return new LiquidGlassDrawable(fill, th.glassStroke, rPx, dp(c, 1), th.dark, true);
         }
         GradientDrawable bg = new GradientDrawable();
@@ -2226,8 +2272,8 @@ public class CraftViews {
     static Drawable dockGlassBg(Context c, Themes th, boolean liquidGlass, int radiusDp) {
         int rPx = dp(c, radiusDp);
         if (liquidGlass) {
-            int fill = th.dark ? 0xEA1D2733 : 0xF2FFFFFF;
-            int stroke = th.dark ? 0x48FFFFFF : 0xFAFFFFFF;
+            int fill = withAlpha(th.elevated, 246);
+            int stroke = th.glassStroke;
             return new LiquidGlassDrawable(fill, stroke, rPx, dp(c, 1), th.dark, true);
         }
         GradientDrawable g = new GradientDrawable();

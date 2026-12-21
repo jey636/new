@@ -202,12 +202,21 @@ def test_music():
 
 def test_experience():
     press(text="我的")
+    for theme in ("宣纸松烟", "暖阳亚麻", "静夜炭松", "流光白昼"):
+        press(**row("主题 " + theme))
+        assert locate(**row("主题 " + theme)).get("selected") == "true"
+        locate(text=theme)
+        if theme == "静夜炭松":
+            screenshot("profile-night.png")
+    screenshot("profile.png")
     press(text="纸本")
     locate(text="素雅极简纸本")
     press(text="调色台 ›")
     locate(text="外观主题工作台")
     press(text="深色静夜")
     locate(text="外观主题工作台")
+    locate(text="静夜炭松")
+    screenshot("night.png")
     press(text="手动浅色")
     press(text="完成")
     locate(text="素雅极简纸本")
@@ -275,6 +284,8 @@ def test_experience():
                json.loads(entry.text).get("topic") == "阅读" for entry in entries.findall("string"))
     press(text="静读")
     locate(text=story)
+    locate(**row("阅读进度"))
+    screenshot("reader.png")
     press(**row("放大正文字号"))
     press(**row("缩小正文字号"))
     press(text="‹ 返回")
@@ -284,6 +295,7 @@ def test_experience():
         device("input", "swipe", "520", "1680", "520", "890", "380")
     locate(text="收起正文")
     press(text="收起正文")
+    locate(text="展开全文")
     if find(screen(), text="月历") is None:
         device("input", "swipe", "520", "600", "520", "1850", "280")
     locate(text="展开全文")
@@ -300,6 +312,7 @@ def test_experience():
     press(text="清除筛选")
     press(text="专注记录")
     assert locate(text="专注记录").get("selected") == "true"
+    assert find(screen(), **row("随手记")) is None
     press(text="手记本")
     screenshot("journal-feed.png")
     print("UX_CHECK draft=restart_ok journal=multiline_ok expand=ok search=ok calendar=ok", flush=True)

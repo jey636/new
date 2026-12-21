@@ -120,6 +120,28 @@ for (const f of javaFiles) {
   }
 }
 
+// Check the actual text/surface pairs, including labels on inverted swatches.
+const themes = [...rawSources['Themes.java'].matchAll(/static final Themes (\w+) = new Themes\(([\s\S]+?)\);/g)];
+check(themes.length >= 4, 'Missing theme definitions');
+function luminance(rgb) {
+  const components = [16, 8, 0].map(shift => ((rgb >>> shift) & 255) / 255)
+    .map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+  return components[0] * .2126 + components[1] * .7152 + components[2] * .0722;
+}
+for (const [, theme, args] of themes) {
+  const colors = args.match(/0x[\dA-Fa-f]{8}/g) || [];
+  check(colors.length === 21, theme + ': unsupported palette format');
+  const [canvas, recessed, elevated, , ink, sub, muted, accent, soft, label,
+    urgent, alert, , gold, caption, swatch] = colors;
+  for (const [fg, bg] of [[ink, swatch], [sub, swatch], [ink, canvas], [muted, elevated],
+    [muted, canvas], [sub, recessed], [accent, canvas], [accent, soft], [label, accent],
+    [urgent, alert], [caption, gold]]) {
+    const a = luminance(fg), b = luminance(bg);
+    const ratio = (Math.max(a,b) + .05) / (Math.min(a,b) + .05);
+    check(ratio >= 4.5, theme + ': ' + fg + ' on ' + bg + ' contrast ' + ratio.toFixed(2));
+  }
+}
+
 // Specific contract checks for Alarms.java & Main.java
 const alarmsClean = cleanSources['Alarms.java'] || '';
 check(/FLAG_NO_CREATE/.test(alarmsClean), 'Alarms.java must check existing alarms via FLAG_NO_CREATE');

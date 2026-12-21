@@ -63,18 +63,22 @@ final class TaskDeck extends SwipeSurface {
             JSONObject next = tasks.get(following);
             String name = next.optString("title");
             LinearLayout preview = new LinearLayout(m);
-            preview.setBackground(m.ripple(m.ACCENT_SOFT, 0, 14, 0x16808080));
+            preview.setBackground(m.ripple(m.ELEVATED, m.HAIRLINE, 17, 0x16808080));
             preview.setGravity(Gravity.CENTER_VERTICAL);
-            preview.setPadding(m.dp(12), m.dp(6), m.dp(12), m.dp(6));
+            preview.setPadding(m.dp(14), m.dp(6), m.dp(5), m.dp(6));
             preview.setMinimumHeight(m.dp(48));
             preview.setContentDescription("查看下一项 " + name);
             preview.setOnClickListener(v -> move(1));
             addView(preview, m.vParams(0, 10));
-            TextView title = m.text(preview, "下一项  ·  " + name, 14, m.INK, true);
+            LinearLayout summary = new LinearLayout(m);
+            summary.setOrientation(VERTICAL);
+            preview.addView(summary, new LayoutParams(0, -2, 1));
+            TextView title = m.text(summary, "下一项  ·  " + name, 14, m.INK, true);
             title.setMaxLines(2);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            title.setLayoutParams(new LayoutParams(0, -2, 1));
-            m.text(preview, "  " + Math.max(1, next.optInt("focusMins", 25)) + " 分钟  ›", 12, m.ACCENT, true);
+            int minutes = Math.max(1, next.optInt("focusMins", Store.getDefaultFocusMins(m)));
+            m.text(summary, minutes + " 分钟  ›", 12, m.SUB, false).setPadding(0, m.dp(3), 0, 0);
+            TabTodo.addNextFocus(m, preview, next);
         }
         String today = Store.todayDate(), tomorrow = DayPlan.tomorrow(today);
         String current = task.optString("plannedDate");

@@ -1175,6 +1175,10 @@ public class TabTodo {
     }
 
     static void showTaskDetailModal(Main m, JSONObject t, int sceneIdx) {
+        showTaskDetailModal(m, t, sceneIdx, "");
+    }
+
+    static void showTaskDetailModal(Main m, JSONObject t, int sceneIdx, String sourceEntryId) {
         if (m.isFinishing() || m.isDestroyed()) return;
         Store.TaskStats st = Store.computeTaskStats(m, t.optString("id"));
         int focusMins = Math.max(1, t.optInt("focusMins", 25));
@@ -1261,7 +1265,16 @@ public class TabTodo {
         if (!related.isEmpty()) {
             Button history = m.styledButton(notes, "相关手记 " + related.size() + "  ›", m.RECESSED, m.INK, 0, 14, 10, 10, v -> {
                 if (holder[0] != null) holder[0].dismiss();
-                JournalReader.open(m, related, 0);
+                int start = 0;
+                if (!sourceEntryId.isEmpty()) {
+                    for (int i = 0; i < related.size(); i++) {
+                        if (sourceEntryId.equals(related.get(i).optString("id"))) {
+                            start = i;
+                            break;
+                        }
+                    }
+                }
+                JournalReader.open(m, related, start);
             });
             history.setMinimumHeight(m.dp(46));
             LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -2, 1);

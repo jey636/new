@@ -116,6 +116,7 @@ def collect(links, profiles, request=fetch, delay=time.sleep):
             if not count:
                 yield {"source": route, "status": "no matches"}
         except HTTPError as exc:
+            exc.close()
             yield {"source": route, "status": exc.code}
             if exc.code == 429:
                 break

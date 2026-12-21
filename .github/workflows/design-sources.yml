@@ -28,5 +28,5 @@ jobs:
           if [[ -n "$POST" ]]; then
             python3 tools/design_sources.py --design -- "$POST"
           else
-            python3 tools/design_sources.py --design 2121247896918253875
+            python3 tools/design_sources.py 2117955432438469085 2112245483464802700 1930705787544027305 1795920488797188525 1976703326139072655 2064082893169987690
           fi

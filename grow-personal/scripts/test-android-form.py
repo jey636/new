@@ -39,8 +39,8 @@ def screen():
     deadline = time.monotonic() + 30
     diagnostic = ""
     while time.monotonic() < deadline:
-        device("rm", "-f", DEVICE_XML)
         try:
+            device("rm", "-f", DEVICE_XML)
             diagnostic = device("uiautomator", "dump", DEVICE_XML)
             if "dumped to" in diagnostic:
                 root = ElementTree.fromstring(command("exec-out", "cat", DEVICE_XML))
@@ -202,12 +202,21 @@ def test_music():
 
 def test_experience():
     press(text="我的")
+    for theme in ("宣纸松烟", "暖阳亚麻", "静夜炭松", "流光白昼"):
+        press(**row("主题 " + theme))
+        assert locate(**row("主题 " + theme)).get("selected") == "true"
+        locate(text=theme)
+        if theme == "静夜炭松":
+            screenshot("profile-night.png")
+    screenshot("profile.png")
     press(text="纸本")
     locate(text="素雅极简纸本")
     press(text="调色台 ›")
     locate(text="外观主题工作台")
     press(text="深色静夜")
     locate(text="外观主题工作台")
+    locate(text="静夜炭松")
+    screenshot("night.png")
     press(text="手动浅色")
     press(text="完成")
     locate(text="素雅极简纸本")
@@ -275,6 +284,8 @@ def test_experience():
                json.loads(entry.text).get("topic") == "阅读" for entry in entries.findall("string"))
     press(text="静读")
     locate(text=story)
+    locate(**row("阅读进度"))
+    screenshot("reader.png")
     press(**row("放大正文字号"))
     press(**row("缩小正文字号"))
     press(text="‹ 返回")
@@ -284,6 +295,7 @@ def test_experience():
         device("input", "swipe", "520", "1680", "520", "890", "380")
     locate(text="收起正文")
     press(text="收起正文")
+    locate(text="展开全文")
     if find(screen(), text="月历") is None:
         device("input", "swipe", "520", "600", "520", "1850", "280")
     locate(text="展开全文")
@@ -300,7 +312,9 @@ def test_experience():
     press(text="清除筛选")
     press(text="专注记录")
     assert locate(text="专注记录").get("selected") == "true"
+    assert find(screen(), **row("随手记")) is None
     press(text="手记本")
+    locate(**row("随手记"))
     screenshot("journal-feed.png")
     print("UX_CHECK draft=restart_ok journal=multiline_ok expand=ok search=ok calendar=ok", flush=True)
 
@@ -395,6 +409,10 @@ def test_experience():
     for label in ("近 7 天", "近 30 天", "今天"):
         press(text=label)
         assert locate(text=label).get("selected") == "true"
+    chart = locate(**row("专注时段图"))
+    x, y, r, b = map(int, re.findall(r"-?\d+", chart.get("bounds")))
+    device("input", "swipe", (x + r)//2, (y + b)//2, x + (r-x)*91//100, (y+b)//2, 360)
+    assert any("21:00–24:00 · 专注 " in n.get("text", "") for n in screen().iter("node"))
     screenshot("statistics.png")
     press(**row("查看专注明细"))
     locate(text="专注明细")
@@ -417,6 +435,15 @@ def install_fresh(apk):
     device("wm", "density", "340")
     device("input", "keyevent", "KEYCODE_WAKEUP")
     device("wm", "dismiss-keyguard")
+
+
+def switch_density(dpi):
+    # SwiftShader can lose the emulator when replacing live app surfaces.
+    device("am", "force-stop", PACKAGE)
+    device("wm", "density", dpi)
+    device("am", "start", "-W", "-n", PACKAGE + "/cn.grow.personal.Main")
+    locate(**row("新建待办"))
+    assert f"Override density: {dpi}" in device("wm", "density")
 
 
 def test_form(apk):
@@ -491,7 +518,7 @@ def test_form(apk):
     locate(**row("设为首项 " + second_task))
     assert task_values() == changed_with_date
     print("PLAN_CHECK cancel=clean date=local alarms=unchanged", flush=True)
-    device("wm", "density", "520")
+    switch_density(520)
     def button_bounds(node):
         return list(map(int, re.findall(r"-?\d+", node.get("bounds"))))
     reminder_bounds = button_bounds(locate(text="提醒"))
@@ -505,7 +532,7 @@ def test_form(apk):
         assert rect[3] - rect[1] >= 48 * 520 // 160 and rect[3] < 2400 - 80 * 520 // 160, rect
     screenshot("compact-actions.png")
     test_music()
-    device("wm", "density", "340")
+    switch_density(340)
     if Path("legacy.apk").is_file():
         test_experience()
     title = "Reading-" + uuid.uuid4().hex[:6]

@@ -1,0 +1,24 @@
+name: Antigravity local adapter
+on:
+  push:
+    paths:
+      - tools/ask-antigravity.ps1
+      - tools/test-antigravity.ps1
+      - .github/workflows/antigravity.yml
+permissions:
+  contents: read
+jobs:
+  mock:
+    runs-on: windows-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify CLI contract without calling a model
+        shell: powershell
+        run: |
+          powershell.exe -NoProfile -File tools/test-antigravity.ps1
+          if ($LASTEXITCODE) { throw "Windows PowerShell mock failed" }
+          pwsh.exe -NoProfile -File tools/test-antigravity.ps1
+          if ($LASTEXITCODE) { throw "PowerShell Core mock failed" }

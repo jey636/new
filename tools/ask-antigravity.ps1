@@ -1,0 +1,57 @@
+﻿# Windows PowerShell 5.1 / PowerShell 7
+[CmdletBinding()]
+param(
+    [ValidateSet('Android','Windows','Recovery','All')]
+    [string] $Task = 'Android',
+    [switch] $Preview
+)
+
+$ErrorActionPreference = 'Stop'
+$brief = '你负责向内生长 1.9 的独立验收设计。只用本段事实，不读取本地文件，不联网，不调用工具，不操作电脑，不生成命令。写出两条有区分度的回归测试，每条包含前置、操作、预期结果和失败信号。中文，不超过 350 字，不声称实测。'
+$queue = [ordered]@{
+    Android = '安卓 332dp 宽，待办画卷下方有专注、记进展、完成按钮。手记有展开和静读，静读可调整字号并恢复进度。底部浮动导航。检查大字号与深色模式、长标题和长文滚动时的误触或遮挡。'
+    Windows = 'Windows 侧栏点击日期打开计划，点击进度切换已完成与全部。单击标题预览，拖动排序，空格操作选中项，Esc 返回。检查高 DPI、键盘焦点、切换筛选后操作对象是否错位。'
+    Recovery = '安卓与 Windows 离线运行。提前结束专注按秒统计，暂停和放弃不计。任务有多个提醒，JSON 备份可迁移。检查同名不同截止日期的任务、恢复后重复提醒和跨端时长单位。'
+}
+$tasks = if ($Task -eq 'All') { @($queue.Keys) } else { @($Task) }
+if ($Preview) {
+    foreach ($name in $tasks) { Write-Output "[$name] $brief $($queue[$name])" }
+    return
+}
+
+# Resolve the official native CLI, never a project-supplied alias or command wrapper.
+$cli = Get-Command -Name agy.exe -CommandType Application -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+if (!$cli) { throw '未找到 Antigravity CLI。请在本机确认 agy.exe --help 可用并已登录。仅安装编辑器可能不包含 CLI。' }
+$exe = $cli.Source
+$here = (Get-Location).ProviderPath
+if (($here -and (Split-Path -Parent $exe) -eq $here) -or
+    $exe.StartsWith($PSScriptRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    throw '拒绝从当前目录或脚本目录启动 agy.exe。请使用已安装的 Antigravity CLI。'
+}
+
+# Use a fresh empty working directory. No checkout, browser session or API key is passed in the prompt.
+$work = Join-Path ([IO.Path]::GetTempPath()) ('grow-agy-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($work)
+Push-Location -LiteralPath $work
+try {
+    $helpText = (& $exe --help | Out-String)
+    if ($LASTEXITCODE -ne 0 -or $helpText -notmatch '(?m)(?:^|\s)-p(?:,|\s)' -or
+        $helpText -notmatch '--print-timeout\b' -or $helpText -notmatch '--new-project\b') {
+        throw '当前 agy.exe 不支持所需的单次调用、临时项目或超时参数。可用 -Preview 查看任务。'
+    }
+    $flags = @('--new-project', '--print-timeout', '120s')
+    if ($helpText -match '--disable-slash-commands\b') { $flags += '--disable-slash-commands' }
+    foreach ($name in $tasks) {
+        $prompt = "$brief $($queue[$name])"
+        $reply = (& $exe -p $prompt @flags | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or !$reply) { throw "Antigravity 的 $name 任务未返回有效结果，退出码 $LASTEXITCODE。" }
+        $plain = $reply -replace '[\p{Cf}\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]', ''
+        Write-Output "[$name] $plain"
+    }
+} finally {
+    Pop-Location
+    if (!(Get-ChildItem -Force -LiteralPath $work)) {
+        [IO.Directory]::Delete($work)
+    }
+}

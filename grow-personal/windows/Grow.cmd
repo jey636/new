@@ -29,9 +29,9 @@ function BlendCol([Drawing.Color]$c1,[Drawing.Color]$c2,[double]$t){
  [Drawing.Color]::FromArgb(255,$r,$g,$b)
 }
 $THEMES=@{
- xuan=@{name='宣纸松烟';canvas='#F8F7F2';rec='#EFF1EC';card='#FDFCF9';line='#E1E3DC';accent='#2D5A44';accentSoft='#E3ECE6';onAccent='#FAFBF9';urgent='#B54231';urgentBg='#FCECE9';amber='#8C5B20';amberBg='#FBF3E4';eve='#4A6882';ink='#222925';sub='#525C56';muted='#656F69'};
- linen=@{name='暖阳亚麻';canvas='#FAF6F0';rec='#F2ECE2';card='#FFFDFA';line='#E6DDD1';accent='#9B4E30';accentSoft='#F3E3D8';onAccent='#FFFDFB';urgent='#B63A2E';urgentBg='#FBEAE7';amber='#8A541C';amberBg='#FBF0DE';eve='#6A6578';ink='#2C231D';sub='#615349';muted='#76675C'};
- night=@{name='静夜炭松';canvas='#141816';rec='#1B211E';card='#232B27';line='#2D3732';accent='#73A98D';accentSoft='#1F3027';onAccent='#111714';urgent='#DC7565';urgentBg='#33201E';amber='#E4B76A';amberBg='#332919';eve='#7FA1BE';ink='#E5E9E4';sub='#A5B2A9';muted='#87958C'}
+ xuan=@{name='宣纸松烟';canvas='#FAF9F2';rec='#ECEFE5';card='#FFFDF7';line='#D8DED3';accent='#116254';accentSoft='#D8EBDF';onAccent='#FFFFF7';urgent='#AA382A';urgentBg='#FCEAE4';amber='#815218';amberBg='#FBEDCE';eve='#456383';ink='#172F2D';sub='#425954';muted='#586C65'};
+ linen=@{name='暖阳亚麻';canvas='#FBF6EC';rec='#F0E8D8';card='#FFFCF5';line='#E0D6C1';accent='#8B422B';accentSoft='#F7E1CF';onAccent='#FFFDFB';urgent='#AC342E';urgentBg='#FBEAE7';amber='#804915';amberBg='#FCEACC';eve='#645D78';ink='#372721';sub='#594A3B';muted='#705F52'};
+ night=@{name='静夜炭松';canvas='#111E24';rec='#172830';card='#1D323A';line='#344953';accent='#94D8BF';accentSoft='#204740';onAccent='#0C2524';urgent='#FF9785';urgentBg='#44282A';amber='#FFCB78';amberBg='#403222';eve='#96C7EE';ink='#F4F3E9';sub='#C6D4D4';muted='#A0B8BE'}
 }
 function LoadSingleMode{
  if(Test-Path -LiteralPath $setDb){
@@ -1230,7 +1230,7 @@ try{
  }
  # ---- Main Calm Desktop Shell (Fluent 2 Inspired Left Rail + Borderless Paper Canvas) ----
  $form=New-Object Windows.Forms.Form
- $form.Text='向内生长 v1.8.0 · 个人专注、规划与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
+ $form.Text='向内生长 v1.9.0 · 个人专注、规划与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
  $form.FormBorderStyle='Sizable';$form.MaximizeBox=$true;$form.MinimumSize=$form.Size;$form.BackColor=$C_REC;$form.ForeColor=$C_INK;$form.KeyPreview=$true
  $form.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  function SetDoubleBuffered($c){
@@ -1257,14 +1257,60 @@ try{
 
  # Left Mica-Tone Sidebar (0..192)
  $side=New-Object Windows.Forms.Panel;$side.SetBounds(0,0,192,668);$side.BackColor=$C_REC;$form.Controls.Add($side)
- $brandMark=New-Object Windows.Forms.Panel;$brandMark.SetBounds(18,22,4,30);$brandMark.BackColor=$C_ACCENT;$side.Controls.Add($brandMark)
- $brandLbl=AddCtrl $side Label '向内生长' 30 20 140 22;$brandLbl.ForeColor=$C_INK;$brandLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',12,[Drawing.FontStyle]::Bold)
- $brandSub=AddCtrl $side Label 'v1.8.0 静谧专注与规划' 30 42 140 16;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ $brandMark=AddCtrl $side Panel '' 16 13 40 40
+ SetDoubleBuffered $brandMark
+ $brandMark.Add_Paint({
+  param($sender,$e)
+  $g=$e.Graphics
+  $g.SmoothingMode='AntiAlias'
+  $brush=[Drawing.SolidBrush]::new($C_ACCENT)
+  $stem=[Drawing.Pen]::new($C_ON_ACCENT,1.7)
+  try{
+   $g.FillEllipse($brush,1,1,38,38)
+   $brush.Color=Hex '#FFCB78';$g.FillEllipse($brush,20,7,8,8)
+   $brush.Color=$C_ON_ACCENT
+   $g.FillPie($brush,8,13,13,15,180,90)
+   $g.DrawBezier($stem,10,15,20,16,21,27,21,32)
+   $g.DrawBezier($stem,21,28,22,21,27,19,32,18)
+   $g.DrawBezier($stem,32,18,30,25,27,27,21,28)
+   $g.DrawBezier($stem,10,15,9,21,15,25,20,25)
+  }finally{$brush.Dispose();$stem.Dispose()}
+ })
+ $brandLbl=AddCtrl $side Label '向内生长' 63 12 124 24;$brandLbl.ForeColor=$C_INK;$brandLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',12,[Drawing.FontStyle]::Bold)
+ $brandSub=AddCtrl $side Label '个人手帐   v1.9.0' 64 37 122 18;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
 
  $navRail=New-Object Windows.Forms.Panel;$navRail.SetBounds(10,82,3,20);$navRail.BackColor=$C_ACCENT;$side.Controls.Add($navRail)
  $navToday=AddCtrl $side Button '  待办' 16 62 160 36;$navToday.TextAlign='MiddleLeft';$navToday.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  $navPool=AddCtrl $side Button '  待领池' 16 103 160 36;$navPool.TextAlign='MiddleLeft';$navPool.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  $navJournal=AddCtrl $side Button '  经历手记' 16 144 160 36;$navJournal.TextAlign='MiddleLeft';$navJournal.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+
+ foreach($item in @($navToday,$navPool,$navJournal)){
+  $item.Padding=[Windows.Forms.Padding]::new(28,0,0,0)
+  $item.Add_Paint({
+   param($sender,$e)
+   $g=$e.Graphics
+   $g.SmoothingMode='AntiAlias'
+   $p=[Drawing.Pen]::new($sender.ForeColor,1.65)
+   $p.StartCap='Round';$p.EndCap='Round';$p.LineJoin='Round'
+   try{
+    if($sender -eq $navToday){
+     $g.DrawEllipse($p,11,10,16,16)
+     $g.DrawLine($p,15,18,18,21)
+     $g.DrawLine($p,18,21,23,15)
+    }elseif($sender -eq $navPool){
+     $g.DrawLine($p,10,25,17,12)
+     $g.DrawLine($p,17,12,24,25)
+     $g.DrawLine($p,21,19,24,15)
+     $g.DrawLine($p,24,15,29,25)
+     $g.DrawLine($p,10,25,29,25)
+    }else{
+     $g.DrawRectangle($p,12,10,14,16)
+     $g.DrawLine($p,16,10,16,26)
+     $g.DrawLine($p,20,14,23,14)
+    }
+   }finally{$p.Dispose()}
+  })
+ }
 
  $launcherBtn=AddCtrl $side Button '快捷操作   Ctrl+Shift+P' 16 185 160 31
  $launcherBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
@@ -1325,7 +1371,7 @@ try{
  $deckToggle=AddCtrl $pnlToday Button '单项' 280 21 62 32
  $planTime=AddCtrl $pnlToday Label '' 346 26 202 22;$planTime.AutoEllipsis=$true;$planTime.TextAlign='MiddleRight';$planTime.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
  $planTime.Cursor=[Windows.Forms.Cursors]::Hand
- $planTime.Add_Click({$tFltBtns[5].PerformClick()})
+ $planTime.Add_Click({if($script:lastOverdueCount -gt 0){$tFltBtns[4].PerformClick()}else{$tFltBtns[5].PerformClick()}})
  $tPie=New-Object Windows.Forms.Panel;$tPie.SetBounds(556,28,18,18);$tPie.BackColor=$C_CANVAS;$pnlToday.Controls.Add($tPie)
  SetDoubleBuffered $tPie
  $tPie.Add_Paint({
@@ -1391,37 +1437,113 @@ try{
   $brTx=New-Object Drawing.SolidBrush($(if($script:focusRunning){$C_ACCENT}else{$C_INK}))
   $g.DrawString($txt,$fRingFont,$brTx,[Drawing.RectangleF]::new(0,0,62,62),$sfC);$brTx.Dispose();$sfC.Dispose()
  })
- $focusKicker=AddCtrl $focusStrip Label '当前专注' 90 8 232 18;$focusKicker.ForeColor=$C_ACCENT;$focusKicker.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold)
- $focusTitle=AddCtrl $focusStrip Label '自由专注' 90 26 232 28;$focusTitle.AutoEllipsis=$true;$focusTitle.ForeColor=$C_INK;$focusTitle.UseMnemonic=$false;$focusTitle.Font=New-Object Drawing.Font('Microsoft YaHei UI',12,[Drawing.FontStyle]::Bold)
- $focusNext=AddCtrl $focusStrip Label '' 90 54 232 28
+ $focusKicker=AddCtrl $focusStrip Label '当前专注' 90 8 212 18;$focusKicker.ForeColor=$C_ACCENT;$focusKicker.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold)
+ $focusTitle=AddCtrl $focusStrip Label '自由专注' 90 26 212 28;$focusTitle.AutoEllipsis=$true;$focusTitle.ForeColor=$C_INK;$focusTitle.UseMnemonic=$false;$focusTitle.Font=New-Object Drawing.Font('Microsoft YaHei UI',12,[Drawing.FontStyle]::Bold)
+ $focusNext=AddCtrl $focusStrip Label '' 90 54 212 28
  $focusNext.AutoEllipsis=$true;$focusNext.UseMnemonic=$false;$focusNext.TextAlign='MiddleLeft'
  $focusNext.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
- $focusEnd=AddCtrl $focusStrip Button '结束并记录' 438 25 90 40
- $focusDrop=AddCtrl $focusStrip Button '放弃' 530 25 46 40
+ $focusEnd=AddCtrl $focusStrip Button '结束并记录' 438 11 86 30
+ $focusDrop=AddCtrl $focusStrip Button '放弃' 526 11 44 30
  foreach($action in @($focusEnd,$focusDrop)){$action.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)}
- $focus15=AddCtrl $focusStrip Button '15m' 442 28 40 34;$focus25=AddCtrl $focusStrip Button '25m' 486 28 40 34;$focus45=AddCtrl $focusStrip Button '45m' 530 28 40 34
+ $focus15=AddCtrl $focusStrip Button '15m' 438 11 42 30;$focus25=AddCtrl $focusStrip Button '25m' 483 11 42 30;$focus45=AddCtrl $focusStrip Button '45m' 528 11 42 30
  foreach($fb in @($focus15,$focus25,$focus45)){$fb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)}
- $focusToggle=AddCtrl $focusStrip Button '开始专注' 578 25 74 40;StyleBtn $focusToggle $C_ACCENT $C_ON_ACCENT $null;$focusToggle.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $focusToggle=AddCtrl $focusStrip Button '开始专注' 578 11 74 68;StyleBtn $focusToggle $C_ACCENT $C_ON_ACCENT $null;$focusToggle.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
 
- $focusStrip.Add_Paint({
-  param($sender,$e)
-  $g=$e.Graphics;$g.SmoothingMode='AntiAlias'
-  $w=$sender.Width
+ # Repaint the landscape only when the banner is resized or its theme changes.
+ function SetFocusLandscape {
+  $width=$focusStrip.ClientSize.Width
+  $height=$focusStrip.ClientSize.Height
+  if($width -lt 320 -or $height -lt 20 -or !$script:band){return}
+  $night=$script:themeKey -eq 'night'
+  $linen=$script:themeKey -eq 'linen'
+  $sun=if($night){Hex '#F5EEC8'}else{Hex '#FFDB8E'}
+  $glow=if($night){Hex '#7596A4'}elseif($linen){Hex '#FFB666'}else{Hex '#FFCC84'}
+  $ridge=if($night){Hex '#496B82'}elseif($linen){Hex '#B06844'}else{Hex '#427D76'}
+  $pine=if($night){Hex '#071421'}elseif($linen){Hex '#462C2A'}else{Hex '#0B363B'}
+  $bitmap=[Drawing.Bitmap]::new($width,$height)
+  $g=[Drawing.Graphics]::FromImage($bitmap)
+  $brush=[Drawing.SolidBrush]::new($sun)
+  $pen=[Drawing.Pen]::new($pine,1.25)
   $path=[Drawing.Drawing2D.GraphicsPath]::new()
-  $path.AddBezier(68,90,($w*.36),41,($w*.45),117,($w*.67),65)
-  $path.AddBezier(($w*.67),65,($w*.74),41,($w*.82),75,$w,11)
-  $path.AddLine($w,11,$w,90);$path.CloseFigure()
-  $mist=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(24,255,255,245))
-  $g.FillPath($mist,$path)
-  $path.Reset()
-  $path.AddBezier(230,90,($w*.63),62,($w*.73),98,$w,54)
-  $path.AddLine($w,54,$w,90);$path.CloseFigure()
-  $g.FillPath($mist,$path)
-  $mist.Dispose();$path.Dispose()
- })
+  try{
+   $g.SmoothingMode='AntiAlias'
+   $g.Clear($script:band)
+   # The text stays on opaque paper. The opening between title and controls frames the sun.
+   $g.TranslateTransform(($width-286),0)
+   $g.ScaleTransform(1,($height/90.0))
+   for($r=90;$r -ge 15;$r-=5){
+    $brush.Color=[Drawing.Color]::FromArgb(24,$glow)
+    $g.FillEllipse($brush,(-$r),(34-$r),($r*2),($r*2))
+   }
+   $brush.Color=$sun
+   $g.FillEllipse($brush,-13,21,26,26)
+   if($night){
+    $brush.Color=BlendCol $ridge $glow .54
+    $g.FillEllipse($brush,-6,16,24,24)
+    $brush.Color=$sun
+    foreach($dot in @(@(-31,17),@(34,8),@(17,25),@(-10,10),@(-19,28),@(47,17))){
+     $g.FillEllipse($brush,$dot[0],$dot[1],2,2)
+    }
+   }else{
+    $pen.Color=[Drawing.Color]::FromArgb(197,$pine)
+    foreach($bird in @(@(-28,21),@(-14,15),@(21,26))){
+     $u=$bird[0];$v=$bird[1]
+     $g.DrawBezier($pen,($u-5),($v-2),($u-3),($v-2),($u-2),($v-2),$u,$v)
+     $g.DrawBezier($pen,$u,$v,($u+1),($v-3),($u+3),($v-4),($u+5),($v-4))
+    }
+   }
+   $path.AddBezier(-143,63,-98,35,-82,58,-45,42)
+   $path.AddBezier(-45,42,-30,30,-21,43,-4,42)
+   $path.AddBezier(-4,42,15,37,26,21,44,32)
+   $path.AddBezier(44,32,99,49,175,1,286,28)
+   $path.AddLine(286,28,286,90);$path.AddLine(286,90,-143,90);$path.CloseFigure()
+   $brush.Color=BlendCol $ridge $glow .26
+   $g.FillPath($brush,$path);$path.Reset()
+   $path.AddBezier(-136,57,-84,39,-64,28,-21,54)
+   $path.AddBezier(-21,54,2,64,30,43,63,39)
+   $path.AddBezier(63,39,114,29,206,51,286,28)
+   $path.AddLine(286,28,286,90);$path.AddLine(286,90,-136,90);$path.CloseFigure()
+   $brush.Color=$ridge;$g.FillPath($brush,$path);$path.Reset()
+   $brush.Color=BlendCol $ridge $glow .43
+   $g.FillRectangle($brush,-90,59,360,31)
+   $pen.Color=[Drawing.Color]::FromArgb(188,$sun)
+   foreach($glint in @(@(-10,61,8),@(-4,64,15),@(-14,67,3),@(-4,71,6),@(-8,74,0))){
+    $g.DrawLine($pen,$glint[0],$glint[1],$glint[2],$glint[1])
+   }
+   $path.AddBezier(-136,63,-64,43,-28,58,-4,90)
+   $path.AddBezier(-4,90,34,58,83,43,153,59)
+   $path.AddBezier(153,59,199,74,228,31,286,36)
+   $path.AddLine(286,36,286,90);$path.AddLine(286,90,-136,90);$path.CloseFigure()
+   $brush.Color=$pine;$g.FillPath($brush,$path);$path.Reset()
+   foreach($tree in @(@(-36,68,23),@(-27,72,17),@(-21,78,22),@(30,69,26),@(42,69,38),@(50,68,20),@(22,75,15),@(57,63,19),@(281,45,25))){
+    $x=$tree[0];$base=$tree[1];$h=$tree[2]
+    $g.FillRectangle($brush,$x,($base-$h+4),1.5,$h)
+    foreach($tier in @(0,1,2)){
+     $top=$base-$h+$tier*$h*.19
+     $half=$h*(.11+.04*$tier)
+     $path.AddLine($x,$top,($x-$half),($top+.44*$h))
+     $path.AddLine(($x-$half),($top+.44*$h),($x+$half+1),($top+.43*$h))
+     $path.CloseFigure()
+     $g.FillPath($brush,$path);$path.Reset()
+    }
+   }
+   $g.ResetTransform()
+   $shade=[Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.Rectangle]::new(($width-435),0,121,$height),$script:band,[Drawing.Color]::FromArgb(0,$script:band),0.0)
+   try{$g.FillRectangle($shade,($width-435),0,121,$height)}finally{$shade.Dispose()}
+  }finally{
+   $path.Dispose();$pen.Dispose();$brush.Dispose();$g.Dispose()
+  }
+  $old=$focusStrip.BackgroundImage;$focusStrip.BackgroundImage=$bitmap
+  if($old){$old.Dispose()}
+ }
+ SetDoubleBuffered $focusStrip
+ $focusStrip.BackgroundImageLayout='None'
+ $focusStrip.Add_SizeChanged({SetFocusLandscape})
+ $focusStrip.Add_Disposed({param($sender,$eventArgs)if($sender.BackgroundImage){$sender.BackgroundImage.Dispose()}})
  $script:focusPlayer=$null
  $script:focusTrack=$null
- $focusMusic=AddCtrl $focusStrip Button '♪ 音乐' 330 28 100 34
+ $focusMusic=AddCtrl $focusStrip Button '♪ 音乐' 438 49 132 30
+ $focusMusic.AutoEllipsis=$true
  $focusMusic.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $focusMusicMenu=New-Object Windows.Forms.ContextMenuStrip
  function CloseFocusMusic {
@@ -1759,7 +1881,7 @@ try{
  # ======== VIEW 3: EXPERIENCE JOURNAL (Flow 2: Date/Theme Timeline + Search + CRUD) ========
  $pnlJournal=New-Object Windows.Forms.Panel;$pnlJournal.SetBounds(0,0,728,632);$pnlJournal.BackColor=$C_CANVAS;$pnlJournal.Visible=$false;$canvas.Controls.Add($pnlJournal)
  $jH1=AddCtrl $pnlJournal Label '经历手记' 32 20 140 32;$jH1.ForeColor=$C_INK;$jH1.Font=New-Object Drawing.Font('Microsoft YaHei UI',16,[Drawing.FontStyle]::Bold)
- $jSub=AddCtrl $pnlJournal Label '按日期与主题沉淀每一段专注与微小觉察。' 32 54 380 20;$jSub.ForeColor=$C_MUTED;$jSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+ $jSub=AddCtrl $pnlJournal Label '按时间翻阅手记，点开整行即可阅读。' 32 54 380 20;$jSub.ForeColor=$C_MUTED;$jSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
  $jReflBtn=AddCtrl $pnlJournal Button '今日复盘' 474 24 96 30;StyleBtn $jReflBtn $C_ACCENT_SOFT $C_ACCENT $null;$jReflBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $jNewBtn=AddCtrl $pnlJournal Button '＋ 写手记' 578 24 118 30;StyleBtn $jNewBtn $C_ACCENT $C_ON_ACCENT $null;$jNewBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $jFltBtns=@();$jx=32
@@ -1883,7 +2005,7 @@ try{
  $fTitleBold=New-Object Drawing.Font('Microsoft YaHei UI',10,[Drawing.FontStyle]::Bold)
  $fTitleStrike=New-Object Drawing.Font('Microsoft YaHei UI',11,[Drawing.FontStyle]::Strikeout)
  $fSub=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
- $fDay=New-Object Drawing.Font('Segoe UI',18,[Drawing.FontStyle]::Bold)
+ $fDay=New-Object Drawing.Font('Georgia',18,[Drawing.FontStyle]::Bold)
  $fStory=New-Object Drawing.Font('Microsoft YaHei UI',11,[Drawing.FontStyle]::Bold)
  $fBody=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  $fBadge=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold)
@@ -1956,7 +2078,7 @@ try{
   $g.DrawString($titleTxt,$tFont,$brT,[Drawing.RectangleF]::new($textX,$b.Y+9,$b.Right-170-$textX,26),$sfEll);$brT.Dispose()
   $sfR=New-Object Drawing.StringFormat;$sfR.Alignment='Far';$sfR.FormatFlags=[Drawing.StringFormatFlags]::NoWrap
   $cdTxt=if($r.done){'已完成'}elseif($hasEnd){Countdown $at}else{[string](PlanMinutes $r)+' 分钟'}
-  if($dueSoon){$cdTxt='⏰ '+$cdTxt}
+  if($dueSoon){$cdTxt='即将截止  '+$cdTxt}
   $brCd=New-Object Drawing.SolidBrush($(if($r.done){$C_MUTED}elseif($overdue){$C_URGENT}elseif($dueSoon){$C_AMBER}elseif($r.slot -eq 'evening'){$C_EVE}else{$C_ACCENT}))
   $g.DrawString($cdTxt,$fBadge,$brCd,[Drawing.RectangleF]::new($b.Right-158,$b.Y+14,118,18),$sfR);$brCd.Dispose();$sfR.Dispose()
   $slotTxt=if($r.slot -eq 'evening'){'今晚'}else{'日间'}
@@ -2029,7 +2151,7 @@ try{
   }else{
    $pSep=New-Object Drawing.Pen($C_LINE,1);$g.DrawLine($pSep,$b.X+12,$b.Bottom-1,$b.Right-12,$b.Bottom-1);$pSep.Dispose()
   }
-  $accent=if($x.mood -eq '轻盈'){$C_EVE}else{$C_ACCENT}
+  $accent=if($x.mood -eq '轻盈'){$C_EVE}elseif($x.mood -eq '笃定'){$C_AMBER}else{$C_ACCENT}
   $mark=New-Object Drawing.SolidBrush($accent)
   $sub=New-Object Drawing.SolidBrush($C_SUB)
   $ink=New-Object Drawing.SolidBrush($C_INK)
@@ -2038,16 +2160,23 @@ try{
   $date=[string]$x.date
   $day='';$month=$date
   if($date -match '^(\d{4})-(\d{2})-(\d{2})$'){$day=$Matches[3];$month=$Matches[1]+'.'+$Matches[2]}
+  $stamp=RoundPath ($b.X+12) ($b.Y+10) 64 84 10
+  $wash=[Drawing.SolidBrush]::new((BlendCol $C_CARD $accent .09))
+  $g.FillPath($wash,$stamp)
+  $wash.Dispose()
+  $edge=[Drawing.Pen]::new((BlendCol $C_CARD $accent .38),1)
+  $edge.DashStyle='Dot'
+  $g.DrawPath($edge,$stamp)
+  $edge.Dispose();$stamp.Dispose()
   $g.DrawString($day,$fDay,$mark,[Drawing.RectangleF]::new($b.X+6,$b.Y+12,76,36),$line)
   $g.DrawString($month,$fBadge,$sub,[Drawing.RectangleF]::new($b.X+6,$b.Y+48,76,18),$line)
   $g.DrawString([string]$x.mood,$fBadge,$mark,[Drawing.RectangleF]::new($b.X+6,$b.Y+70,76,18),$line)
-  $divider=New-Object Drawing.Pen($C_LINE,1);$g.DrawLine($divider,$b.X+86,$b.Y+17,$b.X+86,$b.Bottom-17);$divider.Dispose()
   $line.Alignment='Near'
   $meta=([string]$x.range)+'   ·   #'+$x.topic
   if($script:editDrafts.ContainsKey([string]$x.id)){$meta='草稿   ·   '+$meta}
   if($x.photos){$meta+='   ·   '+@($x.photos).Count+' 张照片'}
   if($x.fromTask){$meta+='   ·   来自「'+$x.fromTask+'」'}
-  $left=$b.X+104;$w=$b.Width-122
+  $left=$b.X+92;$w=$b.Width-110
   $preview=JournalPreview $x
   $g.DrawString($meta,$fBadge,$mark,[Drawing.RectangleF]::new($left,$b.Y+11,$w,17),$line)
   $g.DrawString($preview.title,$fStory,$ink,[Drawing.RectangleF]::new($left,$b.Y+30,$w,24),$line)
@@ -2095,7 +2224,9 @@ try{
   $focusTitle.Text=if($ft){[string]$ft.title}else{'自由专注'}
   $next=FollowingTask $script:shown $ft.id
   $focusNext.Tag=$next
-  $focusNext.Text=if($next){'接下来   '+$next.title}else{'当前列表没有下一项'}
+  $tips.SetToolTip($focusTitle,$(if($ft){'定位当前待办  ·  '+$ft.title}else{'选择一项待办，或直接开始自由专注'}))
+  $tips.SetToolTip($focusNext,$(if($next){'查看下一项  ·  '+$next.title}else{''}))
+  $focusNext.Text=if($next){'下一项  ›   '+$next.title}else{'当前列表没有下一项'}
   $focusNext.Cursor=if($next){[Windows.Forms.Cursors]::Hand}else{[Windows.Forms.Cursors]::Default}
   $focusEnd.Visible=$active;$focusDrop.Visible=$active
   foreach($preset in @($focus15,$focus25,$focus45)){$preset.Visible=!$active}
@@ -2107,7 +2238,7 @@ try{
   StyleBtn $focusMusic $band ([Drawing.Color]::White) ([Drawing.Color]::FromArgb(145,168,166))
   $focusToggle.Text=if($script:focusRunning){'暂停'}elseif($active){'继续'}else{'开始专注'}
   if($active){StyleBtn $focusToggle $band ([Drawing.Color]::White) (Hex '#A5BCB6')}
-  else{StyleBtn $focusToggle ([Drawing.Color]::White) $band $null}
+  else{StyleBtn $focusToggle (Hex '#FFDB8E') (Hex '#24352B') $null}
   foreach($pair in @(@($focus15,15),@($focus25,25),@($focus45,45))){
    $on=($script:focusTotalSec -eq ($pair[1]*60))
    if($on){StyleBtn $pair[0] $C_ACCENT_SOFT $C_ACCENT $null}
@@ -2178,7 +2309,7 @@ try{
   $map=@{today=@($navToday,70);pool=@($navPool,111);journal=@($navJournal,152)}
   foreach($k in @('today','pool','journal')){
    $btn=$map[$k][0];$on=($script:tab -eq $k)
-   StyleBtn $btn $(if($on){$C_CARD}else{$C_REC}) $(if($on){$C_INK}else{$C_SUB}) $null
+   StyleBtn $btn $(if($on){$C_ACCENT}else{$C_REC}) $(if($on){$C_ON_ACCENT}else{$C_SUB}) $null
    $btn.Font=if($on){$fNavBold}else{$fNavReg}
    if($on){$navRail.Top=$map[$k][1]}
   }
@@ -2199,7 +2330,7 @@ try{
   $daily=PlanSummary $script:rows $script:dateKey
   $script:previousCount=@($script:rows | Where-Object {IsPreviousPlan $_ $script:dateKey}).Count
   $reviewPrevious.Text="之前未完成 $script:previousCount 项    ·    重新安排  ›"
-  $tH1.Text=if($script:taskFilter -eq 5){'今天的计划'}else{'待办'}
+  $tH1.Text=@('待办','日间待办','今晚待办','已完成','已逾期','今天的计划')[$script:taskFilter]
   $tStats.Text="已完成 $doneCnt / $($script:rows.Count)"
   if($script:taskFilter -eq 5){
    $script:todayDoneCnt=$daily.done;$script:todayTotalCnt=$daily.done+$daily.left
@@ -2219,9 +2350,10 @@ try{
   $overdueCount=@($script:rows|Where-Object {IsTaskOverdue $_ $nowTicks}).Count
   $dueSoonCount=@($script:rows|Where-Object {!$_.done -and (HasTaskDeadline $_) -and !(IsTaskOverdue $_ $nowTicks) -and (([datetime]::new([long]$_.end,[DateTimeKind]::Utc).ToLocalTime()-$nowLocal).TotalHours -le 24)}).Count
   $script:lastOverdueCount=$overdueCount
-  if($overdueCount -gt 0){$planTime.Text+="  ·  ⏰ $overdueCount 项已逾截止";$planTime.ForeColor=$C_URGENT}
-  elseif($dueSoonCount -gt 0){$planTime.Text+="  ·  ⏰ $dueSoonCount 项 24h 内截止";$planTime.ForeColor=$C_AMBER}
+  if($overdueCount -gt 0){$planTime.Text="逾期 $overdueCount 项   ·   今日余 $($daily.left) 项  ›";$planTime.ForeColor=$C_URGENT}
+  elseif($dueSoonCount -gt 0){$planTime.Text="24 小时内截止 $dueSoonCount 项  ·  今天  ›";$planTime.ForeColor=$C_AMBER}
   else{$planTime.ForeColor=$C_ACCENT}
+  $tips.SetToolTip($planTime,$(if($overdueCount){'查看逾期待办'}else{'查看今日计划'}))
   $counts=@($script:rows.Count,($script:rows.Count-$doneCnt-$evening),$evening,$doneCnt,$overdueCount,$daily.left)
   for($i=0;$i -lt $tFltNames.Count;$i++){
    $tFltBtns[$i].Text=$tFltNames[$i]+'  '+$counts[$i]
@@ -2231,7 +2363,7 @@ try{
     continue
    }
    if($script:taskFilter -eq $i){StyleBtn $tFltBtns[$i] $C_ACCENT $C_ON_ACCENT $null}
-   else{StyleBtn $tFltBtns[$i] $C_CANVAS $C_SUB $C_LINE}
+   else{StyleBtn $tFltBtns[$i] $C_CANVAS $C_SUB $null}
   }
   $script:shown=@($script:rows|Where-Object {
    if((InSingleView) -and $script:taskFilter -ne 3 -and $_.done){return $false}
@@ -2319,7 +2451,7 @@ try{
  function ApplyTheme([string]$k){
   SetPalette $k;SaveThemeKey $k
   $form.BackColor=$C_REC;$form.ForeColor=$C_INK
-  $side.BackColor=$C_REC;$brandMark.BackColor=$C_ACCENT;$brandLbl.ForeColor=$C_INK;$brandSub.ForeColor=$C_MUTED;$navRail.BackColor=$C_ACCENT
+  $side.BackColor=$C_REC;$brandMark.BackColor=$C_REC;$brandLbl.ForeColor=$C_INK;$brandSub.ForeColor=$C_MUTED;$navRail.BackColor=$C_ACCENT
   $workspaceLabel.ForeColor=$C_INK
   StyleBtn $workspaceEdit $C_CARD $C_ACCENT $C_LINE
   SyncWorkspace
@@ -2344,12 +2476,13 @@ try{
   $capInput.BackColor=$C_CARD;$capInput.ForeColor=$C_INK
   foreach($tb in $capTagBtns){StyleBtn $tb $C_ACCENT_SOFT $C_ACCENT $null}
   StyleBtn $capPhotoBtn $C_REC $C_SUB $null;$capPhotoInfo.ForeColor=$C_ACCENT;StyleBtn $capExpandBtn $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $capSave $C_ACCENT $C_ON_ACCENT $null
-  $script:band=if($k -eq 'night'){Hex '#203E39'}elseif($k -eq 'linen'){Hex '#824631'}else{Hex '#20514A'}
+  $script:band=if($k -eq 'night'){Hex '#152C42'}elseif($k -eq 'linen'){Hex '#663C2D'}else{Hex '#164641'}
   $focusStrip.BackColor=$band;$focusRing.BackColor=$band
-  $focusNext.ForeColor=Hex '#D1E8DF';$focusNext.BackColor=[Drawing.Color]::Transparent
+  SetFocusLandscape
+  $focusNext.ForeColor=Hex '#F6F6EB';$focusNext.BackColor=[Drawing.Color]::Transparent
   StyleBtn $focusEnd ([Drawing.Color]::White) $band $null
   StyleBtn $focusDrop $band (Hex '#E1EFEA') $null
-  $focusKicker.ForeColor=Hex '#E1EFEA';$focusTitle.ForeColor=[Drawing.Color]::White
+  $focusKicker.ForeColor=Hex '#FFDF9C';$focusTitle.ForeColor=[Drawing.Color]::White
   $focusTitle.BackColor=[Drawing.Color]::Transparent;$focusKicker.BackColor=[Drawing.Color]::Transparent
   $planTime.ForeColor=$C_ACCENT
   $findTask.BackColor=$C_CARD;$findTask.ForeColor=$C_INK;$findHint.BackColor=$C_CANVAS;$findHint.ForeColor=$C_MUTED
@@ -2848,6 +2981,20 @@ try{
  }
 
  # ---- Wire Core Interactions ----
+ $tips=New-Object Windows.Forms.ToolTip
+ $tips.InitialDelay=400
+ foreach($pair in @(@($tDate,'打开每日计划与长期目标  Ctrl+G'),@($tPie,'切换全部与已完成待办'),@($tStats,'切换全部与已完成待办'),@($navToday,'待办  Ctrl+1'),@($navPool,'待领池  Ctrl+2'),@($navJournal,'经历手记  Ctrl+3'),@($focusRing,'开始或暂停计时'))){
+  $tips.SetToolTip($pair[0],$pair[1])
+ }
+ $tDate.Cursor=[Windows.Forms.Cursors]::Hand
+ $tDate.AccessibleName='打开每日计划'
+ $tDate.Add_Click({ShowPlanCenterDialog 0})
+ foreach($control in @($tPie,$tStats)){
+  $control.Cursor=[Windows.Forms.Cursors]::Hand
+  $control.Add_Click({
+   if($script:taskFilter -eq 3){$tFltBtns[0].PerformClick()}else{$tFltBtns[3].PerformClick()}
+  })
+ }
  $navToday.Add_Click({SwitchTab 'today'})
  $navPool.Add_Click({SwitchTab 'pool'})
  $navJournal.Add_Click({SwitchTab 'journal'})
@@ -4309,7 +4456,7 @@ try{
  $script:exps=@(LoadExperiences)
  $script:pool=@(LoadPool)
  ApplyTheme $script:themeKey
- SetStatus '向内生长 v1.8.0 · 退出窗口后由 Windows 任务计划程序准点提醒 · Ctrl+G 每日与长期规划 · Ctrl+N 新建 · Ctrl+R 今日复盘'
+ SetStatus '向内生长 v1.9.0 · 退出窗口后由 Windows 任务计划程序准点提醒 · Ctrl+G 每日与长期规划 · Ctrl+N 新建 · Ctrl+R 今日复盘'
  $deadlineTimer=New-Object Windows.Forms.Timer
  $deadlineTimer.Interval=60000
  $deadlineTimer.Add_Tick({
@@ -4330,7 +4477,7 @@ try{
   }
   if(!$eventArgs.Cancel -and $script:activeFocus -and !(FinishFocus)){$eventArgs.Cancel=$true}
  })
- $form.Add_FormClosed({$deadlineTimer.Dispose();$delayMenu.Dispose();$focusTimer.Dispose()})
+ $form.Add_FormClosed({$tips.Dispose();$deadlineTimer.Dispose();$delayMenu.Dispose();$focusTimer.Dispose()})
  $form.Add_Shown({
   if($script:loadNote){Message $script:loadNote}
   try{$swept=Sweep $script:rows;if($swept){SetStatus ('已清理 '+$swept+' 个已失效的系统提醒。')}}catch{Log ('sweep failed: '+$_.Exception.Message)}

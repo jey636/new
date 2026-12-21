@@ -29,7 +29,9 @@ final class QuickCapture {
         String key = "inline:" + set;
         LinearLayout bar = new LinearLayout(m);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackground(m.round(m.ELEVATED, m.HAIRLINE, 17));
+        android.content.res.Configuration cfg = m.getResources().getConfiguration();
+        boolean compact = cfg.screenWidthDp < 360 || cfg.fontScale * m.fontScale > 1.1f;
+        bar.setBackground(m.round(m.ELEVATED, m.HAIRLINE, 18));
         bar.setPadding(m.dp(4), m.dp(4), m.dp(4), m.dp(4));
         m.page.addView(bar, m.vParams(0, 5));
         EditText field = new EditText(m);
@@ -37,28 +39,32 @@ final class QuickCapture {
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         field.setBackground(null);
-        field.setTextSize(15 * m.fontScale);
+        field.setTextSize((compact ? 14 : 15) * m.fontScale);
         field.setTextColor(m.INK);
         field.setHintTextColor(m.SUB);
         field.setHint(!day.isEmpty() ? "添加到今天…" : set.isEmpty() ? "写下待办，回车添加" : "添加到这个待办集…");
         field.setContentDescription("首页快记");
-        field.setPadding(m.dp(10), m.dp(9), m.dp(5), m.dp(9));
-        field.setMinimumHeight(m.dp(46));
+        field.setPadding(m.dp(compact ? 8 : 12), m.dp(9), m.dp(5), m.dp(9));
+        field.setMinimumHeight(m.dp(48));
         field.setText(drafts.getString(key, ""));
         field.setSelection(field.length());
         bar.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
 
-        Button details = m.styledButton(bar, "详情", 0, m.ACCENT, 0, 12, 10, 10, v -> {
+        Button details = m.styledButton(bar, "详情", 0, m.ACCENT, 0, 12, compact ? 7 : 10, 10, v -> {
             hideKeyboard(field);
             m.createFromQuickEntry(field.getText().toString(), key);
         });
-        details.setMinimumHeight(m.dp(46));
+        details.setMinimumHeight(m.dp(48));
         details.setContentDescription("补充时间与提醒");
-        Button save = m.styledButton(bar, "", m.ACCENT, m.ON_ACCENT, 0, 13, 13, 10, null);
-        save.setMinimumHeight(m.dp(46));
+        Button save = m.styledButton(bar, "", m.ACCENT, m.ON_ACCENT, 0, 14, compact ? 10 : 14, 10, null);
+        save.setMinimumHeight(m.dp(48));
         Runnable refresh = () -> {
             boolean empty = field.length() == 0;
+            if (save.getTag() != null && save.getTag().equals(empty)) return;
+            save.setTag(empty);
             details.setVisibility(empty ? View.GONE : View.VISIBLE);
+            save.setBackground(m.ripple(empty ? m.ACCENT_SOFT : m.ACCENT, 0, 14, 0x1A808080));
+            save.setTextColor(empty ? m.ACCENT : m.ON_ACCENT);
             save.setText(empty ? "＋ 新建" : "添加");
             save.setContentDescription(empty ? "新建待办" : "添加待办");
         };
@@ -93,7 +99,7 @@ final class QuickCapture {
             m.note(day.isEmpty() ? "已添加到清单末尾" : "已添加到今天");
         });
         field.setOnFocusChangeListener((v, focused) -> bar.setBackground(
-            m.round(m.ELEVATED, focused ? m.ACCENT : m.HAIRLINE, 17)));
+            m.round(m.ELEVATED, focused ? m.ACCENT : m.HAIRLINE, 18)));
         field.setOnEditorActionListener((v, action, event) -> {
             if (action != EditorInfo.IME_ACTION_DONE && (event == null || event.getKeyCode() != KeyEvent.KEYCODE_ENTER)) return false;
             if (event != null && (event.getAction() != KeyEvent.ACTION_DOWN || event.getRepeatCount() > 0)) return true;

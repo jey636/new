@@ -104,10 +104,10 @@ public class CraftViews {
                 strokeRect.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
                 clipPath.reset();
                 clipPath.addRoundRect(rect, radiusPx, radiusPx, Path.Direction.CW);
-                int topAlpha = dark ? (strongSheen ? 26 : 16) : (strongSheen ? 88 : 56);
+                int topAlpha = dark ? (strongSheen ? 16 : 8) : (strongSheen ? 58 : 32);
                 sheenSh = new LinearGradient(0, b.top, 0, b.top + h * 0.48f,
                     withAlpha(Color.WHITE, topAlpha), 0x00FFFFFF, Shader.TileMode.CLAMP);
-                int rimTop = dark ? (strongSheen ? 86 : 52) : (strongSheen ? 215 : 148);
+                int rimTop = dark ? (strongSheen ? 52 : 32) : (strongSheen ? 136 : 95);
                 rimSh = new LinearGradient(0, b.top, 0, b.top + Math.min(h * 0.52f, radiusPx * 2.4f),
                     withAlpha(Color.WHITE, rimTop), 0x00FFFFFF, Shader.TileMode.CLAMP);
             }
@@ -145,6 +145,8 @@ public class CraftViews {
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         int lastW = -1, lastH = -1;
         Shader sh1, sh2, sh3;
+        final Path contours = new Path();
+        final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
         AuroraBgDrawable(Themes th, boolean aurora) {
             this.th = th;
             this.aurora = aurora;
@@ -163,6 +165,17 @@ public class CraftViews {
             float r3 = Math.max(w, h) * 0.60f;
             if (w != lastW || h != lastH || sh1 == null) {
                 lastW = w; lastH = h;
+                contours.reset();
+                float unit = Math.min(w, h) / 360f;
+                line.setStyle(Paint.Style.STROKE);
+                line.setStrokeWidth(.7f * unit);
+                line.setColor(withAlpha(th.accent, th.dark ? 18 : 21));
+                for (int i = 0; i < 8; i++) {
+                    float inset = i * 10 * unit;
+                    contours.moveTo(w * .27f + inset, 0);
+                    contours.cubicTo(w * .40f + inset, 85 * unit, w * .75f + inset, 24 * unit,
+                        w, 149 * unit - inset);
+                }
                 sh1 = new RadialGradient(w * 0.14f, h * 0.12f, r1, th.auroraA, th.auroraA & 0x00FFFFFF, Shader.TileMode.CLAMP);
                 sh2 = new RadialGradient(w * 0.88f, h * 0.34f, r2, th.auroraB, th.auroraB & 0x00FFFFFF, Shader.TileMode.CLAMP);
                 sh3 = new RadialGradient(w * 0.25f, h * 0.84f, r3, th.auroraC, th.auroraC & 0x00FFFFFF, Shader.TileMode.CLAMP);
@@ -173,6 +186,7 @@ public class CraftViews {
             canvas.drawCircle(w * 0.88f, h * 0.34f, r2, p);
             p.setShader(sh3);
             canvas.drawCircle(w * 0.25f, h * 0.84f, r3, p);
+            canvas.drawPath(contours, line);
             p.setShader(null);
         }
         @Override public void setAlpha(int a) {}
@@ -221,7 +235,7 @@ public class CraftViews {
                 if (focus) {
                     // Keep the upper illustration visible and darken the central timer and footer.
                     p.setShader(new LinearGradient(0, 0, 0, h,
-                        new int[]{0xAD0B1E34, 0x720B1E34, 0xAF0B1E34, 0xBA0B1E34},
+                        new int[]{0xB8092030, 0x460B2630, 0xB20B2530, 0xD4071C27},
                         new float[]{0, .25f, .46f, 1}, Shader.TileMode.CLAMP));
                 } else if (chip) {
                     p.setShader(new LinearGradient(w * .58f, 0, w, 0,
@@ -1176,10 +1190,14 @@ public class CraftViews {
             boolean tone = (renderStyle == 2);
 
             if (kind == 0) { // ---- Tab 0: 待办 ----
-                if (variant == 0) { // 双横线 (geometrically centered!)
-                    if (tone || solid) canvas.drawRoundRect(cx - u * 0.92f, cy - u * 0.80f, cx + u * 0.92f, cy + u * 0.80f, u * 0.28f, u * 0.28f, duo);
-                    canvas.drawLine(cx - u * 0.68f, cy - u * 0.34f, cx + u * 0.68f, cy - u * 0.34f, s);
-                    canvas.drawLine(cx - u * 0.68f, cy + u * 0.34f, cx + u * 0.68f, cy + u * 0.34f, s);
+                if (variant == 0) {
+                    if (tone || solid) canvas.drawCircle(cx, cy, u, duo);
+                    canvas.drawArc(cx - u, cy - u, cx + u, cy + u, -10, 316, false, s);
+                    path.reset();
+                    path.moveTo(cx - u * .47f, cy);
+                    path.lineTo(cx - u * .11f, cy + u * .36f);
+                    path.lineTo(cx + u * .91f, cy - u * .68f);
+                    canvas.drawPath(path, s);
                 } else if (variant == 1) { // 勾选框
                     if (tone) canvas.drawRoundRect(cx - u * 0.84f, cy - u * 0.84f, cx + u * 0.84f, cy + u * 0.84f, u * 0.28f, u * 0.28f, duo);
                     canvas.drawRoundRect(cx - u * 0.84f, cy - u * 0.84f, cx + u * 0.84f, cy + u * 0.84f, u * 0.28f, u * 0.28f, s);
@@ -1361,6 +1379,9 @@ public class CraftViews {
         final Paint textP = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint subP = new Paint(Paint.ANTI_ALIAS_FLAG);
         final RectF oval = new RectF();
+        final Paint.FontMetrics metrics = new Paint.FontMetrics();
+        final Paint ticks = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final float[] marks = new float[60 * 4];
         float pct = 0f;
         float displayPct = 0f;
         float breath = 0f;
@@ -1374,12 +1395,12 @@ public class CraftViews {
             super(c);
             auraP.setStyle(Paint.Style.STROKE);
             haloP.setStyle(Paint.Style.FILL);
-            haloP.setColor(0x18FFFFFF);
+            haloP.setColor(0x620A222C);
             trackP.setStyle(Paint.Style.STROKE);
-            trackP.setColor(0x4CFFFFFF);
+            trackP.setColor(0x78FFFFFF);
             arcP.setStyle(Paint.Style.STROKE);
             arcP.setStrokeCap(Paint.Cap.ROUND);
-            arcP.setColor(Color.WHITE);
+            arcP.setColor(0xFFFFD892);
             textP.setColor(Color.WHITE);
             textP.setTextAlign(Paint.Align.CENTER);
             textP.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
@@ -1433,12 +1454,33 @@ public class CraftViews {
             invalidate();
         }
 
+        @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+            super.onSizeChanged(w, h, oldW, oldH);
+            float s = Math.min(w, h);
+            if (s <= 0) return;
+            float r = s * .405f;
+            ticks.setStrokeCap(Paint.Cap.ROUND);
+            ticks.setStrokeWidth(Math.max(1, s * .005f));
+            ticks.setColor(0x9EFFF6E6);
+            for (int i = 0; i < 60; i++) {
+                double a = i * Math.PI / 30;
+                float x = (float) Math.cos(a), y = (float) Math.sin(a);
+                float inner = r - s * (i % 5 == 0 ? .029f : .009f);
+                marks[i*4] = w * .5f + x * inner;
+                marks[i*4+1] = h * .5f + y * inner;
+                marks[i*4+2] = w * .5f + x * r;
+                marks[i*4+3] = h * .5f + y * r;
+            }
+            haloP.setShader(new RadialGradient(w * .5f, h * .5f, s * .44f,
+                0xAC0A202E, 0x800C2B37, Shader.TileMode.CLAMP));
+        }
+
         @Override protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
             float s = Math.min(w, h);
             if (s <= 0) return;
-            float stroke = Math.max(5f, s * 0.022f);
-            float r = (s - stroke * 6.8f) / 2f;
+            float stroke = s * .016f;
+            float r = s * .44f;
             float cx = w / 2f, cy = h / 2f;
 
             if (breathing) {
@@ -1455,30 +1497,34 @@ public class CraftViews {
             }
 
             canvas.drawCircle(cx, cy, r, haloP);
-            trackP.setStrokeWidth(stroke);
-            arcP.setStrokeWidth(stroke * 1.48f);
+            canvas.drawLines(marks, ticks);
+            trackP.setStrokeWidth(stroke * .75f);
+            arcP.setStrokeWidth(stroke * 1.2f);
             oval.set(cx - r, cy - r, cx + r, cy + r);
             canvas.drawOval(oval, trackP);
-            if (displayPct > 0.002f) {
-                canvas.drawArc(oval, -90f, displayPct * 360f, false, arcP);
-                double rad = Math.toRadians(-90.0 + displayPct * 360.0);
-                float tipX = cx + (float) (Math.cos(rad) * r);
-                float tipY = cy + (float) (Math.sin(rad) * r);
-                haloP.setColor(0x5AFFFFFF);
-                canvas.drawCircle(tipX, tipY, stroke * (1.55f + breath * 0.35f), haloP);
-                haloP.setColor(Color.WHITE);
-                canvas.drawCircle(tipX, tipY, stroke * 0.85f, haloP);
-                haloP.setColor(0x18FFFFFF);
-            }
+            if (displayPct > 0) canvas.drawArc(oval, -90f, displayPct * 360f, false, arcP);
+            double rad = Math.toRadians(-90.0 + displayPct * 360.0);
+            float tipX = cx + (float) (Math.cos(rad) * r);
+            float tipY = cy + (float) (Math.sin(rad) * r);
+            auraP.setStyle(Paint.Style.FILL);
+            auraP.setColor(0x5AFFD989);
+            canvas.drawCircle(tipX, tipY, stroke * (2.8f + breath * .35f), auraP);
+            auraP.setColor(0xFFFFDF97);
+            canvas.drawCircle(tipX, tipY, stroke * 1.55f, auraP);
+            auraP.setStyle(Paint.Style.STROKE);
 
             boolean isClock = mainText.contains(":");
             textP.setTextSize(isClock ? s * 0.205f : s * 0.165f);
-            Paint.FontMetrics fm = textP.getFontMetrics();
-            float ty = cy - (fm.ascent + fm.descent) / 2f - (subText.isEmpty() ? 0 : s * 0.045f);
+            float measured = textP.measureText(mainText);
+            if (measured > s * .68f) textP.setTextSize(textP.getTextSize() * s * .68f / measured);
+            textP.getFontMetrics(metrics);
+            float ty = cy - (metrics.ascent + metrics.descent) / 2f - (subText.isEmpty() ? 0 : s * 0.045f);
             canvas.drawText(mainText, cx, ty, textP);
             if (!subText.isEmpty()) {
-                subP.setTextSize(s * 0.058f);
-                canvas.drawText(subText, cx, ty + s * 0.135f, subP);
+                subP.setTextSize(s * .065f);
+                float width = subP.measureText(subText);
+                if (width > s * .60f) subP.setTextSize(subP.getTextSize() * s * .60f / width);
+                canvas.drawText(subText, cx, ty + s * .15f, subP);
             }
         }
     }
@@ -1616,8 +1662,83 @@ public class CraftViews {
         }
     }
 
-    /** Hourly Distribution Rounded Bar Chart (Video 00:45-00:53 "本月专注时段分布") */
-    static class HourlyBarChartView extends View {
+    // Let a vertical scroll pass through. Inspect a slot by tap, horizontal drag or keyboard.
+    abstract static class InspectableChart extends View {
+        private final int slop;
+        private float downX, downY;
+        private boolean dragging;
+        int selectedIdx = -1;
+        OnPick onPick;
+        void setOnPick(OnPick cb) { onPick = cb; }
+
+        InspectableChart(Context c) {
+            super(c);
+            slop = ViewConfiguration.get(c).getScaledTouchSlop();
+            setFocusable(true);
+            setClickable(true);
+        }
+
+        abstract int slot(float x);
+        abstract int count();
+        abstract String summary(int index);
+
+        private void pick(int i) {
+            if (i < 0 || i >= count() || i == selectedIdx) return;
+            selectedIdx = i;
+            String detail = summary(i);
+            setContentDescription(detail);
+            if (onPick != null) onPick.onPick(detail);
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            invalidate();
+        }
+
+        @Override public boolean performClick() {
+            super.performClick();
+            if (count() > 0) pick((selectedIdx + 1) % count());
+            return true;
+        }
+
+        @Override public boolean onKeyDown(int key, KeyEvent event) {
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                pick(selectedIdx < 0 ? 0 : selectedIdx + (key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1));
+                return true;
+            }
+            return super.onKeyDown(key, event);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    dragging = false;
+                    downX = event.getX();
+                    downY = event.getY();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    float dx = Math.abs(event.getX() - downX);
+                    float dy = Math.abs(event.getY() - downY);
+                    if (!dragging && dx > slop && dx > dy * 1.5f) {
+                        dragging = true;
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    if (dragging) pick(slot(event.getX()));
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (dragging || Math.abs(event.getY() - downY) <= slop) {
+                        pick(slot(event.getX()));
+                        super.performClick();
+                    }
+                    // fall through
+                case MotionEvent.ACTION_CANCEL:
+                    if (dragging) getParent().requestDisallowInterceptTouchEvent(false);
+                    dragging = false;
+                    return true;
+                default:
+                    return true;
+            }
+        }
+    }
+
+    static class HourlyBarChartView extends InspectableChart {
         static final String[] LABELS = {"0点", "3点", "6点", "9点", "12点", "15点", "18点", "21点"};
         final int[] buckets = new int[8];
         final int maxVal;
@@ -1628,12 +1749,9 @@ public class CraftViews {
         final RectF r = new RectF();
         float lastW = -1, lastH = -1;
         Shader barSh;
-        int selectedIdx = -1;
-        OnPick onPick;
+        final ChartScale scale;
         float reveal = 1f;
         ValueAnimator revealAnim;
-
-        void setOnPick(OnPick cb) { this.onPick = cb; }
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
@@ -1648,33 +1766,24 @@ public class CraftViews {
             super.onDetachedFromWindow();
         }
 
-        @Override public boolean onTouchEvent(MotionEvent ev) {
-            if (ev.getActionMasked() == MotionEvent.ACTION_UP && getWidth() > 0) {
-                float padL = getWidth() * 0.11f, padR = getWidth() * 0.03f;
-                float chartW = Math.max(1f, getWidth() - padL - padR);
-                int idx = Math.max(0, Math.min(7, (int) ((ev.getX() - padL) / (chartW / 8f))));
-                selectedIdx = idx;
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                invalidate();
-                if (onPick != null) {
-                    int h0 = idx * 3, h1 = h0 + 3;
-                    onPick.onPick(String.format(Locale.US, "%02d:00–%02d:00 · 专注 %s", h0, h1, Store.formatSeconds(buckets[idx])));
-                }
-                return true;
-            }
-            return ev.getActionMasked() == MotionEvent.ACTION_DOWN || super.onTouchEvent(ev);
+        @Override int count() { return buckets.length; }
+        @Override int slot(float x) {
+            float left = getWidth() * .15f;
+            float width = Math.max(1, getWidth() * .82f);
+            return Math.max(0, Math.min(7, (int)((x - left) * 8 / width)));
+        }
+        @Override String summary(int i) {
+            return String.format(Locale.US, "%02d:00–%02d:00 · 专注 %s", i * 3, i * 3 + 3, Store.formatSeconds(buckets[i]));
         }
 
         HourlyBarChartView(Context c, int[] hourly, int accent, int soft, int muted, int line) {
             super(c);
-            int mx = 30;
             if (hourly != null) {
-                for (int i = 0; i < 24 && i < hourly.length; i++) {
-                    buckets[i / 3] += hourly[i];
-                    if (buckets[i / 3] > mx) mx = buckets[i / 3];
-                }
+                for (int i = 0; i < 24 && i < hourly.length; i++) buckets[i / 3] += hourly[i];
             }
-            this.maxVal = mx;
+            scale = new ChartScale(buckets);
+            this.maxVal = scale.max;
+            setContentDescription("专注时段图");
             this.accent = accent; this.soft = soft; this.muted = muted; this.line = line;
             axisP.setColor(line);
             axisP.setStrokeWidth(1.5f);
@@ -1685,7 +1794,7 @@ public class CraftViews {
         @Override protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
-            float padL = w * 0.11f, padR = w * 0.03f, padT = h * 0.14f, padB = h * 0.22f;
+            float padL = w * 0.15f, padR = w * 0.03f, padT = h * 0.14f, padB = h * 0.22f;
             float chartW = w - padL - padR, chartH = h - padT - padB;
             if (w != lastW || h != lastH || barSh == null) {
                 lastW = w; lastH = h;
@@ -1697,8 +1806,7 @@ public class CraftViews {
             for (int g = 0; g <= 2; g++) {
                 float y = padT + chartH * (1f - g / 2f);
                 canvas.drawLine(padL, y, w - padR, y, axisP);
-                int val = Math.round(maxVal * g / 2f);
-                canvas.drawText(val + "m", padL - 10f, y + txtP.getTextSize() * 0.35f, txtP);
+                canvas.drawText(scale.labels[g], padL - 10f, y + txtP.getTextSize() * 0.35f, txtP);
             }
 
             float slotW = chartW / 8f;
@@ -1727,7 +1835,9 @@ public class CraftViews {
                 }
                 if (buckets[i] > 0) {
                     txtP.setColor(accent);
-                    canvas.drawText(timeLabel(buckets[i]), cx, r.top - 8f, txtP);
+                    String value = ChartScale.duration(buckets[i]);
+                    if (txtP.measureText(value) < slotW || i == selectedIdx)
+                        canvas.drawText(value, cx, r.top - 8f, txtP);
                 }
                 txtP.setColor(i == selectedIdx ? accent : muted);
                 canvas.drawText(LABELS[i], cx, h - 8f, txtP);
@@ -1737,7 +1847,7 @@ public class CraftViews {
     }
 
     /** Smooth Cubic Bezier Trend Curve Chart (Video 00:47 "年度/近期专注趋势", bounds-cached) */
-    static class TrendCurveChartView extends View {
+    static class TrendCurveChartView extends InspectableChart {
         final int[] vals;
         final String[] labels;
         final int maxVal;
@@ -1752,12 +1862,9 @@ public class CraftViews {
         float[] xs, ys;
         float lastW = -1, lastH = -1;
         Shader fillSh;
-        int selectedIdx = -1;
-        OnPick onPick;
+        final ChartScale scale;
         float reveal = 1f;
         ValueAnimator revealAnim;
-
-        void setOnPick(OnPick cb) { this.onPick = cb; }
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
@@ -1772,34 +1879,25 @@ public class CraftViews {
             super.onDetachedFromWindow();
         }
 
-        @Override public boolean onTouchEvent(MotionEvent ev) {
-            if (ev.getActionMasked() == MotionEvent.ACTION_UP && xs != null && xs.length >= 2) {
-                float x = ev.getX();
-                int best = 0;
-                float bestDist = Float.MAX_VALUE;
-                for (int i = 0; i < xs.length; i++) {
-                    float d = Math.abs(xs[i] - x);
-                    if (d < bestDist) { bestDist = d; best = i; }
-                }
-                selectedIdx = best;
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                invalidate();
-                if (onPick != null) {
-                    String lb = best < labels.length ? labels[best] : ("第" + (best + 1) + "天");
-                    onPick.onPick(lb + " · 专注 " + Store.formatSeconds(vals[best]));
-                }
-                return true;
-            }
-            return ev.getActionMasked() == MotionEvent.ACTION_DOWN || super.onTouchEvent(ev);
+        @Override int count() { return vals.length; }
+        @Override int slot(float x) {
+            int best = 0;
+            for (int i = 1; i < xs.length; i++)
+                if (Math.abs(xs[i] - x) < Math.abs(xs[best] - x)) best = i;
+            return best;
+        }
+        @Override String summary(int i) {
+            String day = i < labels.length ? labels[i] : ("第" + (i + 1) + "天");
+            return day + " · 专注 " + Store.formatSeconds(vals[i]);
         }
 
         TrendCurveChartView(Context c, int[] vals, String[] labels, int accent, int muted, int line) {
             super(c);
             this.vals = vals == null ? new int[0] : vals;
             this.labels = labels == null ? new String[0] : labels;
-            int mx = 30;
-            for (int v : this.vals) if (v > mx) mx = v;
-            this.maxVal = mx;
+            scale = new ChartScale(this.vals);
+            this.maxVal = scale.max;
+            setContentDescription("近十二日趋势图");
             this.xs = new float[this.vals.length];
             this.ys = new float[this.vals.length];
             this.accent = accent; this.muted = muted; this.line = line;
@@ -1818,7 +1916,7 @@ public class CraftViews {
         @Override protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0 || vals.length < 2) return;
-            float padL = w * 0.11f, padR = w * 0.04f, padT = h * 0.15f, padB = h * 0.22f;
+            float padL = w * 0.15f, padR = w * 0.08f, padT = h * 0.15f, padB = h * 0.22f;
             float chartW = w - padL - padR, chartH = h - padT - padB;
 
             if (w != lastW || h != lastH || fillSh == null) {
@@ -1846,7 +1944,7 @@ public class CraftViews {
             for (int g = 0; g <= 2; g++) {
                 float y = padT + chartH * (1f - g / 2f);
                 canvas.drawLine(padL, y, w - padR, y, axisP);
-                canvas.drawText(Math.round(maxVal * g / 2f) + "m", padL - 10f, y + txtP.getTextSize() * 0.35f, txtP);
+                canvas.drawText(scale.labels[g], padL - 10f, y + txtP.getTextSize() * 0.35f, txtP);
             }
 
             fillP.setShader(fillSh);
@@ -1871,7 +1969,9 @@ public class CraftViews {
                     dotP.setColor(accent);
                     canvas.drawCircle(xs[i], ys[i], 4.5f, dotP);
                     txtP.setColor(accent);
-                    canvas.drawText(timeLabel(vals[i]), xs[i], ys[i] - 12f, txtP);
+                    String value = ChartScale.duration(vals[i]);
+                    if (i == selectedIdx || (selectedIdx < 0 && txtP.measureText(value) < chartW / vals.length))
+                        canvas.drawText(value, xs[i], ys[i] - 12f, txtP);
                 }
                 if (i == 0 || i == vals.length - 1 || i % 3 == 0 || i == selectedIdx) {
                     if (i < labels.length) {
@@ -1952,16 +2052,15 @@ public class CraftViews {
             txtP.setColor(ink);
             txtP.setTypeface(Typeface.DEFAULT_BOLD);
             txtP.setTextSize(s * 0.17f);
-            canvas.drawText(timeLabel(total), w / 2f, h / 2f + s * 0.04f, txtP);
+            String duration = ChartScale.duration(total);
+            if (txtP.measureText(duration) > s * .5f)
+                txtP.setTextSize(txtP.getTextSize() * s * .5f / txtP.measureText(duration));
+            canvas.drawText(duration, w / 2f, h / 2f + s * 0.04f, txtP);
             txtP.setTypeface(Typeface.DEFAULT);
             txtP.setColor(muted);
             txtP.setTextSize(s * 0.10f);
             canvas.drawText("总专注", w / 2f, h / 2f + s * 0.17f, txtP);
         }
-    }
-
-    private static String timeLabel(int seconds) {
-        return seconds < 60 ? seconds + "s" : seconds / 60 + "m";
     }
 
     static int withAlpha(int color, int alpha) {
@@ -1981,7 +2080,7 @@ public class CraftViews {
     static Drawable sheetSurfaceBg(Context c, Themes th, boolean liquidGlass, int radiusDp) {
         int rPx = dp(c, radiusDp);
         if (liquidGlass) {
-            int fill = th.dark ? 0xF21E2834 : 0xF6FFFFFF;
+            int fill = withAlpha(th.elevated, 248);
             return new LiquidGlassDrawable(fill, th.glassStroke, rPx, dp(c, 1), th.dark, true);
         }
         GradientDrawable bg = new GradientDrawable();
@@ -2226,8 +2325,8 @@ public class CraftViews {
     static Drawable dockGlassBg(Context c, Themes th, boolean liquidGlass, int radiusDp) {
         int rPx = dp(c, radiusDp);
         if (liquidGlass) {
-            int fill = th.dark ? 0xEA1D2733 : 0xF2FFFFFF;
-            int stroke = th.dark ? 0x48FFFFFF : 0xFAFFFFFF;
+            int fill = withAlpha(th.elevated, 246);
+            int stroke = th.glassStroke;
             return new LiquidGlassDrawable(fill, stroke, rPx, dp(c, 1), th.dark, true);
         }
         GradientDrawable g = new GradientDrawable();

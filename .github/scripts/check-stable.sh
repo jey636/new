@@ -38,7 +38,7 @@ else
   test "$(printf '%s\n' "${previous_tag#v}" "$name" | sort -Vu | tail -1)" = "$name"
   test "$previous_tag" != "v$name"
 fi
-notes="1.8.0 待办和专注页可查看下一项。提前结束保留实际专注时长，暂停和休息不计入。安卓新增六种独立构图，更新离线音乐。1.5 至 1.7 正式版可覆盖升级。1.3 或预览版请先保存草稿，导出完整 JSON 备份，在新应用「我的 → 从旧版迁移」导入。1.3 定时工作需手动重建。"
+notes="1.9.0 新增山水主题预览、专注刻度盘和手记阅读进度。待办操作与画卷分区，Windows 可点日期打开计划。1.5 至 1.8 正式版可覆盖升级。1.3 或预览版请先保存草稿，导出完整 JSON 备份，在新应用「我的 → 从旧版迁移」导入。1.3 定时工作需手动重建。"
 jq -n --arg name "$name" --argjson code "$code" --arg package "$stable" \
   --arg notes "$notes" --argjson size "$(stat -c %s "$current")" \
   --arg hash "$(sha256sum "$current" | cut -d' ' -f1)" --arg cert "$(cat "$tmp/new.sha")" \

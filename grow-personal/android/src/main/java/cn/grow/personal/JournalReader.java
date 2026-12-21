@@ -2,6 +2,8 @@ package cn.grow.personal;
 
 import android.app.Dialog;
 import android.graphics.Insets;
+import android.content.res.ColorStateList;
+import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.view.Gravity;
@@ -17,6 +19,7 @@ final class JournalReader extends Dialog {
     private final List<JSONObject> entries;
     private final TextView position;
     private final ScrollView scroll;
+    private final SeekBar progress;
     private final LinearLayout paper;
     private final Button prev, next, smaller, larger;
     private TextView paragraph;
@@ -55,12 +58,29 @@ final class JournalReader extends Dialog {
             dismiss();
             m.showExpDialog(entries.get(index));
         });
+        progress = new SeekBar(m);
+        progress.setContentDescription("阅读进度");
+        progress.setMax(1000);
+        progress.setProgressTintList(ColorStateList.valueOf(m.ACCENT));
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(m.HAIRLINE));
+        progress.setThumbTintList(ColorStateList.valueOf(m.ACCENT));
         scroll = new ScrollView(m);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         paper = new LinearLayout(m);
         paper.setOrientation(LinearLayout.VERTICAL);
-        paper.setPadding(m.dp(10), m.dp(18), m.dp(10), m.dp(36));
+        int inset = Math.max(m.dp(10), (m.getResources().getDisplayMetrics().widthPixels - m.dp(690)) / 2);
+        paper.setPadding(inset, m.dp(18), inset, m.dp(36));
         scroll.addView(paper);
+        root.addView(progress, new LinearLayout.LayoutParams(-1, m.dp(44)));
+        progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar bar, int value, boolean user) {
+                if (user) scroll.scrollTo(0, Math.round(scrollRange() * (value / 1000f)));
+            }
+            public void onStartTrackingTouch(SeekBar bar) {}
+            public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        scroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> syncProgress());
+        paper.addOnLayoutChangeListener((v, l, t, r, b, pl, pt, pr, pb) -> syncProgress());
         LinearLayout bar = new LinearLayout(m);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         root.addView(bar, m.vParams(8, 0));
@@ -71,6 +91,45 @@ final class JournalReader extends Dialog {
         larger.setContentDescription("放大正文字号");
         next = control(bar, "下一篇", () -> display(index + 1));
         display(start);
+    }
+
+    private int scrollRange() {
+        return Math.max(0, paper.getHeight() - scroll.getHeight());
+    }
+
+    private void syncProgress() {
+        int range = scrollRange();
+        progress.setEnabled(range > 0);
+        progress.setAlpha(range > 0 ? 1f : .45f);
+        progress.setProgress(range == 0 ? 1000 : Math.round(scroll.getScrollY() * 1000f / range));
+    }
+
+    @Override protected void onStop() {
+        remember();
+        super.onStop();
+    }
+
+    private void remember() {
+        if (paragraph == null || paragraph.getLayout() == null || scrollRange() == 0) return;
+        String id = entries.get(index).optString("id");
+        if (id.isEmpty()) return;
+        SharedPreferences.Editor edit = Store.settingsDb(m).edit();
+        if (scroll.getScrollY() > paragraph.getTop() && scroll.getScrollY() < scrollRange()) {
+            int line = paragraph.getLayout().getLineForVertical(scroll.getScrollY() - paragraph.getTop() - paragraph.getTotalPaddingTop());
+            int offset = paragraph.getLayout().getLineStart(line);
+            edit.putString("readingEntry", id).putInt("readingOffset", offset).apply();
+        } else if (id.equals(Store.settingsDb(m).getString("readingEntry", ""))) {
+            edit.remove("readingEntry").remove("readingOffset").apply();
+        }
+    }
+
+    private void jumpTo(int offset) {
+        TextView original = paragraph;
+        original.post(() -> {
+            if (original != paragraph || original.getLayout() == null || offset < 0 || offset >= original.length()) return;
+            int y = original.getLayout().getLineTop(original.getLayout().getLineForOffset(offset));
+            scroll.scrollTo(0, original.getTop() + original.getTotalPaddingTop() + y);
+        });
     }
 
     private Button control(LinearLayout bar, String label, Runnable click) {
@@ -88,18 +147,13 @@ final class JournalReader extends Dialog {
     }
 
     private void resize(int delta) {
-        int line = paragraph.getLayout() == null ? 0 : paragraph.getLayout().getLineForVertical(scroll.getScrollY() - paragraph.getTop());
+        int line = paragraph.getLayout() == null ? 0 : paragraph.getLayout().getLineForVertical(scroll.getScrollY() - paragraph.getTop() - paragraph.getTotalPaddingTop());
         int offset = paragraph.getLayout() == null ? 0 : paragraph.getLayout().getLineStart(line);
         boolean reading = scroll.getScrollY() >= paragraph.getTop();
         size = Math.max(15, Math.min(25, size + delta));
         Store.settingsDb(m).edit().putInt("readerSp", size).apply();
         applySize();
-        TextView original = paragraph;
-        if (reading) original.post(() -> {
-            if (original != paragraph || original.getLayout() == null) return;
-            int y = original.getLayout().getLineTop(original.getLayout().getLineForOffset(offset));
-            scroll.scrollTo(0, original.getTop() + y);
-        });
+        if (reading) jumpTo(offset);
     }
 
     private void applySize() {
@@ -110,6 +164,7 @@ final class JournalReader extends Dialog {
 
     private void display(int at) {
         if (at < 0 || at >= entries.size()) return;
+        remember();
         index = at;
         JSONObject ex = entries.get(index);
         paper.removeAllViews();
@@ -120,7 +175,11 @@ final class JournalReader extends Dialog {
         String title = ex.optString("title");
         String date = ex.optString("date");
         String topic = ex.optString("topic"), mood = ex.optString("mood");
-        TextView stamp = m.text(paper, date + "     " + ex.optString("range"), 13, m.ACCENT, true);
+        LinearLayout dateLine = new LinearLayout(m);
+        dateLine.setGravity(Gravity.CENTER_VERTICAL);
+        paper.addView(dateLine, m.vParams(0, 3));
+        TabAnalytics.stamp(m, dateLine, false);
+        TextView stamp = m.text(dateLine, date + "     " + ex.optString("range"), 13, m.ACCENT, true);
         stamp.setFontFeatureSettings("tnum");
         if (!title.isEmpty() && !title.equals(Main.headingFor(body))) {
             TextView heading = m.text(paper, title, 26, m.INK, true);
@@ -138,6 +197,7 @@ final class JournalReader extends Dialog {
         paragraph = m.text(paper, body, size, m.INK, false);
         paragraph.setPadding(0, m.dp(18), 0, m.dp(18));
         paragraph.setLineSpacing(m.dp(5), 1.24f);
+        paragraph.setTypeface(Typeface.SERIF);
         paragraph.setTextIsSelectable(true);
         applySize();
         JSONArray photos = ex.optJSONArray("photos");
@@ -149,5 +209,8 @@ final class JournalReader extends Dialog {
         String source = ex.optString("fromTask");
         if (!source.isEmpty()) m.text(paper, "来自任务  " + source, 13, m.SUB, false);
         scroll.scrollTo(0, 0);
+        SharedPreferences prefs = Store.settingsDb(m);
+        String id = ex.optString("id");
+        if (!id.isEmpty() && id.equals(prefs.getString("readingEntry", ""))) jumpTo(prefs.getInt("readingOffset", -1));
     }
 }

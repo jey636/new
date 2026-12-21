@@ -24,37 +24,50 @@ public class Themes {
 
     static final Themes AURORA = new Themes(
         "aurora", "流光白昼", false,
-        0xFFF4F6FB, 0xFFEBF0F9, 0xFFFFFFFF, 0xFFE3E8F3, 0xFF1A202C, 0xFF4C596E, 0xFF7D8A9E,
-        0xFF3A7AFE, 0xFFE6F0FF, 0xFFFFFFFF, 0xFFE04F4F, 0xFFFEEEEE, 0xFF7B61FF,
-        0xFFFFF4E2, 0xFFB86A14, 0xFFE4EEFF,
-        0xE8FFFFFF, 0xCCFFFFFF, 0x62B8D8FF, 0x56DFC8FF, 0x4CF9D2EB
+        0xFFF8F6EF, 0xFFECEFE7, 0xFFFFFEF9, 0xFFD9E1D8, 0xFF162F30, 0xFF395557, 0xFF526967,
+        0xFF136258, 0xFFD9EEE5, 0xFFFFFFFF, 0xFFB23D31, 0xFFFBE9E4, 0xFF56548C,
+        0xFFFFEDC6, 0xFF805010, 0xFFE4F1E7,
+        0xEAFFFEF9, 0xB8C9DAD2, 0x67B5E1D1, 0x54FFD99F, 0x48ABCFDE
     );
 
     static final Themes XUAN = new Themes(
         "xuan", "宣纸松烟", false,
-        0xFFF8F7F2, 0xFFEFF1EC, 0xFFFDFCF9, 0xFFE1E3DC, 0xFF222925, 0xFF525C56, 0xFF656F69,
-        0xFF2D5A44, 0xFFE3ECE6, 0xFFFAFBF9, 0xFFB54231, 0xFFFCECE9, 0xFF4A6882,
-        0xFFFBF3E4, 0xFF8C5B20, 0xFFF4F2EA,
-        0xE0FDFCF9, 0xAAFFFFFF, 0x3AD7E9DF, 0x35EAE4D3, 0x32CFE4EA
+        0xFFF4F6F6, 0xFFE8EDF1, 0xFFFCFEFF, 0xFFD3DEE4, 0xFF172B3C, 0xFF385367, 0xFF50697A,
+        0xFF365C77, 0xFFDFEAF1, 0xFFFFFFFF, 0xFFA5382C, 0xFFFBEAE7, 0xFF644D84,
+        0xFFFFF0D5, 0xFF794914, 0xFFE3EAF2,
+        0xEAFBFEFF, 0xBCC7D6E0, 0x50C0D0DD, 0x55D3DBE3, 0x46BECCD6
     );
 
     static final Themes LINEN = new Themes(
         "linen", "暖阳亚麻", false,
-        0xFFFAF6F0, 0xFFF2ECE2, 0xFFFFFDFA, 0xFFE6DDD1, 0xFF2C231D, 0xFF615349, 0xFF76675C,
-        0xFF9B4E30, 0xFFF3E3D8, 0xFFFFFDFB, 0xFFB63A2E, 0xFFFBEAE7, 0xFF6A6578,
-        0xFFFBF0DE, 0xFF8A541C, 0xFFF6E8D8,
-        0xE0FFFDFA, 0xAAFFFFFF, 0x40F7D6BE, 0x38F2E2C4, 0x30E4D4EC
+        0xFFFDF4E7, 0xFFF5E7D7, 0xFFFFFBF5, 0xFFE8D9C9, 0xFF372720, 0xFF674737, 0xFF735D4C,
+        0xFF924324, 0xFFF7E1CD, 0xFFFFFFFF, 0xFFA52D3A, 0xFFFBE7E7, 0xFF685783,
+        0xFFFFEAC1, 0xFF774208, 0xFFFAE5CE,
+        0xEBFFFBF5, 0xBAE6CDBB, 0x63FFCA97, 0x5FFAE5B3, 0x47E9B19B
     );
 
     static final Themes NIGHT = new Themes(
         "night", "静夜炭松", true,
-        0xFF11161C, 0xFF1A222B, 0xFF202A35, 0xFF2E3B49, 0xFFE8EEF5, 0xFFA6B4C4, 0xFF7D8C9E,
-        0xFF69A8FF, 0xFF1E324D, 0xFF0E141B, 0xFFEB7368, 0xFF3A2022, 0xFF9E8CFF,
-        0xFF332919, 0xFFE4B76A, 0xFF1B2430,
-        0xC4212B37, 0x3AFFFFFF, 0x3A2E62B0, 0x30553B96, 0x281D6F66
+        0xFF101E26, 0xFF192C36, 0xFF203540, 0xFF354D58, 0xFFF1F7F4, 0xFFC0D4D6, 0xFFA2BBC1,
+        0xFF83DDC6, 0xFF274948, 0xFF0A2528, 0xFFFF968B, 0xFF462C32, 0xFFC5BCFF,
+        0xFF473923, 0xFFFFDA8C, 0xFF1D3547,
+        0xDA203540, 0x534C737C, 0x48155958, 0x3533536B, 0x33363265
     );
 
     static final Themes[] ALL = {AURORA, XUAN, LINEN, NIGHT};
+
+    // A single accent is used for links, selected tabs and solid actions.
+    int readableAccent(int chosen, int soft) {
+        float body = android.graphics.Color.luminance(soft) + 0.05f;
+        float label = android.graphics.Color.luminance(onAccent) + 0.05f;
+        for (int i = 0; i < 20; i++) {
+            int c = CraftViews.blend(chosen, ink, i * .05f);
+            float value = android.graphics.Color.luminance(c) + .05f;
+            if (dark ? value >= 4.5f * Math.max(body, label) : value * 4.5f <= Math.min(body, label))
+                return c;
+        }
+        return ink;
+    }
 
     static Themes byKey(String k) {
         if ("xuan".equals(k)) return XUAN;
@@ -89,8 +102,8 @@ public class Themes {
     }
 
     static final int[] SET_COLORS = {
-        0xFF7B879B, 0xFF4598E6, 0xFFF28CA8, 0xFF57C29E, 0xFF8C7AE6,
-        0xFF8FA0B5, 0xFFF0985B, 0xFFD96459, 0xFF58B9D6, 0xFFA66DE3
+        0xFF678489, 0xFF4684A5, 0xFFCA747B, 0xFF439579, 0xFF8875B3,
+        0xFF7F91A3, 0xFFD78841, 0xFFC05D47, 0xFF4499A8, 0xFFAE6D97
     };
 
     static final int[] ACCENT_COLORS = {

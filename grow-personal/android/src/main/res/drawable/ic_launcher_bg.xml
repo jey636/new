@@ -1,12 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#2D5A44"
-        android:pathData="M0,0h108v108h-108z" />
+        android:fillColor="#136258"
+        android:pathData="M0,0H108V108H0Z" />
+    <!-- Overlapping hills extend past every launcher mask. -->
     <path
-        android:fillColor="#34664E"
-        android:pathData="M0,0h108v48c-28,14 -80,14 -108,0z" />
+        android:fillColor="#2A7869"
+        android:pathData="M0,77C42,91 59,52 108,62V108H0Z" />
+    <path
+        android:fillColor="#0E4843"
+        android:pathData="M0,67C40,55 64,92 108,78V108H0Z" />
 </vector>

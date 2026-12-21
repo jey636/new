@@ -324,9 +324,9 @@ public class Main extends Activity {
         ACCENT = th.accent; ACCENT_SOFT = th.accentSoft; ON_ACCENT = th.onAccent;
         int customAcc = Store.getCustomAccent(this);
         if (customAcc != 0) {
-            ACCENT = customAcc;
-            ACCENT_SOFT = CraftViews.blend(ELEVATED, customAcc, th.dark ? 0.28f : 0.14f);
-            ON_ACCENT = Color.WHITE;
+            ACCENT_SOFT = CraftViews.blend(ELEVATED, customAcc, th.dark ? 0.22f : 0.12f);
+            ACCENT = th.readableAccent(customAcc, ACCENT_SOFT);
+            ON_ACCENT = th.onAccent;
         }
         URGENT = th.urgent; URGENT_BG = th.urgentBg; EVENING = th.evening;
         AMBER_BG = th.amberBg; AMBER_INK = th.amberInk;
@@ -346,6 +346,11 @@ public class Main extends Activity {
                     int flags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
                     c.setSystemBarsAppearance(th.dark ? 0 : flags, flags);
                 }
+            } else {
+                View decor = w.getDecorView();
+                int mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                int current = decor.getSystemUiVisibility();
+                decor.setSystemUiVisibility(th.dark ? current & ~mask : current | mask);
             }
         } catch (Throwable ignored) {}
     }
@@ -678,21 +683,22 @@ public class Main extends Activity {
 
     private void syncCompletionSpace() {
         boolean shown = completion.getVisibility() == View.VISIBLE && bottomStack.getVisibility() == View.VISIBLE;
-        int height = shown ? bottomStack.getHeight() + dp(14) : 0;
+        boolean reserveDock = shown || (tab == 3 && bottomStack.getVisibility() == View.VISIBLE);
+        int height = reserveDock ? bottomStack.getHeight() + dp(14) : 0;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) activeScroll.getLayoutParams();
         if (lp.bottomMargin != height) {
             lp.bottomMargin = height;
             activeScroll.setLayoutParams(lp);
         }
-        int bottom = dp(shown ? 12 : 108);
+        int bottom = dp(reserveDock ? 12 : 108);
         if (page.getPaddingBottom() != bottom) page.setPadding(dp(18), dp(12), dp(18), bottom);
     }
 
     private Drawable createDockActivePill() {
         GradientDrawable pill = new GradientDrawable();
         pill.setCornerRadius(dp(26));
-        pill.setColor(liquidGlass ? (th.dark ? 0x33FFFFFF : ACCENT_SOFT) : ACCENT_SOFT);
-        if (liquidGlass) pill.setStroke(dp(1), th.dark ? 0x42FFFFFF : 0xB0FFFFFF);
+        pill.setColor(ACCENT_SOFT);
+        pill.setStroke(dp(1), CraftViews.withAlpha(ACCENT, th.dark ? 72 : 36));
         return pill;
     }
 
@@ -781,6 +787,7 @@ public class Main extends Activity {
             dockLabelsView[i] = null;
             if (dockLayout == 2 || (dockLayout == 1 && !on)) item.setContentDescription(dockLabels[idx]);
             item.setSelected(on);
+            item.setMinimumHeight(dp(48));
             item.setOrientation(horizActive ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
             if (dockLayout == 2) item.setPadding(dp(4), dp(11), dp(4), dp(11));
@@ -804,7 +811,7 @@ public class Main extends Activity {
             float weight = (dockLayout == 1) ? (on ? 1.52f : 0.87f) : 1f;
             dockRow.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight));
 
-            int iconDp = dockLayout == 2 ? 23 : (horizActive ? 20 : 21);
+            int iconDp = dockLayout == 2 ? 23 : (horizActive ? 20 : 23);
             CraftViews.DockIconView ic = new CraftViews.DockIconView(
                 this, idx, Store.getDockIconVariant(this, idx), dockStyle, on, on ? ACCENT : MUTED);
             dockIcons[i] = ic;
@@ -816,7 +823,7 @@ public class Main extends Activity {
                 TextView lbl = new TextView(this);
                 dockLabelsView[i] = lbl;
                 lbl.setText(dockLabels[idx]);
-                lbl.setTextSize(horizActive ? 12f : 10.5f);
+                lbl.setTextSize(horizActive ? 12f : 11f);
                 lbl.setTextColor(on ? ACCENT : MUTED);
                 lbl.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
                 lbl.setIncludeFontPadding(false);

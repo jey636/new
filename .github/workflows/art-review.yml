@@ -1,0 +1,31 @@
+name: Review UI screenshots
+on:
+  push:
+    branches: [qa/art-190]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: jey636/new
+        run: |
+          gh run download 50710383343 -n Android-form-preview -D forms
+          gh run download 50710383376 -n Planner-evidence -D plan
+          find forms plan -name '*.png'
+          python3 - <<'PY'
+          import pathlib,base64,io
+          from PIL import Image
+          for d in ['forms','plan']:
+              for f in pathlib.Path(d).rglob('*.png'):
+                  im=Image.open(f).convert('RGB')
+                  im.thumbnail((335,728))
+                  b=io.BytesIO()
+                  im.save(b,'JPEG',quality=84,optimize=True)
+                  s=base64.b64encode(b.getvalue()).decode()
+                  for i in range(0,len(s),3200):
+                      print('SHOT',f.stem,s[i:i+3200])
+          PY

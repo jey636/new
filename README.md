@@ -70,7 +70,16 @@ Android 8.0 及以上可安装。Windows 用户请完整解压后双击 `Grow.cm
 
 ## 本地评审工具
 
-在项目根目录用 PowerShell 运行 `.\tools\ask-antigravity.ps1 -Preview -Task All` 查看三项评审任务。已登录 Antigravity CLI 且 `agy.exe` 在 PATH 时，去掉 `-Preview` 可按顺序发送三条固定的产品说明，可能消耗模型额度。也可用 `-Task Android`、`-Task Windows` 或 `-Task Recovery` 单独运行。输出只显示在终端，工具不会自动执行回复。
+在 Windows PowerShell 运行 `agy --version`。如果找不到命令，用 `winget install --id Google.AntigravityCLI --exact --source winget` 安装，重新打开 PowerShell，运行 `agy` 并按提示登录。回到项目根目录后按需运行以下命令。
+
+```powershell
+.\tools\ask-antigravity.ps1 -Check
+.\tools\ask-antigravity.ps1 -Probe
+.\tools\ask-antigravity.ps1 -Task All -Preview
+.\tools\ask-antigravity.ps1 -Task All -SaveReport
+```
+
+`-Check` 和 `-Preview` 不发模型请求。`-Probe` 发一次「只回复 OK」，成功显示 `AGY_PROBE_OK`。最后一条会依次发送三段固定的产品说明，可能消耗模型额度。可将 `All` 换成 `Android`、`Windows` 或 `Recovery`。每项完成后把回复追加到本机 `%LOCALAPPDATA%\GrowReview` 的文本报告，失败时停止。脚本不上传仓库和手记，不执行模型回复。临时工作目录不是安全沙箱，请保留 CLI 的工具审批。
 
 在 GitHub Actions 的 **Design reference check** 手动运行，填入公开 X 帖子链接或数字 ID，留空时按设计主题筛选。运行结果在 `design-references` 中保留 5 天。仓库公开，勿填入私人链接、密钥或个人记录。
 

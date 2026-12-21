@@ -1,9 +1,13 @@
 ﻿# Windows PowerShell 5.1 / PowerShell 7
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Review')]
 param(
+    [Parameter(ParameterSetName='Review')]
     [ValidateSet('Android','Windows','Recovery','All')]
     [string] $Task = 'Android',
-    [switch] $Preview
+    [Parameter(ParameterSetName='Review')][switch] $Preview,
+    [Parameter(ParameterSetName='Review')][switch] $SaveReport,
+    [Parameter(Mandatory,ParameterSetName='Check')][switch] $Check,
+    [Parameter(Mandatory,ParameterSetName='Probe')][switch] $Probe
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,22 +23,27 @@ if ($Preview) {
     return
 }
 
-# Resolve the official native CLI, never a project-supplied alias or command wrapper.
+# Use an installed native executable. Reject copies in this checkout.
 $cli = Get-Command -Name agy.exe -CommandType Application -ErrorAction SilentlyContinue |
     Select-Object -First 1
-if (!$cli) { throw '未找到 Antigravity CLI。请在本机确认 agy.exe --help 可用并已登录。仅安装编辑器可能不包含 CLI。' }
+if (!$cli) { throw '未找到 agy.exe。请运行 winget install --id Google.AntigravityCLI --exact --source winget，重新打开 PowerShell 并运行 agy 登录。' }
 $exe = $cli.Source
 $here = (Get-Location).ProviderPath
+$repo = Split-Path -Parent $PSScriptRoot
 if (($here -and (Split-Path -Parent $exe) -eq $here) -or
-    $exe.StartsWith($PSScriptRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    $exe.StartsWith($PSScriptRoot + '\', [StringComparison]::OrdinalIgnoreCase) -or
+    ((Test-Path -LiteralPath (Join-Path $repo '.git')) -and
+      $exe.StartsWith($repo + '\', [StringComparison]::OrdinalIgnoreCase))) {
     throw '拒绝从当前目录或脚本目录启动 agy.exe。请使用已安装的 Antigravity CLI。'
 }
 
 # Use a fresh empty working directory. No checkout, browser session or API key is passed in the prompt.
 $work = Join-Path ([IO.Path]::GetTempPath()) ('grow-agy-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
+$priorEncoding = [Console]::OutputEncoding
 Push-Location -LiteralPath $work
 try {
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
     $helpText = (& $exe --help | Out-String)
     if ($LASTEXITCODE -ne 0 -or $helpText -notmatch '(?m)(?:^|\s)-p(?:,|\s)' -or
         $helpText -notmatch '--print-timeout\b' -or $helpText -notmatch '--new-project\b') {
@@ -42,14 +51,40 @@ try {
     }
     $flags = @('--new-project', '--print-timeout', '120s')
     if ($helpText -match '--disable-slash-commands\b') { $flags += '--disable-slash-commands' }
+    if ($Check) {
+        Write-Output "AGY_CLI_OK $exe"
+        Write-Output '命令行参数可用。未检查账号，未发送请求。使用 -Probe 验证登录。'
+        return
+    }
+    if ($Probe) {
+        $probeText = (& $exe -p '只回复 OK' @flags | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $probeText -cne 'OK') {
+            throw '未收到预期的 OK。请在 PowerShell 单独运行 agy 完成登录，检查额度后重试。'
+        }
+        Write-Output 'AGY_PROBE_OK'
+        return
+    }
+    if ($SaveReport) {
+        $folder = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'GrowReview'
+        [void][IO.Directory]::CreateDirectory($folder)
+        $file = 'review-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8) + '.txt'
+        $report = Join-Path $folder $file
+        Write-Host "本地评审记录 $report"
+    }
     foreach ($name in $tasks) {
         $prompt = "$brief $($queue[$name])"
         $reply = (& $exe -p $prompt @flags | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or !$reply) { throw "Antigravity 的 $name 任务未返回有效结果，退出码 $LASTEXITCODE。" }
         $plain = $reply -replace '[\p{Cf}\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]', ''
-        Write-Output "[$name] $plain"
+        if ([string]::IsNullOrWhiteSpace($plain)) { throw "$name 未收到可显示的答复。" }
+        $entry = "[$name] $plain"
+        if ($SaveReport) {
+            [IO.File]::AppendAllText($report, $entry + [Environment]::NewLine + [Environment]::NewLine, [Text.UTF8Encoding]::new($true))
+        }
+        Write-Output $entry
     }
 } finally {
+    [Console]::OutputEncoding = $priorEncoding
     Pop-Location
     if (!(Get-ChildItem -Force -LiteralPath $work)) {
         [IO.Directory]::Delete($work)

@@ -20,6 +20,10 @@ class Mock {
         if (Directory.GetFileSystemEntries(".").Length != 0 || a.Length != 6 ||
             a[0] != "-p" || a[2] != "--new-project" || a[3] != "--print-timeout" ||
             a[4] != "120s" || a[5] != "--disable-slash-commands") return 19;
+        if (a[1] == "只回复 OK") {
+            Console.WriteLine("OK");
+            return 0;
+        }
         if (a[1].Contains("JSON")) return 11;
         if (a[1].Contains("DPI")) return 0;
         if (!a[1].Contains("332dp") || !a[1].Contains("安卓")) return 12;
@@ -33,7 +37,15 @@ class Mock {
     & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$fake" $cs
     if ($LASTEXITCODE) { throw 'Failed to compile mock' }
     $env:PATH = $testDir
-    $result = & $client
+    $checked = @(& $client -Check)
+    if ($checked[0] -notlike 'AGY_CLI_OK *' -or $checked.Count -ne 2) { throw 'Bad local probe' }
+    if ((& $client -Probe) -cne 'AGY_PROBE_OK') { throw 'No exact OK' }
+    $reports = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'GrowReview'
+    $old = @(Get-ChildItem -LiteralPath $reports -Filter 'review-*.txt' -ErrorAction SilentlyContinue | ForEach-Object FullName)
+    $result = & $client -SaveReport
+    $new = @(Get-ChildItem -LiteralPath $reports -Filter 'review-*.txt' | Where-Object { $_.FullName -notin $old })
+    if ($new.Count -ne 1 -or [IO.File]::ReadAllText($new[0].FullName).Trim() -cne $result) { throw 'Wrong report contents' }
+    Remove-Item -LiteralPath $new[0].FullName
     if (!$result.Contains('$(throw') -or $result.Contains([char]27)) { throw 'Output must stay inert' }
     foreach ($taskName in 'Windows','Recovery') {
         $rejected = $false
@@ -45,7 +57,7 @@ class Mock {
     $missing = $false
     try { & $client } catch { $missing = $_.Exception.Message.Contains('未找到') }
     if (!$missing) { throw 'Should fail closed if agy.exe is unavailable' }
-    Write-Output 'AGY_MOCK_PASS preview queue arguments unicode cwd output nonzero empty missing'
+    Write-Output 'AGY_MOCK_PASS check probe report preview queue arguments unicode cwd output nonzero empty missing'
 } finally {
     $env:PATH = $oldPath
     Remove-Item -LiteralPath $testDir -Recurse -Force

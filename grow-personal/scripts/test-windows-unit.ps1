@@ -514,6 +514,24 @@ WriteExperiences @()
 try{[void](InspectBackupFile `$photoFile)}catch{`$blocked=`$true}
 if(!`$blocked){throw 'Damaged photo payload accepted'}
 Write-Host 'WIN_PHOTOS_OK collision=renamed missing=detached identical=reused stale=blocked export=warned'
+`$waDay=TodayKey
+[void](SaveWorkAuditItem ([pscustomobject]@{id='wa_u1';date=`$waDay;kind='draining';stage='跨表手工对账';toolOrCause='多系统导出字段不一致';weeklyMins=75;intensity=3;note='内部项目甲密码勿外发'}))
+[void](SaveWorkAuditItem ([pscustomobject]@{id='wa_u2';date=`$waDay;kind='replaced';stage='日报汇总';toolOrCause='PowerShell 定时脚本';weeklyMins=40;intensity=2;note='每天自动产出'}))
+`$waLoaded=@(LoadWorkAudit)
+if(`$waLoaded.Count -ne 2){throw 'WorkAudit save/load count mismatch'}
+`$sheetSafe=FormatColleagueComparisonText `$waLoaded `$waDay `$false
+`$sheetWithNote=FormatColleagueComparisonText `$waLoaded `$waDay `$true
+if(`$sheetSafe -notmatch '跨表手工对账' -or `$sheetSafe -notmatch '日报汇总' -or `$sheetSafe -match '内部项目甲'){throw 'Colleague sheet leaked private note or missed stage'}
+if(`$sheetWithNote -notmatch '内部项目甲'){throw 'Explicit note toggle did not include note'}
+`$waBk=Join-Path `$dir 'wa-backup.json'
+[void](ExportBackupToFile `$waBk)
+WriteWorkAudit @()
+if(@(LoadWorkAudit).Count -ne 0){throw 'WorkAudit clear failed'}
+`$waPlan=InspectBackupFile `$waBk
+if(`$waPlan.newWorkAudit.Count -ne 2 -or [IO.File]::ReadAllText((WorkAuditPath)) -ne '[]'){throw 'WorkAudit preview mutated file or missed entries'}
+[void](CommitBackupImport `$waPlan)
+`$waAgain=InspectBackupFile `$waBk
+if(@(LoadWorkAudit).Count -ne 2 -or `$waAgain.newWorkAudit.Count -ne 0 -or `$waAgain.skipWorkAudit -ne 2){throw 'WorkAudit roundtrip or dedup failed'}
 Write-Host 'WIN_UNIT_INNER_OK'
 "@
 

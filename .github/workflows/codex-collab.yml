@@ -1,0 +1,26 @@
+name: Codex collaboration contract
+on:
+  push:
+    paths:
+      - tools/ask-codex.ps1
+      - tools/collab-review.ps1
+      - tools/test-codex.ps1
+      - .github/workflows/codex-collab.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mock:
+    runs-on: windows-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify Codex privacy gate and CLI contract without calling a model
+        shell: powershell
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/test-codex.ps1
+          if ($LASTEXITCODE) { throw "Windows PowerShell Codex mock failed" }
+          pwsh.exe -NoProfile -ExecutionPolicy Bypass -File tools/test-codex.ps1
+          if ($LASTEXITCODE) { throw "PowerShell Core Codex mock failed" }

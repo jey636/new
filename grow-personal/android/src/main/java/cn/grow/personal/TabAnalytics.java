@@ -117,7 +117,7 @@ public class TabAnalytics {
         m.page.addView(top, m.vParams(2, 12));
         TextView h1 = m.text(top, "统计数据", 24, m.INK, true);
         h1.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button calBtn = m.styledButton(top, "月历记录 ›", m.ACCENT_SOFT, m.ACCENT, 0, 14, 12, 6, v -> {
+        Button calBtn = m.styledButton(top, "月历记录 ›", m.RECESSED, m.SUB, 0, 14, 12, 6, v -> {
             m.tab = 3;
             m.journalCalendar = true;
             m.journalSearch = false;
@@ -130,8 +130,9 @@ public class TabAnalytics {
         calBtn.setTextSize(13 * m.fontScale);
 
         LinearLayout seg = frostedCard(m);
+        seg.setBackground(m.round(m.RECESSED, m.HAIRLINE, 14));
         seg.setOrientation(LinearLayout.HORIZONTAL);
-        seg.setPadding(m.dp(4), m.dp(4), m.dp(4), m.dp(4));
+        seg.setPadding(m.dp(3), m.dp(3), m.dp(3), m.dp(3));
         LinearLayout report = new LinearLayout(m);
         report.setOrientation(LinearLayout.VERTICAL);
         m.page.addView(report, m.vParams(0, 0));
@@ -141,8 +142,8 @@ public class TabAnalytics {
                 Button b = (Button) seg.getChildAt(i);
                 boolean on = i == m.statsRangeMode;
                 b.setSelected(on);
-                b.setTextColor(on ? m.ON_ACCENT : m.SUB);
-                b.setBackground(m.ripple(on ? m.ACCENT : Color.TRANSPARENT, 0, 14, 0x18000000));
+                b.setTextColor(on ? m.INK : m.SUB);
+                b.setBackground(m.ripple(on ? m.ELEVATED : Color.TRANSPARENT, on ? m.HAIRLINE : 0, 11, 0x16000000));
             }
             report.removeAllViews();
             renderReport(m, report, data, seg);
@@ -183,19 +184,17 @@ public class TabAnalytics {
         int delta = g.rangeSec - g.previousSec;
         String comparison = g.rangeLength == 1 ? "比昨天" : "比前 " + g.rangeLength + " 天";
         String diff = delta == 0 ? "持平" : (delta > 0 ? "多 " : "少 ") + Store.formatSeconds(Math.abs(delta));
-        hero.setBackground(m.round(m.ELEVATED, m.HAIRLINE, 20));
+        hero.setBackground(m.round(m.ELEVATED, m.HAIRLINE, 18));
         LinearLayout lead = new LinearLayout(m);
         lead.setGravity(Gravity.CENTER_VERTICAL);
-        hero.addView(lead, m.vParams(0, 10));
-        stamp(m, lead, true);
+        hero.addView(lead, m.vParams(0, 8));
         LinearLayout headline = new LinearLayout(m);
         headline.setOrientation(LinearLayout.VERTICAL);
         lead.addView(headline, new LinearLayout.LayoutParams(0, -2, 1));
         m.text(headline, (g.rangeLength == 1 ? Store.todayDate() : g.rangeStart.substring(5) + " — " + Store.todayDate().substring(5))
                 + "    ·    " + comparison + diff, 12, m.SUB, false);
-        TextView metric = m.text(headline, Store.formatSeconds(g.rangeSec), g.rangeSec >= 3600 ? 24 : 30, m.ACCENT, true);
+        TextView metric = m.text(headline, Store.formatSeconds(g.rangeSec), g.rangeSec >= 3600 ? 24 : 28, m.INK, true);
         metric.setPadding(0, m.dp(3), 0, 0);
-        metric.setTypeface(Typeface.SERIF, Typeface.BOLD);
         metric.setFontFeatureSettings("tnum");
         m.text(hero, "专注 " + g.rangeSessions.size() + " 次   ·   投入 " + g.rangeDays + " 天   ·   连续 " + g.streakDays + " 天", 13, m.INK, true);
         if (g.rangeSec > 0) hero.setOnClickListener(v -> showDetail(m, g, null));
@@ -298,6 +297,21 @@ public class TabAnalytics {
         statMetric(m, row, "时长", g.totalSec < 60 ? Store.formatSeconds(g.totalSec) : formatHmCompact(g.totalMins), "");
         int avgSec = g.totalFocusDays > 0 ? g.totalSec / g.totalFocusDays : 0;
         statMetric(m, row, "专注日均", avgSec < 60 ? Store.formatSeconds(avgSec) : formatHmCompact(g.dailyAvgMins), "");
+
+        LinearLayout workCard = frostedCard(m, report);
+        m.text(workCard, "一周工作耗神与替代对照", 14, m.INK, true);
+        m.text(workCard, WorkAiKit.workAuditSummary(m), 12, m.SUB, false).setPadding(0, m.dp(3), 0, m.dp(8));
+        LinearLayout workBtns = new LinearLayout(m);
+        workBtns.setOrientation(LinearLayout.HORIZONTAL);
+        workCard.addView(workBtns);
+        Button wb1 = m.styledButton(workBtns, "记录耗神 / 替代环节", m.ACCENT_SOFT, m.ACCENT, 0, 11, 8, 9, v -> WorkAiKit.showWorkAuditSheet(m));
+        LinearLayout.LayoutParams w1Lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        w1Lp.rightMargin = m.dp(8);
+        wb1.setLayoutParams(w1Lp);
+        wb1.setMinimumHeight(m.dp(44));
+        Button wb2 = m.styledButton(workBtns, "生成同事对照单", m.RECESSED, m.INK, 0, 11, 8, 9, v -> WorkAiKit.showColleaguePreviewSheet(m, Store.loadWorkAudit(m)));
+        wb2.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        wb2.setMinimumHeight(m.dp(44));
     }
 
     private static void showDetail(Main m, Store.GlobalStats g, String title) {
@@ -429,11 +443,10 @@ public class TabAnalytics {
         LinearLayout dateRow = new LinearLayout(m);
         dateRow.setGravity(Gravity.CENTER_VERTICAL);
         paper.addView(dateRow, m.vParams(0, 0));
-        stamp(m, dateRow, false);
-        TextView day = m.text(dateRow, dateHeading(selected), 13, m.INK, true);
+        TextView day = m.text(dateRow, dateHeading(selected), 13.5f, m.INK, true);
         day.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         boolean today = selected.equals(Store.todayDate());
-        Button recall = m.styledButton(dateRow, today ? "今日回望" : "当日回望", m.AMBER_BG, m.AMBER_INK,
+        Button recall = m.styledButton(dateRow, today ? "今日回望" : "当日回望", m.RECESSED, m.INK,
             0, 12, 10, 8, v -> showReview(m, selected, sessions, exps));
         recall.setMinimumHeight(m.dp(44));
         day.setFontFeatureSettings("tnum");
@@ -455,8 +468,7 @@ public class TabAnalytics {
         stories.setSelected(!m.journalSessions);
         focus.setSelected(m.journalSessions);
         Button current = m.journalSessions ? focus : stories;
-        current.setTextSize(15 * m.fontScale);
-        current.setBackground(m.round(m.ACCENT_SOFT, 0, 12));
+        current.setBackground(m.round(m.ACCENT_SOFT, 0, 11));
         current.setTextColor(m.ACCENT);
         tools.addView(new View(m), new LinearLayout.LayoutParams(0, 1, 1));
         Button calendar = m.styledButton(tools, "月历", m.journalCalendar ? m.ACCENT : m.ELEVATED,
@@ -579,17 +591,11 @@ public class TabAnalytics {
     }
 
     private static void addQuickNote(Main m, LinearLayout paper, String selected, boolean today) {
-        String[] prompts = {"今天，什么让你停下了脚步？", "有哪句话，你还想再读一遍？", "今天最想记住哪一个瞬间？",
-            "有什么小事让你松了口气？", "给今天的自己留一句话吧。", "哪件小事，值得再做一次？", "此刻，你留意到了什么？"};
-        int which = Math.floorMod(selected.hashCode(), prompts.length);
-        TextView prompt = m.text(paper, today ? prompts[which] : "这一天，哪一刻还留在记忆里？", 17, m.ACCENT, false);
-        prompt.setTypeface(Typeface.SERIF);
-        prompt.setPadding(0, m.dp(10), 0, m.dp(11));
         LinearLayout quickWrite = new LinearLayout(m);
         quickWrite.setOrientation(LinearLayout.VERTICAL);
-        quickWrite.setBackground(m.round(CraftViews.blend(m.ELEVATED, m.ACCENT_SOFT, .45f), 0, 13));
-        quickWrite.setPadding(m.dp(14), m.dp(10), m.dp(12), m.dp(10));
-        paper.addView(quickWrite, m.vParams(0, 0));
+        quickWrite.setBackground(m.round(m.RECESSED, 0, 12));
+        quickWrite.setPadding(m.dp(12), m.dp(9), m.dp(12), m.dp(9));
+        paper.addView(quickWrite, m.vParams(8, 0));
 
         EditText quickInput = new EditText(m);
         quickInput.setBackground(null);
@@ -603,14 +609,7 @@ public class TabAnalytics {
         quickInput.setMaxLines(6);
         quickInput.setGravity(Gravity.TOP | Gravity.START);
         quickInput.setLineSpacing(m.dp(3), 1.2f);
-        quickInput.setHint("记下此刻的一个念头…");
-        prompt.setOnClickListener(v -> {
-            if (quickInput.requestFocus()) {
-                quickInput.setSelection(quickInput.length());
-                android.view.inputmethod.InputMethodManager keyboard = m.getSystemService(android.view.inputmethod.InputMethodManager.class);
-                if (keyboard != null) keyboard.showSoftInput(quickInput, 0);
-            }
-        });
+        quickInput.setHint(today ? "随手记一条进展、卡点或想法…" : "补记当天的要点或想法…");
         quickInput.setContentDescription("随手记");
         quickInput.setHintTextColor(m.MUTED);
         quickInput.setTextColor(m.INK);
@@ -1048,19 +1047,17 @@ public class TabAnalytics {
         }
         String title = ex.optString("title"), body = ex.optString("body");
         if (!title.isEmpty() && !title.equals(Main.headingFor(body))) {
-            TextView name = m.text(card, title, 19, m.INK, true);
-            name.setTypeface(Typeface.SERIF, Typeface.BOLD);
+            TextView name = m.text(card, title, 17, m.INK, true);
             highlight(m, name, query);
-            name.setPadding(0, m.dp(4), 0, m.dp(6));
+            name.setPadding(0, m.dp(4), 0, m.dp(5));
             name.setOnClickListener(open);
         }
         int count = body.codePointCount(0, body.length());
         String excerpt = preview(body, query, 88, 4);
         boolean clipped = !excerpt.equals(body);
-        TextView paragraph = m.text(card, excerpt, 16, m.INK, false);
+        TextView paragraph = m.text(card, excerpt, 15, m.INK, false);
         highlight(m, paragraph, query);
-        paragraph.setLineSpacing(m.dp(4), 1.2f);
-        paragraph.setTypeface(Typeface.SERIF);
+        paragraph.setLineSpacing(m.dp(3), 1.25f);
         paragraph.setOnClickListener(open);
         String fromTask = ex.optString("fromTask");
         if (!fromTask.isEmpty()) {

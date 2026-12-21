@@ -237,6 +237,7 @@ function ExportBackupToFile([string]$destPath){
   pool=$outPool
   dailyPlans=$outPlans
   longGoals=$outGoals
+  workAudit=@(LoadWorkAudit)
   sessions=$extra.sessions
   sets=$extra.sets
   countdowns=$extra.countdowns
@@ -329,8 +330,10 @@ function InspectBackupFile([string]$srcPath){
  $hasPool=$doc.PSObject.Properties['pool'] -and $null -ne $doc.pool
  $hasPlans=$doc.PSObject.Properties['dailyPlans'] -and $null -ne $doc.dailyPlans
  $hasGoals=$doc.PSObject.Properties['longGoals'] -and $null -ne $doc.longGoals
+ $hasWorkAudit=$doc.PSObject.Properties['workAudit'] -and $null -ne $doc.workAudit
+ if($hasWorkAudit -and $doc.workAudit -isnot [array]){throw '备份中的 workAudit 格式无效，未修改任何记录。'}
  $mobile=MergeMobileCollections $doc
- if(!$hasTasks -and !$hasExps -and !$hasPool -and !$hasPlans -and !$hasGoals -and !$doc.sessions -and !$doc.sets -and !$doc.countdowns -and !$doc.workAlarms){throw '未在文件中识别到任务、经历手记、待领池或规划数据，现有记录保持不变。'}
+ if(!$hasTasks -and !$hasExps -and !$hasPool -and !$hasPlans -and !$hasGoals -and !$hasWorkAudit -and !$doc.sessions -and !$doc.sets -and !$doc.countdowns -and !$doc.workAlarms){throw '未在文件中识别到任务、经历手记、待领池或规划数据，现有记录保持不变。'}
  # Build dedup sets from existing records
  $curTasks=@(Records);$curExps=@(LoadExperiences);$curPool=@(LoadPool)
  $seenTaskId=@{};$seenTaskKey=@{}
@@ -523,15 +526,34 @@ function InspectBackupFile([string]$srcPath){
    $newGoals+=$gObj
   }
  }
+ $newWorkAudit=@();$skipWorkAudit=0
+ if($hasWorkAudit){
+  $seenWaId=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $seenWaKey=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  foreach($cw in @(LoadWorkAudit)){
+   if($cw.id){[void]$seenWaId.Add([string]$cw.id)}
+   [void]$seenWaKey.Add((WorkAuditDedupKey $cw))
+  }
+  foreach($it in @($doc.workAudit)){
+   $nw=NormalizeWorkAuditItem $it
+   if($null -eq $nw){continue}
+   $wid=[string]$nw.id;$wkey=WorkAuditDedupKey $nw
+   if($seenWaId.Contains($wid) -or $seenWaKey.Contains($wkey)){$skipWorkAudit++;continue}
+   [void]$seenWaId.Add($wid);[void]$seenWaKey.Add($wkey)
+   $newWorkAudit+=$nw
+  }
+ }
+ $workAuditLine=if($newWorkAudit.Count -gt 0 -or $skipWorkAudit -gt 0){"• 一周工作环节对照账本：新增 $($newWorkAudit.Count) 条（跳过重复 $skipWorkAudit 条）`r`n"}else{''}
  $summary=("即将导入预览（重复项将自动跳过，不覆盖现有数据）：`r`n`r`n" +
   "• 任务：新增 $($newTasks.Count) 条（跳过重复 $skipTasks 条）`r`n" +
   "• 经历手记：新增 $($newExps.Count) 条（跳过重复 $skipExps 条）`r`n" +
   "• 待领模板：新增 $($newPool.Count) 条（跳过重复 $skipPool 条）`r`n" +
   "• 每日计划：新增 $($newPlans.Count) 天（跳过重复 $skipPlans 天）`r`n" +
   "• 长期规划：新增 $($newGoals.Count) 项（跳过重复 $skipGoals 项）`r`n" +
+  $workAuditLine +
   "• 专注记录、待办集、倒计时与定时工作：新增 $($mobile.added) 条，电脑不启动手机闹钟。`r`n" +
   "• 照片附件：恢复 $($validPhotos.Count) 张$warning`r`n`r`n确认导入吗？")
- return [pscustomobject]@{mobile=$mobile;newTasks=$newTasks;skipTasks=$skipTasks;newExps=$newExps;skipExps=$skipExps;newPool=$newPool;skipPool=$skipPool;newPlans=$newPlans;skipPlans=$skipPlans;newGoals=$newGoals;skipGoals=$skipGoals;photoBytes=$validPhotos;missingPhotos=$missing;summary=$summary}
+ return [pscustomobject]@{mobile=$mobile;newTasks=$newTasks;skipTasks=$skipTasks;newExps=$newExps;skipExps=$skipExps;newPool=$newPool;skipPool=$skipPool;newPlans=$newPlans;skipPlans=$skipPlans;newGoals=$newGoals;skipGoals=$skipGoals;newWorkAudit=$newWorkAudit;skipWorkAudit=$skipWorkAudit;photoBytes=$validPhotos;missingPhotos=$missing;summary=$summary}
 }
 function CommitBackupImport($plan){
  foreach($kv in $plan.photoBytes.GetEnumerator()){
@@ -568,6 +590,7 @@ function CommitBackupImport($plan){
   WriteDailyPlans (@($plan.newPlans)+$keptPlans)
  }
  if($plan.PSObject.Properties['newGoals'] -and $plan.newGoals.Count -gt 0){WriteLongGoals (@($plan.newGoals)+@(LoadLongGoals))}
+ if($plan.PSObject.Properties['newWorkAudit'] -and $plan.newWorkAudit.Count -gt 0){WriteWorkAudit (@($plan.newWorkAudit)+@(LoadWorkAudit))}
  if($plan.mobile.added -gt 0){
   $p=Join-Path $dir 'mobile-collections.json'
   $merged=MergeMobileCollections $plan.mobile.data
@@ -720,11 +743,12 @@ function LoadExperiences{return @(LoadArraySafe $expDb)}
 function WriteExperiences($rows){WriteJsonAtomic $expDb $rows}
 function DefaultPool{
  return @(
-  [pscustomobject]@{id='p_read';title='整理今日阅读批注与三张核心卡片';topic='阅读';mins=30;leads=@(30,10);hint='不用追求完整，挑一句最有触动的写下来'},
-  [pscustomobject]@{id='p_stretch';title='离开屏幕做十分钟安静伸展';topic='身体';mins=15;leads=@(10);hint='松开肩膀与颈椎，让呼吸慢下来'},
-  [pscustomobject]@{id='p_reflect';title='写下今天最踏实的三件小事';topic='觉察';mins=15;leads=@(15);hint='微小的推进也值得被看见'},
-  [pscustomobject]@{id='p_clear';title='清理桌面与未读通知收件箱';topic='节律';mins=20;leads=@(10);hint='还给明天一个干净的起点'},
-  [pscustomobject]@{id='p_book';title='睡前安静阅读二十页纸质书';topic='阅读';mins=30;leads=@(15);hint='放下手机，留一段不被打扰的晚间留白'}
+  [pscustomobject]@{id='p_read';title='整理今日阅读批注与三张核心卡片';topic='阅读';mins=30;leads=@(30,10);hint='挑最有启发的三条要点记下来'},
+  [pscustomobject]@{id='p_stretch';title='离开屏幕做十分钟安静伸展';topic='身体';mins=15;leads=@(10);hint='放松肩颈，离开屏幕休息片刻'},
+  [pscustomobject]@{id='p_reflect';title='写下今天最踏实的三件小事';topic='觉察';mins=15;leads=@(15);hint='记录当天具体进展与可复用做法'},
+  [pscustomobject]@{id='p_clear';title='清理桌面与未读通知收件箱';topic='节律';mins=20;leads=@(10);hint='批量归档通知，给明天留出清爽起点'},
+  [pscustomobject]@{id='p_book';title='睡前安静阅读二十页纸质书';topic='阅读';mins=30;leads=@(15);hint='放下手机，保留睡前安静阅读时段'},
+  [pscustomobject]@{id='p_work_audit';title='记录一周内最耗神与被软件替代的工作环节';topic='觉察';mins=15;leads=@(10);hint='记下最费心力的卡点与已被工具或机器接管的环节，一键生成同事对照单'}
  )
 }
 function LoadPool{
@@ -1127,6 +1151,140 @@ function FindNextFreeSlot([datetime]$baseLocal,[int]$mins,[string]$excludeTaskId
  }
  return $null
 }
+function WorkAuditPath{return Join-Path $dir 'work-audit.json'}
+function WeekStartKey([string]$ymd){
+ $c=[Globalization.CultureInfo]::InvariantCulture
+ $dt=[datetime]::Now.Date
+ if($ymd -and [datetime]::TryParseExact($ymd.Trim(),'yyyy-MM-dd',$c,[Globalization.DateTimeStyles]::None,[ref]$dt)){}else{$dt=[datetime]::Now.Date}
+ $dow=[int]$dt.DayOfWeek
+ $delta=if($dow -eq 0){-6}else{1-$dow}
+ return $dt.AddDays($delta).ToString('yyyy-MM-dd',$c)
+}
+function NormalizeWorkAuditItem($raw){
+ if($null -eq $raw){return $null}
+ $stage=if($raw.PSObject.Properties['stage'] -and $raw.stage){([string]$raw.stage).Trim()}else{''}
+ if(!$stage){return $null}
+ $c=[Globalization.CultureInfo]::InvariantCulture
+ $dStr=if($raw.PSObject.Properties['date'] -and $raw.date){([string]$raw.date).Trim()}else{''}
+ $parsed=[datetime]::MinValue
+ if(![datetime]::TryParseExact($dStr,'yyyy-MM-dd',$c,[Globalization.DateTimeStyles]::None,[ref]$parsed)){$dStr=TodayKey}
+ $id=if($raw.PSObject.Properties['id'] -and $raw.id){([string]$raw.id).Trim()}else{''}
+ if(!$id){$id='wa_'+[guid]::NewGuid().ToString('N').Substring(0,8)}
+ $kind=if($raw.PSObject.Properties['kind'] -and [string]$raw.kind -eq 'replaced'){'replaced'}else{'draining'}
+ $mins=30
+ if($raw.PSObject.Properties['weeklyMins'] -and $null -ne $raw.weeklyMins){[void][int]::TryParse([string]$raw.weeklyMins,[ref]$mins)}
+ $mins=[Math]::Max(0,[Math]::Min(2400,$mins))
+ $lv=2
+ if($raw.PSObject.Properties['intensity'] -and $null -ne $raw.intensity){[void][int]::TryParse([string]$raw.intensity,[ref]$lv)}
+ $lv=[Math]::Max(1,[Math]::Min(3,$lv))
+ $nowMs=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+ $cAt=if($raw.PSObject.Properties['createdAt'] -and $raw.createdAt){[long]$raw.createdAt}else{$nowMs}
+ $uAt=if($raw.PSObject.Properties['updatedAt'] -and $raw.updatedAt){[long]$raw.updatedAt}else{$cAt}
+ return [pscustomobject]@{
+  id=$id
+  date=$dStr
+  weekStart=(WeekStartKey $dStr)
+  kind=$kind
+  stage=$stage
+  toolOrCause=$(if($raw.PSObject.Properties['toolOrCause'] -and $raw.toolOrCause){([string]$raw.toolOrCause).Trim()}else{''})
+  weeklyMins=$mins
+  intensity=$lv
+  note=$(if($raw.PSObject.Properties['note'] -and $raw.note){([string]$raw.note).Trim()}else{''})
+  createdAt=$cAt
+  updatedAt=$uAt
+ }
+}
+function WorkAuditDedupKey($item){
+ return ([string]$item.weekStart)+'|'+([string]$item.kind)+'|'+(([string]$item.stage).Trim())
+}
+function LoadWorkAudit{
+ $rows=@(LoadArraySafe (WorkAuditPath))
+ $out=@()
+ foreach($r in $rows){
+  $n=NormalizeWorkAuditItem $r
+  if($null -ne $n){$out+=$n}
+ }
+ return @($out|Sort-Object @{Expression={[string]$_.date};Descending=$true},@{Expression={[long]$_.updatedAt};Descending=$true})
+}
+function WriteWorkAudit($items){
+ $p=WorkAuditPath
+ $list=@()
+ foreach($it in @($items)){
+  $n=NormalizeWorkAuditItem $it
+  if($null -ne $n){$list+=$n}
+ }
+ $json=if($list.Count -eq 0){'[]'}elseif($list.Count -eq 1){'['+(ConvertTo-Json -InputObject $list[0] -Depth 6)+']'}else{ConvertTo-Json -InputObject ([object[]]$list) -Depth 6}
+ WriteAtomicText $p $json "$p.bak"
+}
+function SaveWorkAuditItem($item){
+ $norm=NormalizeWorkAuditItem $item
+ if($null -eq $norm){return $false}
+ $rest=@(LoadWorkAudit|Where-Object {[string]$_.id -cne [string]$norm.id})
+ WriteWorkAudit (@($norm)+$rest)
+ return $true
+}
+function DeleteWorkAuditItem([string]$id){
+ if(!$id){return}
+ WriteWorkAudit @(LoadWorkAudit|Where-Object {[string]$_.id -cne $id})
+}
+function FormatColleagueComparisonText($items,[string]$todayYmd=(TodayKey),[bool]$includeNotes=$false){
+ $c=[Globalization.CultureInfo]::InvariantCulture
+ $endDt=[datetime]::Now.Date
+ if(![datetime]::TryParseExact($todayYmd,'yyyy-MM-dd',$c,[Globalization.DateTimeStyles]::None,[ref]$endDt)){$endDt=[datetime]::Now.Date}
+ $endDay=$endDt.ToString('yyyy-MM-dd',$c)
+ $startDay=$endDt.AddDays(-6).ToString('yyyy-MM-dd',$c)
+ $drains=@();$replaced=@();$drainMins=0;$savedMins=0
+ foreach($it in @($items)){
+  if($null -eq $it){continue}
+  $d=[string]$it.date
+  if($d -lt $startDay -or $d -gt $endDay){continue}
+  if([string]$it.kind -eq 'replaced'){
+   $replaced+=$it;$savedMins+=[Math]::Max(0,[int]$it.weeklyMins)
+  }else{
+   $drains+=$it;$drainMins+=[Math]::Max(0,[int]$it.weeklyMins)
+  }
+ }
+ $drains=@($drains|Sort-Object @{Expression={[int]$_.intensity};Descending=$true},@{Expression={[int]$_.weeklyMins};Descending=$true})
+ $replaced=@($replaced|Sort-Object @{Expression={[int]$_.intensity};Descending=$true},@{Expression={[int]$_.weeklyMins};Descending=$true})
+ $lines=[Collections.Generic.List[string]]::new()
+ $lines.Add('【一周工作耗神与工具替代对照单】')
+ $lines.Add("统计周期：$startDay 至 $endDay")
+ $lines.Add("本周概览：耗神环节 $($drains.Count) 项（约 $drainMins 分钟） · 软件/机器替代 $($replaced.Count) 项（约省 $savedMins 分钟）")
+ $lines.Add('')
+ $lines.Add('一、最耗神的工作环节（找卡点 · 对照是否有更省力做法）')
+ if($drains.Count -eq 0){
+  $lines.Add('（本周暂未记录耗神环节）')
+ }else{
+  $dLvl=@('','轻度耗神','明显耗神','极耗神')
+  for($i=0;$i -lt $drains.Count;$i++){
+   $it=$drains[$i];$lv=[Math]::Max(1,[Math]::Min(3,[int]$it.intensity))
+   $lines.Add("$($i+1). [$($dLvl[$lv]) · 约 $([int]$it.weeklyMins) 分钟/周] $($it.stage)")
+   if(([string]$it.toolOrCause).Trim()){$lines.Add("   - 耗神原因：$(([string]$it.toolOrCause).Trim())")}
+   if($includeNotes -and ([string]$it.note).Trim()){$lines.Add("   - 备注：$(([string]$it.note).Trim())")}
+   $lines.Add('   - 同事对照：[ ] 我也耗神   [ ] 我有省力做法：________')
+  }
+ }
+ $lines.Add('')
+ $lines.Add('二、已被软件或机器替代的环节（供复用 · 核对自动化边界）')
+ if($replaced.Count -eq 0){
+  $lines.Add('（本周暂未记录替代环节）')
+ }else{
+  $rLvl=@('','局部辅助','大半替代','完全替代')
+  for($i=0;$i -lt $replaced.Count;$i++){
+   $it=$replaced[$i];$lv=[Math]::Max(1,[Math]::Min(3,[int]$it.intensity))
+   $lines.Add("$($i+1). [$($rLvl[$lv]) · 约省 $([int]$it.weeklyMins) 分钟/周] $($it.stage)")
+   if(([string]$it.toolOrCause).Trim()){$lines.Add("   - 替代软件/方式：$(([string]$it.toolOrCause).Trim())")}
+   if($includeNotes -and ([string]$it.note).Trim()){$lines.Add("   - 备注：$(([string]$it.note).Trim())")}
+   $lines.Add('   - 同事对照：[ ] 我也在用   [ ] 可直接复用   [ ] 需注意：________')
+  }
+ }
+ $lines.Add('')
+ $lines.Add('三、与同事对照小结')
+ $lines.Add('• 可直接互相复用的工具/脚本：')
+ $lines.Add('• 下周最值得一起简化的 1 个耗神环节：')
+ $lines.Add('（注：仅按字段白名单导出工作环节，不含任何个人手记、日程与照片）')
+ return ($lines -join "`r`n")
+}
 # Topmost reminder window. Its own process logs what the user's desktop actually showed.
 function ShowReminder([string]$heading,[string]$detail,[string]$tag,[bool]$late=$false){
  Add-Type -Namespace GrowNative -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h,int i); [DllImport("user32.dll")] public static extern bool FlashWindow(IntPtr h,bool invert);'
@@ -1230,7 +1388,7 @@ try{
  }
  # ---- Main Calm Desktop Shell (Fluent 2 Inspired Left Rail + Borderless Paper Canvas) ----
  $form=New-Object Windows.Forms.Form
- $form.Text='向内生长 v1.9.0 · 个人专注、规划与提醒';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
+ $form.Text='向内生长 v1.10.0 · 专注、计划与日常工作台';$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
  $form.FormBorderStyle='Sizable';$form.MaximizeBox=$true;$form.MinimumSize=$form.Size;$form.BackColor=$C_REC;$form.ForeColor=$C_INK;$form.KeyPreview=$true
  $form.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
  function SetDoubleBuffered($c){
@@ -1277,7 +1435,7 @@ try{
   }finally{$brush.Dispose();$stem.Dispose()}
  })
  $brandLbl=AddCtrl $side Label '向内生长' 63 12 124 24;$brandLbl.ForeColor=$C_INK;$brandLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',12,[Drawing.FontStyle]::Bold)
- $brandSub=AddCtrl $side Label '个人手帐   v1.9.0' 64 37 122 18;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ $brandSub=AddCtrl $side Label '本地工作台   v1.10.0' 64 37 122 18;$brandSub.ForeColor=$C_MUTED;$brandSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
 
  $navRail=New-Object Windows.Forms.Panel;$navRail.SetBounds(10,82,3,20);$navRail.BackColor=$C_ACCENT;$side.Controls.Add($navRail)
  $navToday=AddCtrl $side Button '  待办' 16 62 160 36;$navToday.TextAlign='MiddleLeft';$navToday.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
@@ -1349,11 +1507,13 @@ try{
   $tb.Add_Click({param($s,$e)ApplyTheme ([string]$s.Tag)})
   $thBtns+=$tb;$thx+=55
  }
- $btnExportBk=AddCtrl $side Button '导出备份' 16 574 77 26;StyleBtn $btnExportBk $C_CARD $C_SUB $C_LINE;$btnExportBk.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
- $btnImportBk=AddCtrl $side Button '导入备份' 99 574 77 26;StyleBtn $btnImportBk $C_CARD $C_SUB $C_LINE;$btnImportBk.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
- $btnOpenDir=AddCtrl $side Button '打开数据目录' 16 606 160 26;StyleBtn $btnOpenDir $C_CARD $C_SUB $C_LINE;$btnOpenDir.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $btnExportBk=AddCtrl $side Button '导出备份' 16 574 77 26;StyleBtn $btnExportBk $C_CARD $C_SUB $null;$btnExportBk.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $btnImportBk=AddCtrl $side Button '导入备份' 99 574 77 26;StyleBtn $btnImportBk $C_CARD $C_SUB $null;$btnImportBk.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $btnWorkAudit=AddCtrl $side Button '工作对照' 16 606 77 26;StyleBtn $btnWorkAudit $C_CARD $C_ACCENT $null;$btnWorkAudit.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $btnWorkAudit.Add_Click({ShowWorkAuditDialog})
+ $btnOpenDir=AddCtrl $side Button '数据目录' 99 606 77 26;StyleBtn $btnOpenDir $C_CARD $C_SUB $null;$btnOpenDir.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $btnOpenDir.Add_Click({Start-Process explorer.exe -ArgumentList "`"$dir`""})
- $sideStatus=AddCtrl $side Label '● 任务计划程序就绪' 18 638 158 18;$sideStatus.ForeColor=$C_ACCENT;$sideStatus.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ $sideStatus=AddCtrl $side Label '● 任务计划程序就绪' 18 638 158 18;$sideStatus.ForeColor=$C_MUTED;$sideStatus.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
 
  # Right Seamless Paper Canvas (192..920)
  $canvas=New-Object Windows.Forms.Panel;$canvas.SetBounds(192,0,728,668);$canvas.BackColor=$C_CANVAS
@@ -1387,7 +1547,7 @@ try{
 
  # 1A. Home Direct Time-Segment Capture (Resting 40px strip <-> Expanded 126px lifted card)
  $capRest=New-Object Windows.Forms.Panel;$capRest.SetBounds(32,159,664,36);$capRest.BackColor=$C_REC;$capRest.Cursor=[Windows.Forms.Cursors]::Hand;$pnlToday.Controls.Add($capRest)
- $capRestLbl=AddCtrl $capRest Label '＋  写手记    刚才的哪一刻，想留给以后？' 14 8 460 20;$capRestLbl.ForeColor=$C_MUTED;$capRestLbl.Cursor=[Windows.Forms.Cursors]::Hand
+ $capRestLbl=AddCtrl $capRest Label '＋  随手记    记录进展、卡点或想法' 14 8 460 20;$capRestLbl.ForeColor=$C_MUTED;$capRestLbl.Cursor=[Windows.Forms.Cursors]::Hand
  $capRangeBadge=AddCtrl $capRest Label (FmtRange 30) 552 6 100 24;$capRangeBadge.BackColor=$C_CANVAS;$capRangeBadge.ForeColor=$C_SUB;$capRangeBadge.TextAlign='MiddleCenter';$capRangeBadge.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
 
  $capCard=New-Object Windows.Forms.Panel;$capCard.SetBounds(32,159,664,176);$capCard.BackColor=$C_CARD;$capCard.Visible=$false
@@ -1449,89 +1609,48 @@ try{
  foreach($fb in @($focus15,$focus25,$focus45)){$fb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)}
  $focusToggle=AddCtrl $focusStrip Button '开始专注' 578 11 74 68;StyleBtn $focusToggle $C_ACCENT $C_ON_ACCENT $null;$focusToggle.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
 
- # Repaint the landscape only when the banner is resized or its theme changes.
+ # Repaint the calm horizon wash only when the banner is resized or its theme changes.
  function SetFocusLandscape {
   $width=$focusStrip.ClientSize.Width
   $height=$focusStrip.ClientSize.Height
   if($width -lt 320 -or $height -lt 20 -or !$script:band){return}
   $night=$script:themeKey -eq 'night'
   $linen=$script:themeKey -eq 'linen'
-  $sun=if($night){Hex '#F5EEC8'}else{Hex '#FFDB8E'}
-  $glow=if($night){Hex '#7596A4'}elseif($linen){Hex '#FFB666'}else{Hex '#FFCC84'}
-  $ridge=if($night){Hex '#496B82'}elseif($linen){Hex '#B06844'}else{Hex '#427D76'}
-  $pine=if($night){Hex '#071421'}elseif($linen){Hex '#462C2A'}else{Hex '#0B363B'}
+  $sun=if($night){Hex '#E8E3C6'}elseif($linen){Hex '#F4D8A6'}else{Hex '#EFE0B9'}
+  $glow=if($night){Hex '#4A6E82'}elseif($linen){Hex '#B57A52'}else{Hex '#4D8279'}
+  $ridge=if($night){Hex '#1F3A4D'}elseif($linen){Hex '#7A4936'}else{Hex '#1F5650'}
+  $fore=if($night){Hex '#102334'}elseif($linen){Hex '#583325'}else{Hex '#123A36'}
   $bitmap=[Drawing.Bitmap]::new($width,$height)
   $g=[Drawing.Graphics]::FromImage($bitmap)
   $brush=[Drawing.SolidBrush]::new($sun)
-  $pen=[Drawing.Pen]::new($pine,1.25)
   $path=[Drawing.Drawing2D.GraphicsPath]::new()
   try{
    $g.SmoothingMode='AntiAlias'
    $g.Clear($script:band)
-   # The text stays on opaque paper. The opening between title and controls frames the sun.
+   # Keep (100,30) pure band; paint calm sun/moon glow around (width-286, 30) and two quiet horizon washes.
    $g.TranslateTransform(($width-286),0)
    $g.ScaleTransform(1,($height/90.0))
-   for($r=90;$r -ge 15;$r-=5){
-    $brush.Color=[Drawing.Color]::FromArgb(24,$glow)
-    $g.FillEllipse($brush,(-$r),(34-$r),($r*2),($r*2))
+   for($r=68;$r -ge 18;$r-=10){
+    $brush.Color=[Drawing.Color]::FromArgb(22,$glow)
+    $g.FillEllipse($brush,(-$r),(30-$r),($r*2),($r*2))
    }
-   $brush.Color=$sun
-   $g.FillEllipse($brush,-13,21,26,26)
-   if($night){
-    $brush.Color=BlendCol $ridge $glow .54
-    $g.FillEllipse($brush,-6,16,24,24)
-    $brush.Color=$sun
-    foreach($dot in @(@(-31,17),@(34,8),@(17,25),@(-10,10),@(-19,28),@(47,17))){
-     $g.FillEllipse($brush,$dot[0],$dot[1],2,2)
-    }
-   }else{
-    $pen.Color=[Drawing.Color]::FromArgb(197,$pine)
-    foreach($bird in @(@(-28,21),@(-14,15),@(21,26))){
-     $u=$bird[0];$v=$bird[1]
-     $g.DrawBezier($pen,($u-5),($v-2),($u-3),($v-2),($u-2),($v-2),$u,$v)
-     $g.DrawBezier($pen,$u,$v,($u+1),($v-3),($u+3),($v-4),($u+5),($v-4))
-    }
-   }
-   $path.AddBezier(-143,63,-98,35,-82,58,-45,42)
-   $path.AddBezier(-45,42,-30,30,-21,43,-4,42)
-   $path.AddBezier(-4,42,15,37,26,21,44,32)
-   $path.AddBezier(44,32,99,49,175,1,286,28)
-   $path.AddLine(286,28,286,90);$path.AddLine(286,90,-143,90);$path.CloseFigure()
-   $brush.Color=BlendCol $ridge $glow .26
+   $brush.Color=[Drawing.Color]::FromArgb(215,$sun)
+   $g.FillEllipse($brush,-12,18,24,24)
+   $path.AddBezier(-130,68,-55,46,35,54,128,42)
+   $path.AddBezier(128,42,190,34,240,44,286,38)
+   $path.AddLine(286,38,286,90);$path.AddLine(286,90,-130,90);$path.CloseFigure()
+   $brush.Color=BlendCol $ridge $glow 0.25
    $g.FillPath($brush,$path);$path.Reset()
-   $path.AddBezier(-136,57,-84,39,-64,28,-21,54)
-   $path.AddBezier(-21,54,2,64,30,43,63,39)
-   $path.AddBezier(63,39,114,29,206,51,286,28)
-   $path.AddLine(286,28,286,90);$path.AddLine(286,90,-136,90);$path.CloseFigure()
-   $brush.Color=$ridge;$g.FillPath($brush,$path);$path.Reset()
-   $brush.Color=BlendCol $ridge $glow .43
-   $g.FillRectangle($brush,-90,59,360,31)
-   $pen.Color=[Drawing.Color]::FromArgb(188,$sun)
-   foreach($glint in @(@(-10,61,8),@(-4,64,15),@(-14,67,3),@(-4,71,6),@(-8,74,0))){
-    $g.DrawLine($pen,$glint[0],$glint[1],$glint[2],$glint[1])
-   }
-   $path.AddBezier(-136,63,-64,43,-28,58,-4,90)
-   $path.AddBezier(-4,90,34,58,83,43,153,59)
-   $path.AddBezier(153,59,199,74,228,31,286,36)
-   $path.AddLine(286,36,286,90);$path.AddLine(286,90,-136,90);$path.CloseFigure()
-   $brush.Color=$pine;$g.FillPath($brush,$path);$path.Reset()
-   foreach($tree in @(@(-36,68,23),@(-27,72,17),@(-21,78,22),@(30,69,26),@(42,69,38),@(50,68,20),@(22,75,15),@(57,63,19),@(281,45,25))){
-    $x=$tree[0];$base=$tree[1];$h=$tree[2]
-    $g.FillRectangle($brush,$x,($base-$h+4),1.5,$h)
-    foreach($tier in @(0,1,2)){
-     $top=$base-$h+$tier*$h*.19
-     $half=$h*(.11+.04*$tier)
-     $path.AddLine($x,$top,($x-$half),($top+.44*$h))
-     $path.AddLine(($x-$half),($top+.44*$h),($x+$half+1),($top+.43*$h))
-     $path.CloseFigure()
-     $g.FillPath($brush,$path);$path.Reset()
-    }
-   }
+   $path.AddBezier(-110,76,-25,58,72,66,170,54)
+   $path.AddBezier(170,54,225,48,258,56,286,52)
+   $path.AddLine(286,52,286,90);$path.AddLine(286,90,-110,90);$path.CloseFigure()
+   $brush.Color=$fore
+   $g.FillPath($brush,$path);$path.Reset()
    $g.ResetTransform()
-   $shade=[Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.Rectangle]::new(($width-435),0,121,$height),$script:band,[Drawing.Color]::FromArgb(0,$script:band),0.0)
-   try{$g.FillRectangle($shade,($width-435),0,121,$height)}finally{$shade.Dispose()}
+   $shade=[Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.Rectangle]::new(($width-430),0,116,$height),$script:band,[Drawing.Color]::FromArgb(0,$script:band),0.0)
+   try{$g.FillRectangle($shade,($width-430),0,116,$height)}finally{$shade.Dispose()}
   }finally{
-   $path.Dispose();$pen.Dispose();$brush.Dispose();$g.Dispose()
+   $path.Dispose();$brush.Dispose();$g.Dispose()
   }
   $old=$focusStrip.BackgroundImage;$focusStrip.BackgroundImage=$bitmap
   if($old){$old.Dispose()}
@@ -1825,10 +1944,10 @@ try{
  $stepBar.Anchor='Bottom,Left,Right'
  $script:undoStep=$null
  $script:hasSteps=$false
- $actBar=New-Object Windows.Forms.Panel;$actBar.SetBounds(32,566,664,52);$actBar.BackColor=$C_CARD
- $actBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
+ $actBar=New-Object Windows.Forms.Panel;$actBar.SetBounds(32,566,664,52);$actBar.BackColor=$C_CANVAS
+ $actBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawLine($p,0,0,$s.Width,0);$p.Dispose()})
  $pnlToday.Controls.Add($actBar)
- $actHint=AddCtrl $actBar Label '点左侧方框或按空格完成 / 撤销    ·    点标题查看    ·    拖动标题排序    ·    T 加入今天' 14 16 630 20;$actHint.ForeColor=$C_MUTED;$actHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actHint=AddCtrl $actBar Label '空格或点方框完成  ·  单击查看  ·  拖动排序  ·  T 加入今天' 14 16 630 20;$actHint.ForeColor=$C_MUTED;$actHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $actFocus=AddCtrl $actBar Button '设为专注' 12 10 86 32;StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null;$actFocus.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $actDelay=AddCtrl $actBar Button '调整时间 ▾' 196 10 100 32
  $delayMenu=New-Object Windows.Forms.ContextMenuStrip
@@ -1861,7 +1980,9 @@ try{
  # ======== VIEW 2: CLAIMING POOL ========
  $pnlPool=New-Object Windows.Forms.Panel;$pnlPool.SetBounds(0,0,728,632);$pnlPool.BackColor=$C_CANVAS;$pnlPool.Visible=$false;$canvas.Controls.Add($pnlPool)
  $pH1=AddCtrl $pnlPool Label '待领池' 32 20 140 32;$pH1.ForeColor=$C_INK;$pH1.Font=New-Object Drawing.Font('Microsoft YaHei UI',16,[Drawing.FontStyle]::Bold)
- $pSub=AddCtrl $pnlPool Label '单击任务查看时间冲突，确认后再领取。' 32 54 490 20;$pSub.ForeColor=$C_MUTED;$pSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+ $pSub=AddCtrl $pnlPool Label '单击查看时段冲突后再领取；也可记录一周耗神与替代环节并生成同事对照单。' 32 54 490 20;$pSub.ForeColor=$C_MUTED;$pSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+ $pWorkAuditBtn=AddCtrl $pnlPool Button '⇄ 一周工作对照' 442 24 132 30;StyleBtn $pWorkAuditBtn $C_REC $C_INK $null;$pWorkAuditBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+ $pWorkAuditBtn.Add_Click({ShowWorkAuditDialog})
  $pAddTpl=AddCtrl $pnlPool Button '＋ 新增待领项' 582 24 114 30;StyleBtn $pAddTpl $C_ACCENT_SOFT $C_ACCENT $null;$pAddTpl.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $pFltBtns=@();$px=32
  foreach($pc in @('全部','觉察','阅读','身体','节律')){
@@ -1871,8 +1992,8 @@ try{
  }
  $pSep=New-Object Windows.Forms.Panel;$pSep.SetBounds(32,118,664,1);$pSep.BackColor=$C_LINE;$pnlPool.Controls.Add($pSep)
  $poolList=AddCtrl $pnlPool ListBox '' 32 126 664 426;$poolList.BorderStyle='None';$poolList.BackColor=$C_CANVAS;$poolList.DrawMode='OwnerDrawFixed';$poolList.ItemHeight=66;$poolList.IntegralHeight=$false
- $pActBar=New-Object Windows.Forms.Panel;$pActBar.SetBounds(32,566,664,52);$pActBar.BackColor=$C_CARD
- $pActBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
+ $pActBar=New-Object Windows.Forms.Panel;$pActBar.SetBounds(32,566,664,52);$pActBar.BackColor=$C_CANVAS
+ $pActBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawLine($p,0,0,$s.Width,0);$p.Dispose()})
  $pnlPool.Controls.Add($pActBar)
  $pClaimDay=AddCtrl $pActBar Button '领入今日专注' 532 11 118 30;StyleBtn $pClaimDay $C_ACCENT $C_ON_ACCENT $null;$pClaimDay.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $pClaimEve=AddCtrl $pActBar Button '放到今晚留白' 414 11 110 30;StyleBtn $pClaimEve $C_ACCENT_SOFT $C_ACCENT $null;$pClaimEve.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
@@ -1896,8 +2017,8 @@ try{
  $jSep=New-Object Windows.Forms.Panel;$jSep.SetBounds(32,118,664,1);$jSep.BackColor=$C_LINE;$pnlJournal.Controls.Add($jSep)
  $expList=AddCtrl $pnlJournal ListBox '' 32 126 664 426;$expList.BorderStyle='None';$expList.BackColor=$C_CANVAS;$expList.DrawMode='OwnerDrawFixed';$expList.ItemHeight=105;$expList.IntegralHeight=$false
  $jEmpty=AddCtrl $pnlJournal Label '当前筛选下暂时留白。可切换主题、清空搜索，或点右上角写一条手记。' 48 290 632 42;$jEmpty.ForeColor=$C_MUTED;$jEmpty.TextAlign='MiddleCenter';$jEmpty.BackColor=$C_CANVAS
- $jActBar=New-Object Windows.Forms.Panel;$jActBar.SetBounds(32,566,664,52);$jActBar.BackColor=$C_CARD
- $jActBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
+ $jActBar=New-Object Windows.Forms.Panel;$jActBar.SetBounds(32,566,664,52);$jActBar.BackColor=$C_CANVAS
+ $jActBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawLine($p,0,0,$s.Width,0);$p.Dispose()})
  $pnlJournal.Controls.Add($jActBar)
  $jActHint=AddCtrl $jActBar Label '单击或按 Enter 阅读，Ctrl+K 搜索，Esc 返回' 14 16 360 20;$jActHint.ForeColor=$C_MUTED;$jActHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $jDelBtn=AddCtrl $jActBar Button '删除手记' 382 11 82 30;StyleBtn $jDelBtn $C_CARD $C_URGENT $C_LINE;$jDelBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5);$jDelBtn.Visible=$false
@@ -2081,25 +2202,28 @@ try{
   if($dueSoon){$cdTxt='即将截止  '+$cdTxt}
   $brCd=New-Object Drawing.SolidBrush($(if($r.done){$C_MUTED}elseif($overdue){$C_URGENT}elseif($dueSoon){$C_AMBER}elseif($r.slot -eq 'evening'){$C_EVE}else{$C_ACCENT}))
   $g.DrawString($cdTxt,$fBadge,$brCd,[Drawing.RectangleF]::new($b.Right-158,$b.Y+14,118,18),$sfR);$brCd.Dispose();$sfR.Dispose()
-  $slotTxt=if($r.slot -eq 'evening'){'今晚'}else{'日间'}
-  $leadDesc=(@($r.leads)|ForEach-Object {LeadLabel ([int]$_)}) -join ' / '
-  $subTxt=('{0}  ·  {1}' -f $r.topic,$slotTxt)
-  if(!$r.done -and $r.plannedDate -eq $script:dateKey){$subTxt='今天  ·  '+$subTxt}
-  elseif(!$r.done -and $r.plannedDate -eq $script:tomorrowKey){$subTxt='明天  ·  '+$subTxt}
-  elseif(IsPreviousPlan $r $script:dateKey){$subTxt='之前未完成  ·  '+$subTxt}
-  if($hasEnd){$subTxt+=('  ·  截止 {0:MM-dd HH:mm}' -f $at)}
+  $parts=@()
+  if(!$r.done -and $r.plannedDate -eq $script:dateKey){$parts+='今天'}
+  elseif(!$r.done -and $r.plannedDate -eq $script:tomorrowKey){$parts+='明天'}
+  elseif(IsPreviousPlan $r $script:dateKey){$parts+='之前未完成'}
   if($r.subtasks.Count){
    $progress=StepSummary $r
-   if($progress.total){$subTxt="步骤 $($progress.done)/$($progress.total)  ·  "+$subTxt}
+   if($progress.total){$parts+="步骤 $($progress.done)/$($progress.total)"}
   }
-  if($leadDesc){$subTxt+='  ·  提前 '+$leadDesc}
+  if($r.topic -and $r.topic -ne '行动'){$parts+=[string]$r.topic}
+  if($r.slot -eq 'evening'){$parts+='今晚'}
+  if($hasEnd){$parts+=('截止 {0:MM-dd HH:mm}' -f $at)}
+  if(@($r.leads).Count -gt 0){$parts+="提醒×$(@($r.leads).Count)"}
+  $subTxt=if($parts.Count){$parts -join '  ·  '}else{'待办'}
   $brS=New-Object Drawing.SolidBrush($C_MUTED)
   $g.DrawString($subTxt,$fTaskMeta,$brS,[Drawing.RectangleF]::new($textX,$b.Y+37,$b.Right-38-$textX,21),$sfEll);$brS.Dispose();$sfEll.Dispose()
   if(!$sel){$pSep=New-Object Drawing.Pen($C_LINE,1);$g.DrawLine($pSep,$textX,$b.Bottom-1,$b.Right-10,$b.Bottom-1);$pSep.Dispose()}
   if(!$r.done -and !$r.focused){
-   $dots=[Drawing.SolidBrush]::new($(if($sel){$C_ACCENT}else{$C_MUTED}))
-   foreach($x in @(18,24)){foreach($y in @(25,31,37)){$g.FillEllipse($dots,($b.Right-$x),($b.Y+$y),3,3)}}
-   $dots.Dispose()
+   if($hov -or $sel){
+    $dots=[Drawing.SolidBrush]::new($(if($sel){$C_ACCENT}else{$C_MUTED}))
+    foreach($x in @(18,24)){foreach($y in @(25,31,37)){$g.FillEllipse($dots,($b.Right-$x),($b.Y+$y),3,3)}}
+    $dots.Dispose()
+   }
    if($moving -and $e.Index -eq $drag.target -and $drag.source -ne $e.Index){
     $y=if($e.Index -gt $drag.source){$b.Bottom-2}else{$b.Top+2}
     $mark=[Drawing.Pen]::new($C_ACCENT,3)
@@ -2160,14 +2284,10 @@ try{
   $date=[string]$x.date
   $day='';$month=$date
   if($date -match '^(\d{4})-(\d{2})-(\d{2})$'){$day=$Matches[3];$month=$Matches[1]+'.'+$Matches[2]}
-  $stamp=RoundPath ($b.X+12) ($b.Y+10) 64 84 10
-  $wash=[Drawing.SolidBrush]::new((BlendCol $C_CARD $accent .09))
+  $stamp=RoundPath ($b.X+12) ($b.Y+10) 64 84 8
+  $wash=[Drawing.SolidBrush]::new((BlendCol $C_REC $accent .08))
   $g.FillPath($wash,$stamp)
-  $wash.Dispose()
-  $edge=[Drawing.Pen]::new((BlendCol $C_CARD $accent .38),1)
-  $edge.DashStyle='Dot'
-  $g.DrawPath($edge,$stamp)
-  $edge.Dispose();$stamp.Dispose()
+  $wash.Dispose();$stamp.Dispose()
   $g.DrawString($day,$fDay,$mark,[Drawing.RectangleF]::new($b.X+6,$b.Y+12,76,36),$line)
   $g.DrawString($month,$fBadge,$sub,[Drawing.RectangleF]::new($b.X+6,$b.Y+48,76,18),$line)
   $g.DrawString([string]$x.mood,$fBadge,$mark,[Drawing.RectangleF]::new($b.X+6,$b.Y+70,76,18),$line)
@@ -2342,7 +2462,7 @@ try{
   $script:dayShown=$midnight
   $dayEnd=TicksToEpochMs ($midnight.AddDays(1).ToUniversalTime().Ticks)
   $todayCount=@($script:rows | Where-Object {$_.done -and [long]$_.completedAt -ge $dayStart -and [long]$_.completedAt -lt $dayEnd}).Count
-  $capRestLbl.Text=if($todayCount){"＋  今日回望    今天完成了 $todayCount 项，想记住哪一刻？"}else{'＋  写手记    刚才的哪一刻，想留给以后？'}
+  $capRestLbl.Text=if($todayCount){"＋  今日复盘    已完成 $todayCount 项，顺手记一句关键进展"}else{'＋  随手记    记录进展、卡点或想法'}
   $tPie.Invalidate()
   $nowTicks=[datetime]::UtcNow.Ticks
   $nowLocal=Get-Date
@@ -2453,18 +2573,18 @@ try{
   $form.BackColor=$C_REC;$form.ForeColor=$C_INK
   $side.BackColor=$C_REC;$brandMark.BackColor=$C_REC;$brandLbl.ForeColor=$C_INK;$brandSub.ForeColor=$C_MUTED;$navRail.BackColor=$C_ACCENT
   $workspaceLabel.ForeColor=$C_INK
-  StyleBtn $workspaceEdit $C_CARD $C_ACCENT $C_LINE
+  StyleBtn $workspaceEdit $C_CARD $C_ACCENT $null
   SyncWorkspace
   StyleBtn $reviewPrevious $C_ACCENT_SOFT $C_ACCENT $null
-  StyleBtn $launcherBtn $C_ACCENT_SOFT $C_ACCENT $C_LINE
+  StyleBtn $launcherBtn $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $quickDetails $C_ACCENT_SOFT $C_ACCENT $null
   $quickLabel.ForeColor=$C_INK;$quickHelp.ForeColor=$C_MUTED
   $quickTitle.BackColor=$C_CARD;$quickTitle.ForeColor=$C_INK
-  StyleBtn $quickEnd $C_ACCENT $C_ON_ACCENT $null;StyleBtn $quickNext $C_CARD $C_ACCENT $C_LINE
-  StyleBtn $btnExportBk $C_CARD $C_SUB $C_LINE;StyleBtn $btnImportBk $C_CARD $C_SUB $C_LINE;StyleBtn $btnOpenDir $C_CARD $C_SUB $C_LINE;$sideStatus.ForeColor=$C_ACCENT;$thLbl.ForeColor=$C_MUTED
+  StyleBtn $quickEnd $C_ACCENT $C_ON_ACCENT $null;StyleBtn $quickNext $C_CARD $C_ACCENT $null
+  StyleBtn $btnExportBk $C_CARD $C_SUB $null;StyleBtn $btnImportBk $C_CARD $C_SUB $null;StyleBtn $btnWorkAudit $C_CARD $C_ACCENT $null;StyleBtn $btnOpenDir $C_CARD $C_SUB $null;$sideStatus.ForeColor=$C_MUTED;$thLbl.ForeColor=$C_MUTED
   foreach($tb in $thBtns){
    if([string]$tb.Tag -eq $script:themeKey){StyleBtn $tb $C_ACCENT $C_ON_ACCENT $null}
-   else{StyleBtn $tb $C_CARD $C_SUB $C_LINE}
+   else{StyleBtn $tb $C_CARD $C_SUB $null}
   }
   $canvas.BackColor=$C_CANVAS;$statusLine.ForeColor=$C_MUTED
   foreach($p in @($pnlToday,$pnlPool,$pnlJournal,$tFltPanel)){$p.BackColor=$C_CANVAS}
@@ -2490,16 +2610,16 @@ try{
   $taskList.BackColor=$C_CANVAS;$tEmpty.BackColor=$C_CANVAS;$tEmpty.ForeColor=$C_MUTED
   $stepBar.BackColor=$C_ACCENT_SOFT;$stepText.ForeColor=$C_INK;StyleBtn $stepCount $C_CARD $C_ACCENT $null
   StyleBtn $stepNext $C_ACCENT $C_ON_ACCENT $null;StyleBtn $stepUndo $C_CARD $C_SUB $null
-  $actBar.BackColor=$C_CARD;$actHint.ForeColor=$C_MUTED
+  $actBar.BackColor=$C_CANVAS;$actHint.ForeColor=$C_MUTED
   StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $actDelay $C_REC $C_INK $null;StyleBtn $actUp $C_REC $C_SUB $null;StyleBtn $actDown $C_REC $C_SUB $null
   StyleBtn $actPlan $C_ACCENT_SOFT $C_ACCENT $null
-  StyleBtn $actEdit $C_CARD $C_SUB $C_LINE;StyleBtn $actDel $C_CARD $C_URGENT $C_LINE;StyleBtn $actDone $C_ACCENT $C_ON_ACCENT $null;StyleBtn $actToExp $C_ACCENT_SOFT $C_ACCENT $null
+  StyleBtn $actEdit $C_REC $C_SUB $null;StyleBtn $actDel $C_REC $C_URGENT $null;StyleBtn $actDone $C_ACCENT $C_ON_ACCENT $null;StyleBtn $actToExp $C_ACCENT_SOFT $C_ACCENT $null
   $doneBanner.BackColor=$C_ACCENT_SOFT;$doneBannerLbl.ForeColor=$C_ACCENT;StyleBtn $doneBannerNext $C_ACCENT $C_ON_ACCENT $null;StyleBtn $doneBannerWrite $C_CARD $C_ACCENT $C_LINE;StyleBtn $doneBannerUndo $C_CARD $C_SUB $C_LINE;StyleBtn $doneBannerDismiss $C_ACCENT_SOFT $C_SUB $null
-  $pH1.ForeColor=$C_INK;$pSub.ForeColor=$C_MUTED;StyleBtn $pAddTpl $C_ACCENT_SOFT $C_ACCENT $null;$poolList.BackColor=$C_CANVAS;$pActBar.BackColor=$C_CARD
-  StyleBtn $pClaimDay $C_ACCENT $C_ON_ACCENT $null;StyleBtn $pClaimEve $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $pDelTpl $C_CARD $C_SUB $C_LINE
+  $pH1.ForeColor=$C_INK;$pSub.ForeColor=$C_MUTED;StyleBtn $pWorkAuditBtn $C_REC $C_INK $null;StyleBtn $pAddTpl $C_ACCENT_SOFT $C_ACCENT $null;$poolList.BackColor=$C_CANVAS;$pActBar.BackColor=$C_CANVAS
+  StyleBtn $pClaimDay $C_ACCENT $C_ON_ACCENT $null;StyleBtn $pClaimEve $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $pDelTpl $C_REC $C_SUB $null
   $jH1.ForeColor=$C_INK;$jSub.ForeColor=$C_MUTED;StyleBtn $jReflBtn $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $jNewBtn $C_ACCENT $C_ON_ACCENT $null;$jSearchLbl.ForeColor=$C_MUTED;$jSearchBox.BackColor=$C_CARD;$jSearchBox.ForeColor=$C_INK
-  $expList.BackColor=$C_CANVAS;$jEmpty.BackColor=$C_CANVAS;$jEmpty.ForeColor=$C_MUTED;$jActBar.BackColor=$C_CARD;$jActHint.ForeColor=$C_MUTED
+  $expList.BackColor=$C_CANVAS;$jEmpty.BackColor=$C_CANVAS;$jEmpty.ForeColor=$C_MUTED;$jActBar.BackColor=$C_CANVAS;$jActHint.ForeColor=$C_MUTED
   StyleBtn $jRead $C_ACCENT $C_ON_ACCENT $null
   $reader.BackColor=$C_CARD;$readBody.BackColor=$C_CARD;$readBody.ForeColor=$C_INK
   $readStamp.ForeColor=$C_ACCENT;$readTitle.ForeColor=$C_INK;$readMeta.ForeColor=$C_SUB
@@ -3582,6 +3702,7 @@ try{
   @{id='newJournal';label='写手记';keys='新建 日记 记录 笔记 草稿';run={ShowExpDialog $null}}
   @{id='findJournal';label='搜索手记';keys='查找 日记 经历';shortcut='Ctrl+K';run={SwitchTab 'journal';[void]$jSearchBox.Focus();$jSearchBox.SelectAll()}}
   @{id='reflect';label='今日复盘';keys='回顾 总结';shortcut='Ctrl+R';run={OpenDailyReflection}}
+  @{id='workAudit';label='工作耗神与替代对照';keys='一周 环节 软件 机器 同事 对照单 效率';shortcut='Ctrl+Shift+W';run={ShowWorkAuditDialog}}
   @{id='export';label='导出备份';keys='保存 json';run={$btnExportBk.PerformClick()}}
   @{id='import';label='导入备份';keys='恢复 还原 json';run={$btnImportBk.PerformClick()}}
  )
@@ -3622,7 +3743,7 @@ try{
    $button.AccessibleName=$button.Text
    $button.Top=$y
    if($choice -eq 'newTask'){StyleBtn $button $C_ACCENT $C_ON_ACCENT $null}
-   else{StyleBtn $button $C_CARD $C_ACCENT $C_LINE}
+   else{StyleBtn $button $C_CARD $C_ACCENT $null}
    $y+=40
   }
  }
@@ -3778,6 +3899,11 @@ try{
   if($e.Control -and $e.Shift -and $e.KeyCode -eq 'P'){
    $e.SuppressKeyPress=$true
    if(!$script:taskDrag){ShowToolbox}
+   return
+  }
+  if($e.Control -and $e.Shift -and $e.KeyCode -eq 'W'){
+   $e.SuppressKeyPress=$true
+   if(!$script:taskDrag){ShowWorkAuditDialog}
    return
   }
   if($script:checkPressed -and $e.KeyCode -eq 'Escape'){
@@ -4017,6 +4143,11 @@ try{
   $kicker=AddCtrl $head Label $kickerTxt 22 14 486 20;$kicker.ForeColor=$C_ACCENT;$kicker.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
   $titleLbl=AddCtrl $head Label ([string]$p.title) 22 36 486 28;$titleLbl.ForeColor=$C_INK;$titleLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',13,[Drawing.FontStyle]::Bold);$titleLbl.AutoEllipsis=$true
   $hintLbl=AddCtrl $head Label $(if($p.hint){[string]$p.hint}else{'确认使用时段无冲突后再决定是否领取到计划。'}) 22 68 486 22;$hintLbl.ForeColor=$C_SUB;$hintLbl.AutoEllipsis=$true
+  if([string]$p.id -eq 'p_work_audit'){
+   $kicker.Width=366
+   $btnOpenKit=AddCtrl $head Button '打开对照账本 ›' 392 10 116 26;StyleBtn $btnOpenKit $C_ACCENT $C_ON_ACCENT $null;$btnOpenKit.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold)
+   $btnOpenKit.Add_Click({$d.Close();ShowWorkAuditDialog})
+  }
   $null=AddCtrl $d Label '计划开始时间' 22 116 150 20
   $now=Get-Date
   $initStart=if($defaultSlot -eq 'evening'){$t=$now.Date.AddHours(20);if($t -le $now.AddMinutes(10)){$now.AddMinutes(15)}else{$t}}else{$now.AddMinutes(10)}
@@ -4132,6 +4263,8 @@ try{
   $st=@{mode=$initialTab;dayKey=(TodayKey);horizon='全部';blocks=@();goals=@()}
   $btnTabDaily=AddCtrl $d Button '每日计划时间块' 22 16 146 34
   $btnTabGoals=AddCtrl $d Button '长期规划蓝图' 176 16 146 34
+  $btnPcAudit=AddCtrl $d Button '一周工作对照' 330 16 132 34;StyleBtn $btnPcAudit $C_REC $C_ACCENT $null
+  $btnPcAudit.Add_Click({ShowWorkAuditDialog $d})
   $btnClosePc=AddCtrl $d Button '关闭' 764 16 74 34;StyleBtn $btnClosePc $C_CARD $C_SUB $C_LINE;$btnClosePc.Anchor='Top,Right';$btnClosePc.Add_Click({$d.Close()})
   # Daily Plan Panel
   $pDaily=New-Object Windows.Forms.Panel;$pDaily.SetBounds(22,60,816,542);$pDaily.BackColor=$C_CANVAS;$pDaily.Anchor='Top,Bottom,Left,Right';$d.Controls.Add($pDaily)
@@ -4405,6 +4538,112 @@ try{
   [void]$d.ShowDialog($form)
   $d.Dispose()
  }
+ function ShowColleagueSheetDialog($owner=$form){
+  $sd=New-Object Windows.Forms.Form
+  $sd.Text='生成同事对照单 · 白名单隐私隔离';$sd.ClientSize=New-Object Drawing.Size(680,540);$sd.StartPosition='CenterParent'
+  $sd.FormBorderStyle='FixedDialog';$sd.MaximizeBox=$false;$sd.MinimizeBox=$false;$sd.BackColor=$C_CANVAS;$sd.ForeColor=$C_INK;$sd.Font=$form.Font
+  $notice=AddCtrl $sd Label '仅按字段白名单汇总本周「工作环节、耗时与工具」，绝不包含个人手记、私人待办或照片。' 20 14 640 22
+  $notice.ForeColor=$C_ACCENT;$notice.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+  $chkNote=AddCtrl $sd CheckBox '附带环节补充备注（默认关闭，仅在确认无内部敏感细节时勾选）' 20 40 520 24;$chkNote.Checked=$false
+  $tbOut=AddCtrl $sd TextBox '' 20 70 640 398;$tbOut.Multiline=$true;$tbOut.AcceptsReturn=$true;$tbOut.ScrollBars='Vertical';$tbOut.BorderStyle='FixedSingle';$tbOut.BackColor=$C_CARD;$tbOut.ForeColor=$C_INK;$tbOut.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+  function SyncSheetText{$tbOut.Text=(FormatColleagueComparisonText @(LoadWorkAudit) (TodayKey) $chkNote.Checked)}
+  $chkNote.Add_CheckedChanged({SyncSheetText})
+  SyncSheetText
+  $btnFull=AddCtrl $sd Button '⤢ 全屏润色' 20 482 104 36;StyleBtn $btnFull $C_REC $C_SUB $null
+  $btnFull.Add_Click({$res=ShowSpaciousWriter '同事对照单预览与微调' '发送给同事前可自由删减文字' $tbOut.Text $null $sd;if($null -ne $res){$tbOut.Text=($res -replace '\r\n?|\n',"`r`n")}})
+  $btnSaveTxt=AddCtrl $sd Button '另存为 .txt' 332 482 106 36;StyleBtn $btnSaveTxt $C_REC $C_INK $null
+  $btnSaveTxt.Add_Click({
+   $sfd=New-Object Windows.Forms.SaveFileDialog;$sfd.Filter='文本文件 (*.txt)|*.txt';$sfd.FileName=('同事工作环节对照单-'+(TodayKey)+'.txt')
+   try{if($sfd.ShowDialog($sd) -eq [Windows.Forms.DialogResult]::OK){[IO.File]::WriteAllText($sfd.FileName,$tbOut.Text,[Text.UTF8Encoding]::new($true));SetStatus '已导出同事对照单文本。'}}finally{$sfd.Dispose()}
+  })
+  $btnCopy=AddCtrl $sd Button '复制对照单文本' 446 482 132 36;StyleBtn $btnCopy $C_ACCENT $C_ON_ACCENT $null;$btnCopy.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+  $btnCopy.Add_Click({if($tbOut.Text){[Windows.Forms.Clipboard]::SetText($tbOut.Text);SetStatus '已复制同事对照单到剪贴板。';$sd.Close()}})
+  $btnClose=AddCtrl $sd Button '关闭' 586 482 74 36;StyleBtn $btnClose $C_CARD $C_SUB $null;$btnClose.Add_Click({$sd.Close()})
+  try{[void]$sd.ShowDialog($owner)}finally{$sd.Dispose()}
+ }
+ function ShowWorkAuditDialog($owner=$form){
+  $wd=New-Object Windows.Forms.Form
+  $wd.Text='一周工作耗神与软件替代账本 · 同事对照';$wd.ClientSize=New-Object Drawing.Size(820,590);$wd.StartPosition='CenterParent'
+  $wd.FormBorderStyle='FixedDialog';$wd.MaximizeBox=$false;$wd.MinimizeBox=$false;$wd.BackColor=$C_CANVAS;$wd.ForeColor=$C_INK;$wd.Font=$form.Font
+  $lblKpi=AddCtrl $wd Label '' 22 16 620 26;$lblKpi.ForeColor=$C_INK;$lblKpi.Font=New-Object Drawing.Font('Microsoft YaHei UI',11,[Drawing.FontStyle]::Bold)
+  $btnSheet=AddCtrl $wd Button '生成同事对照单' 654 14 144 30;StyleBtn $btnSheet $C_ACCENT $C_ON_ACCENT $null;$btnSheet.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+  $btnSheet.Add_Click({ShowColleagueSheetDialog $wd})
+  $entryBox=New-Object Windows.Forms.Panel;$entryBox.SetBounds(22,54,776,150);$entryBox.BackColor=$C_CARD;$wd.Controls.Add($entryBox)
+  $entryBox.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
+  $st=@{kind='draining';note='';items=@()}
+  $bKindDrain=AddCtrl $entryBox Button '最耗神环节' 14 12 104 28
+  $bKindRep=AddCtrl $entryBox Button '软件/机器替代' 124 12 118 28
+  $lblPreset=AddCtrl $entryBox Label '快填：' 256 17 44 20;$lblPreset.ForeColor=$C_MUTED
+  $px=300
+  foreach($pr in @('跨表核对数据','多群反复对齐口径','整理会议纪要初稿','批量导出周报图表')){
+   $pb=AddCtrl $entryBox Button $pr $px 13 110 26;StyleBtn $pb $C_REC $C_SUB $null;$pb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+   $pb.Add_Click({param($s,$e)$tbStage.Text=[string]$s.Text;[void]$tbCause.Focus()})
+   $px+=115
+  }
+  $null=AddCtrl $entryBox Label '工作环节' 14 48 80 18
+  $tbStage=AddCtrl $entryBox TextBox '' 14 68 270 26;$tbStage.BorderStyle='FixedSingle';$tbStage.BackColor=$C_CANVAS;$tbStage.ForeColor=$C_INK
+  $lblCause=AddCtrl $entryBox Label '耗神卡点原因' 296 48 150 18
+  $tbCause=AddCtrl $entryBox TextBox '' 296 68 238 26;$tbCause.BorderStyle='FixedSingle';$tbCause.BackColor=$C_CANVAS;$tbCause.ForeColor=$C_INK
+  $null=AddCtrl $entryBox Label '周耗时/省时(分)' 546 48 110 18
+  $tbMins=AddCtrl $entryBox TextBox '45' 546 68 76 26;$tbMins.BorderStyle='FixedSingle';$tbMins.BackColor=$C_CANVAS;$tbMins.ForeColor=$C_INK
+  $null=AddCtrl $entryBox Label '程度' 634 48 60 18
+  $cbLv=AddCtrl $entryBox ComboBox '' 634 68 128 26;$cbLv.DropDownStyle='DropDownList'
+  $btnNote=AddCtrl $entryBox Button '⤢ 补充备注（默认不入对外单）' 14 106 218 30;StyleBtn $btnNote $C_REC $C_SUB $null;$btnNote.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+  $btnNote.Add_Click({$res=ShowSpaciousWriter '环节补充备注' '仅供自己复盘参考，生成同事对照单时默认隐藏' $st.note @('具体场景','同事做法','下周改进') $wd;if($null -ne $res){$st.note=$res;$btnNote.Text=if($res.Trim()){'⤢ 已写备注 ✓'}else{'⤢ 补充备注（默认不入对外单）'}}})
+  $btnAdd=AddCtrl $entryBox Button '＋ 记入本周账本' 634 106 128 32;StyleBtn $btnAdd $C_ACCENT $C_ON_ACCENT $null;$btnAdd.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
+  function SyncKindUI{
+   $isRep=($st.kind -eq 'replaced')
+   if(!$isRep){StyleBtn $bKindDrain $C_ACCENT $C_ON_ACCENT $null;StyleBtn $bKindRep $C_REC $C_SUB $null;$lblCause.Text='耗神卡点原因'}
+   else{StyleBtn $bKindDrain $C_REC $C_SUB $null;StyleBtn $bKindRep $C_ACCENT $C_ON_ACCENT $null;$lblCause.Text='替代软件 / 脚本方式'}
+   $cbLv.Items.Clear()
+   foreach($opt in $(if($isRep){@('1 · 局部辅助','2 · 大半替代','3 · 完全替代')}else{@('1 · 轻度耗神','2 · 明显耗神','3 · 极耗神')})){[void]$cbLv.Items.Add($opt)}
+   $cbLv.SelectedIndex=1
+  }
+  $bKindDrain.Add_Click({$st.kind='draining';SyncKindUI})
+  $bKindRep.Add_Click({$st.kind='replaced';SyncKindUI})
+  SyncKindUI
+  $lbAudit=AddCtrl $wd ListBox '' 22 216 776 306;$lbAudit.BorderStyle='FixedSingle';$lbAudit.BackColor=$C_CARD;$lbAudit.ForeColor=$C_INK;$lbAudit.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+  function RenderAuditList{
+   $st.items=@(LoadWorkAudit)
+   $cut=(Get-Date).Date.AddDays(-6).ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+   $dCnt=0;$rCnt=0;$dM=0;$rM=0
+   foreach($it in $st.items){if([string]$it.date -ge $cut){if($it.kind -eq 'replaced'){$rCnt++;$rM+=[int]$it.weeklyMins}else{$dCnt++;$dM+=[int]$it.weeklyMins}}}
+   $lblKpi.Text="近 7 天：耗神环节 $dCnt 项（约 $dM 分） · 软件/机器替代 $rCnt 项（约省 $rM 分）"
+   $lbAudit.Items.Clear()
+   foreach($it in $st.items){
+    $tag=if($it.kind -eq 'replaced'){"[已替代 · 省$($it.weeklyMins)分/周]"}else{"[最耗神 · $($it.weeklyMins)分/周]"}
+    $extra=if($it.toolOrCause){"  —  $($it.toolOrCause)"}else{''}
+    [void]$lbAudit.Items.Add(("{0}  {1}  {2}{3}" -f $it.date,$tag,$it.stage,$extra))
+   }
+   if($st.items.Count -gt 0){$lbAudit.SelectedIndex=0}
+  }
+  $btnAdd.Add_Click({
+   if(!$tbStage.Text.Trim()){Message '请先填写具体工作环节';return}
+   $mVal=45;[void][int]::TryParse($tbMins.Text.Trim(),[ref]$mVal);$mVal=[Math]::Max(5,[Math]::Min(2400,$mVal))
+   $raw=[pscustomobject]@{id='';date=(TodayKey);kind=$st.kind;stage=$tbStage.Text.Trim();toolOrCause=$tbCause.Text.Trim();weeklyMins=$mVal;intensity=($cbLv.SelectedIndex+1);note=$st.note}
+   [void](SaveWorkAuditItem $raw)
+   $tbStage.Clear();$tbCause.Clear();$st.note='';$btnNote.Text='⤢ 补充备注（默认不入对外单）'
+   RenderAuditList;SetStatus '已记入一周工作环节账本。'
+  })
+  $btnToTodo=AddCtrl $wd Button '转为今日改进待办' 22 536 146 36;StyleBtn $btnToTodo $C_ACCENT_SOFT $C_ACCENT $null;$btnToTodo.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
+  $btnToTodo.Add_Click({
+   $idx=$lbAudit.SelectedIndex;if($idx -lt 0 -or $idx -ge $st.items.Count){return}
+   $it=$st.items[$idx]
+   $todoTitle=if($it.kind -eq 'replaced'){"固化并复用流程：$($it.stage)"}else{"简化耗神环节：$($it.stage)"}
+   $updated=@(QuickTaskRows @(Records) $todoTitle $false (TodayKey) '')
+   WriteRecords $updated;RefreshToday
+   SetStatus "已加入今日待办：「$todoTitle」"
+   Message "已转为今日待办：「$todoTitle」"
+  })
+  $btnDelAudit=AddCtrl $wd Button '删除选中记录' 178 536 116 36;StyleBtn $btnDelAudit $C_REC $C_URGENT $null
+  $btnDelAudit.Add_Click({
+   $idx=$lbAudit.SelectedIndex;if($idx -lt 0 -or $idx -ge $st.items.Count){return}
+   DeleteWorkAuditItem ([string]$st.items[$idx].id);RenderAuditList;SetStatus '已删除工作环节记录。'
+  })
+  $btnCloseW=AddCtrl $wd Button '完成' 714 536 84 36;StyleBtn $btnCloseW $C_CARD $C_SUB $null;$btnCloseW.Add_Click({$wd.Close()})
+  RenderAuditList
+  try{[void]$wd.ShowDialog($owner)}finally{$wd.Dispose()}
+ }
  function ClaimSelected([string]$slotChoice){ShowPoolClaimDialog $slotChoice}
  $poolList.Cursor=[Windows.Forms.Cursors]::Hand
  $poolList.Add_MouseClick({
@@ -4441,13 +4680,13 @@ try{
  })
 
  $side.Anchor='Top,Bottom,Left'
- foreach($ctrl in @($thLbl,$btnExportBk,$btnImportBk,$btnOpenDir,$sideStatus)+$thBtns){$ctrl.Anchor='Bottom,Left'}
+ foreach($ctrl in @($thLbl,$btnExportBk,$btnImportBk,$btnWorkAudit,$btnOpenDir,$sideStatus)+$thBtns){$ctrl.Anchor='Bottom,Left'}
  foreach($ctrl in @($canvas,$pnlToday,$pnlPool,$pnlJournal,$taskList,$deckPanel,$poolList,$expList)){
   $ctrl.Anchor='Top,Bottom,Left,Right'
  }
  foreach($ctrl in @($statusLine,$actBar,$pActBar,$jActBar,$doneBanner)){$ctrl.Anchor='Bottom,Left,Right'}
  foreach($ctrl in @($planTime,$tPie,$tStats,$capRangeBadge,$capClose,$capExpandBtn,$capSave,$focusMusic,$focus15,$focus25,$focus45,$focusToggle,$focusEnd,$focusDrop,$findClear,
-   $actEdit,$actDel,$actDone,$actToExp,$doneBannerNext,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pAddTpl,$pClaimDay,$pClaimEve,$jReflBtn,$jNewBtn,$jDelBtn,$jEditBtn,$jRead)){
+   $actEdit,$actDel,$actDone,$actToExp,$doneBannerNext,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pWorkAuditBtn,$pAddTpl,$pClaimDay,$pClaimEve,$jReflBtn,$jNewBtn,$jDelBtn,$jEditBtn,$jRead)){
   $ctrl.Anchor='Top,Right'
  }
  foreach($ctrl in @($capRest,$capRestLbl,$capCard,$capInput,$capSep,$focusStrip,$focusTitle,$focusNext,$focusKicker,$tFltPanel,$findTask,$tSep,$reviewPrevious,
@@ -4456,7 +4695,7 @@ try{
  $script:exps=@(LoadExperiences)
  $script:pool=@(LoadPool)
  ApplyTheme $script:themeKey
- SetStatus '向内生长 v1.9.0 · 退出窗口后由 Windows 任务计划程序准点提醒 · Ctrl+G 每日与长期规划 · Ctrl+N 新建 · Ctrl+R 今日复盘'
+ SetStatus '向内生长 v1.10.0 · 关闭窗口后系统提醒照常触发 · Ctrl+G 每日与长期规划 · Ctrl+Shift+W 一周工作对照'
  $deadlineTimer=New-Object Windows.Forms.Timer
  $deadlineTimer.Interval=60000
  $deadlineTimer.Add_Tick({

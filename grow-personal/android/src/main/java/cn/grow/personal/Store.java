@@ -22,6 +22,7 @@ public class Store {
     static SharedPreferences countdownsDb(Context c) { return c.getSharedPreferences("countdowns", 0); }
     static SharedPreferences dailyPlansDb(Context c) { return c.getSharedPreferences("daily_plans", 0); }
     static SharedPreferences longGoalsDb(Context c) { return c.getSharedPreferences("long_goals", 0); }
+    static SharedPreferences workAuditDb(Context c) { return c.getSharedPreferences("work_audit", 0); }
 
     // ---- Settings ----
     static String getThemeKey(Context c) {
@@ -656,7 +657,8 @@ public class Store {
             {"p_stretch", "离开屏幕做十分钟安静伸展", "身体", "15", "10", "松开肩膀与颈椎，让呼吸慢下来"},
             {"p_reflect", "写下今天最踏实的三件小事", "觉察", "15", "15", "微小的推进也值得被看见"},
             {"p_clear", "清理桌面与未读通知收件箱", "节律", "20", "10", "还给明天一个干净的起点"},
-            {"p_book", "睡前安静阅读二十页纸质书", "阅读", "30", "15", "放下手机，留一段不被打扰的晚间留白"}
+            {"p_book", "睡前安静阅读二十页纸质书", "阅读", "30", "15", "放下手机，留一段不被打扰的晚间留白"},
+            {"p_work_audit", "记录一周内最耗神与被软件替代的工作环节", "觉察", "15", "10", "记下最费心力的卡点与已被工具或机器接管的环节，一键生成同事对照单"}
         };
         for (String[] s : seeds) {
             try {
@@ -690,6 +692,166 @@ public class Store {
         JSONArray arr = new JSONArray();
         for (JSONObject o : items) if (o != null) arr.put(o);
         return poolDb(c).edit().putString("items", arr.toString()).commit();
+    }
+
+    // ---- 7-Day Work Drain vs Software Replacement Ledger ----
+    static String weekStartOf(String ymd) {
+        Calendar cal = Calendar.getInstance();
+        try {
+            if (ymd != null && ymd.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
+                Date d = new SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(ymd);
+                if (d != null) cal.setTime(d);
+            }
+        } catch (Exception ignored) {}
+        int dow = cal.get(Calendar.DAY_OF_WEEK);
+        int delta = (dow == Calendar.SUNDAY) ? -6 : (Calendar.MONDAY - dow);
+        cal.add(Calendar.DAY_OF_YEAR, delta);
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.getTime());
+    }
+
+    static JSONObject normalizeWorkAuditForStore(JSONObject raw) {
+        if (raw == null) return null;
+        String stage = raw.optString("stage", raw.optString("title", "")).trim();
+        if (stage.isEmpty()) return null;
+        String id = raw.optString("id", "").trim();
+        if (id.isEmpty()) id = "wa_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String date = raw.optString("date", "").trim();
+        if (!date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) date = todayDate();
+        String kind = "replaced".equals(raw.optString("kind")) ? "replaced" : "draining";
+        String weekStart = raw.optString("weekStart", "").trim();
+        if (!weekStart.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) weekStart = weekStartOf(date);
+        int weeklyMins = Math.max(0, Math.min(2400, raw.optInt("weeklyMins", 30)));
+        int intensity = Math.max(1, Math.min(3, raw.optInt("intensity", 2)));
+        long now = System.currentTimeMillis();
+        long createdAt = raw.optLong("createdAt", now);
+        long updatedAt = raw.optLong("updatedAt", createdAt);
+        try {
+            return new JSONObject()
+                .put("id", id)
+                .put("date", date)
+                .put("weekStart", weekStart)
+                .put("kind", kind)
+                .put("stage", stage)
+                .put("toolOrCause", raw.optString("toolOrCause", "").trim())
+                .put("weeklyMins", weeklyMins)
+                .put("intensity", intensity)
+                .put("note", raw.optString("note", "").trim())
+                .put("createdAt", createdAt)
+                .put("updatedAt", updatedAt);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    static ArrayList<JSONObject> loadWorkAudit(Context c) {
+        ArrayList<JSONObject> out = new ArrayList<>();
+        try {
+            for (Object raw : workAuditDb(c).getAll().values()) {
+                if (raw == null) continue;
+                try {
+                    JSONObject norm = normalizeWorkAuditForStore(new JSONObject(raw.toString()));
+                    if (norm != null) out.add(norm);
+                } catch (JSONException ignored) {}
+            }
+            Collections.sort(out, (a, b) -> {
+                int cmp = b.optString("date").compareTo(a.optString("date"));
+                if (cmp != 0) return cmp;
+                return Long.compare(b.optLong("updatedAt"), a.optLong("updatedAt"));
+            });
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    static boolean saveWorkAuditItem(Context c, JSONObject item) {
+        JSONObject norm = normalizeWorkAuditForStore(item);
+        if (norm == null) return false;
+        return workAuditDb(c).edit().putString(norm.optString("id"), norm.toString()).commit();
+    }
+
+    static boolean deleteWorkAuditItem(Context c, String id) {
+        if (id == null || id.isEmpty()) return false;
+        return workAuditDb(c).edit().remove(id).commit();
+    }
+
+    static String workAuditDedupKey(JSONObject item) {
+        return item.optString("weekStart") + "|" + item.optString("kind") + "|" + item.optString("stage").trim();
+    }
+
+    static String buildColleagueComparisonText(List<JSONObject> items, String todayYmd, boolean includeNotes) {
+        String endDay = (todayYmd == null || !todayYmd.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) ? todayDate() : todayYmd;
+        String startDay = shiftDate(endDay, -6);
+        ArrayList<JSONObject> drains = new ArrayList<>();
+        ArrayList<JSONObject> replaced = new ArrayList<>();
+        int drainMins = 0, savedMins = 0;
+        if (items != null) {
+            for (JSONObject it : items) {
+                if (it == null) continue;
+                String d = it.optString("date", "");
+                if (d.compareTo(startDay) < 0 || d.compareTo(endDay) > 0) continue;
+                if ("replaced".equals(it.optString("kind"))) {
+                    replaced.add(it);
+                    savedMins += Math.max(0, it.optInt("weeklyMins", 0));
+                } else {
+                    drains.add(it);
+                    drainMins += Math.max(0, it.optInt("weeklyMins", 0));
+                }
+            }
+        }
+        Collections.sort(drains, (a, b) -> {
+            int c1 = Integer.compare(b.optInt("intensity", 2), a.optInt("intensity", 2));
+            return c1 != 0 ? c1 : Integer.compare(b.optInt("weeklyMins", 0), a.optInt("weeklyMins", 0));
+        });
+        Collections.sort(replaced, (a, b) -> {
+            int c1 = Integer.compare(b.optInt("intensity", 2), a.optInt("intensity", 2));
+            return c1 != 0 ? c1 : Integer.compare(b.optInt("weeklyMins", 0), a.optInt("weeklyMins", 0));
+        });
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("【一周工作耗神与工具替代对照单】\n")
+            .append("统计周期：").append(startDay).append(" 至 ").append(endDay).append("\n")
+            .append("本周概览：耗神环节 ").append(drains.size()).append(" 项（约 ").append(drainMins).append(" 分钟） · ")
+            .append("软件/机器替代 ").append(replaced.size()).append(" 项（约省 ").append(savedMins).append(" 分钟）\n\n")
+            .append("一、最耗神的工作环节（找卡点 · 对照是否有更省力做法）\n");
+        if (drains.isEmpty()) {
+            sb.append("（本周暂未记录耗神环节）\n");
+        } else {
+            String[] dLvl = {"", "轻度耗神", "明显耗神", "极耗神"};
+            for (int i = 0; i < drains.size(); i++) {
+                JSONObject it = drains.get(i);
+                int lv = Math.max(1, Math.min(3, it.optInt("intensity", 2)));
+                sb.append(i + 1).append(". [").append(dLvl[lv]).append(" · 约 ").append(it.optInt("weeklyMins", 30)).append(" 分钟/周] ")
+                    .append(it.optString("stage")).append("\n");
+                String cause = it.optString("toolOrCause", "").trim();
+                if (!cause.isEmpty()) sb.append("   - 耗神原因：").append(cause).append("\n");
+                if (includeNotes && !it.optString("note", "").trim().isEmpty()) {
+                    sb.append("   - 备注：").append(it.optString("note").trim()).append("\n");
+                }
+                sb.append("   - 同事对照：[ ] 我也耗神   [ ] 我有省力做法：________\n");
+            }
+        }
+        sb.append("\n二、已被软件或机器替代的环节（供复用 · 核对自动化边界）\n");
+        if (replaced.isEmpty()) {
+            sb.append("（本周暂未记录替代环节）\n");
+        } else {
+            String[] rLvl = {"", "局部辅助", "大半替代", "完全替代"};
+            for (int i = 0; i < replaced.size(); i++) {
+                JSONObject it = replaced.get(i);
+                int lv = Math.max(1, Math.min(3, it.optInt("intensity", 2)));
+                sb.append(i + 1).append(". [").append(rLvl[lv]).append(" · 约省 ").append(it.optInt("weeklyMins", 30)).append(" 分钟/周] ")
+                    .append(it.optString("stage")).append("\n");
+                String tool = it.optString("toolOrCause", "").trim();
+                if (!tool.isEmpty()) sb.append("   - 替代软件/方式：").append(tool).append("\n");
+                if (includeNotes && !it.optString("note", "").trim().isEmpty()) {
+                    sb.append("   - 备注：").append(it.optString("note").trim()).append("\n");
+                }
+                sb.append("   - 同事对照：[ ] 我也在用   [ ] 可直接复用   [ ] 需注意：________\n");
+            }
+        }
+        sb.append("\n三、与同事对照小结\n")
+            .append("• 可直接互相复用的工具/脚本：\n")
+            .append("• 下周最值得一起简化的 1 个耗神环节：\n")
+            .append("（注：仅按字段白名单导出工作环节，不含任何个人手记、日程与照片）");
+        return sb.toString();
     }
 
     // ---- Daily Plans (每日计划时间块 & 意图) ----
@@ -1060,8 +1222,9 @@ public class Store {
         final ArrayList<JSONObject> newWorkAlarms = new ArrayList<>();
         final ArrayList<JSONObject> newDailyPlans = new ArrayList<>();
         final ArrayList<JSONObject> newLongGoals = new ArrayList<>();
+        final ArrayList<JSONObject> newWorkAudit = new ArrayList<>();
         final HashMap<String, byte[]> photoBytes = new HashMap<>();
-        int skipTasks, skipExps, skipPool, skipWorkAlarms, skipDailyPlans, skipLongGoals;
+        int skipTasks, skipExps, skipPool, skipWorkAlarms, skipDailyPlans, skipLongGoals, skipWorkAudit;
         String summary;
     }
 
@@ -1212,6 +1375,9 @@ public class Store {
                 .put("milestones", outMs));
         }
 
+        JSONArray workAuditArr = new JSONArray();
+        for (JSONObject wa : loadWorkAudit(c)) workAuditArr.put(wa);
+
         JSONObject bundle = new JSONObject()
             .put("schema", "grow-personal-backup-v1")
             .put("exportedAt", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(new Date()))
@@ -1225,6 +1391,7 @@ public class Store {
             .put("workAlarms", workArr)
             .put("dailyPlans", dailyArr)
             .put("longGoals", goalsArr)
+            .put("workAudit", workAuditArr)
             .put("photoData", photoData);
         return bundle.toString(2);
     }
@@ -1236,7 +1403,7 @@ public class Store {
             throw new Exception("备份文件 JSON 格式损坏，无法解析；现有记录保持不变。");
         }
         for (String section : new String[] {"tasks", "experiences", "pool", "sessions", "sets",
-                "countdowns", "workAlarms", "dailyPlans", "longGoals"}) {
+                "countdowns", "workAlarms", "dailyPlans", "longGoals", "workAudit"}) {
             if (!doc.isNull(section) && doc.optJSONArray(section) == null) {
                 throw new IOException("备份中的 " + section + " 格式无效，未修改任何记录。");
             }
@@ -1250,7 +1417,10 @@ public class Store {
         JSONArray inWork = doc.optJSONArray("workAlarms");
         JSONArray inDaily = doc.optJSONArray("dailyPlans");
         JSONArray inGoals = doc.optJSONArray("longGoals");
-        if (inTasks == null && inExps == null && inPool == null && inSessions == null && inSets == null && inCds == null && inWork == null && inDaily == null && inGoals == null) {
+        JSONArray inWorkAudit = doc.optJSONArray("workAudit");
+        if (inTasks == null && inExps == null && inPool == null && inSessions == null && inSets == null
+                && inCds == null && inWork == null && inDaily == null && inGoals == null
+                && inWorkAudit == null) {
             throw new Exception("未在文件中识别到有效数据，现有记录保持不变。");
         }
 
@@ -1509,6 +1679,25 @@ public class Store {
                 plan.newLongGoals.add(norm);
             }
         }
+        if (inWorkAudit != null) {
+            HashSet<String> seenWaId = new HashSet<>();
+            HashSet<String> seenWaKey = new HashSet<>();
+            for (JSONObject w : loadWorkAudit(c)) {
+                seenWaId.add(w.optString("id"));
+                seenWaKey.add(workAuditDedupKey(w));
+            }
+            for (int i = 0; i < inWorkAudit.length(); i++) {
+                JSONObject rawW = inWorkAudit.optJSONObject(i);
+                if (rawW == null) continue;
+                JSONObject norm = normalizeWorkAuditForStore(rawW);
+                if (norm == null) continue;
+                String wid = norm.optString("id");
+                String wkey = workAuditDedupKey(norm);
+                if (seenWaId.contains(wid) || seenWaKey.contains(wkey)) { plan.skipWorkAudit++; continue; }
+                seenWaId.add(wid); seenWaKey.add(wkey);
+                plan.newWorkAudit.add(norm);
+            }
+        }
 
         JSONObject pd = doc.optJSONObject("photoData");
         HashMap<String, String> photoNames = new HashMap<>();
@@ -1555,6 +1744,10 @@ public class Store {
         if (!plan.newDailyPlans.isEmpty() || !plan.newLongGoals.isEmpty() || plan.skipDailyPlans > 0 || plan.skipLongGoals > 0) {
             sb.append("• 每日计划 / 长期规划：新增 ").append(plan.newDailyPlans.size()).append(" 天 / ").append(plan.newLongGoals.size())
                 .append(" 项（跳过 ").append(plan.skipDailyPlans).append(" 天 / ").append(plan.skipLongGoals).append(" 项）\n");
+        }
+        if (!plan.newWorkAudit.isEmpty() || plan.skipWorkAudit > 0) {
+            sb.append("• 一周工作环节对照账本：新增 ").append(plan.newWorkAudit.size())
+                .append(" 条（跳过 ").append(plan.skipWorkAudit).append(" 条）\n");
         }
         sb.append("• 照片附件：恢复 ").append(plan.photoBytes.size()).append(" 张");
         int missingPhotos = needPhotos.size() - photoNames.size();
@@ -1613,6 +1806,7 @@ public class Store {
             requireSaved(writeDailyPlans(c, plan.newDailyPlans.toArray(new JSONObject[0]), false), "每日计划");
         }
         for (JSONObject g : plan.newLongGoals) requireSaved(saveLongGoal(c, g), "长期规划");
+        for (JSONObject w : plan.newWorkAudit) requireSaved(saveWorkAuditItem(c, w), "工作环节记录");
         if (!plan.newPool.isEmpty()) {
             ArrayList<JSONObject> merged = new ArrayList<>(plan.newPool);
             merged.addAll(loadPool(c));

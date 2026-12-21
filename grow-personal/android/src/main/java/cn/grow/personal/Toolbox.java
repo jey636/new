@@ -151,6 +151,7 @@ final class Toolbox {
         out.add(plan, "countdown", "未来倒计时", "倒数日", () -> TabTodo.showCountdownsDialog(m));
         out.add(focus, "note", "写手记", "记录 日记 草稿 笔记", () -> m.showExpDialog(null));
         out.add(focus, "reflect", "今日复盘", "总结 回顾", () -> TabAnalytics.openDailyReflection(m, Store.todayDate()));
+        out.add(focus, "work_audit", "工作耗神与替代对照", "一周 环节 软件 机器 同事 对照单 减负", () -> WorkAiKit.showWorkAuditSheet(m));
         out.add(focus, "start", "自由专注", "番茄钟 计时", m::launchQuickFocus);
         out.add(focus, "sessions", "专注记录", "历史 时长", () -> sessions(m));
         out.add(focus, "music", "音乐库", "声音 白噪音 背景音乐", () -> TabProfile.showMusicLibrarySheet(m));

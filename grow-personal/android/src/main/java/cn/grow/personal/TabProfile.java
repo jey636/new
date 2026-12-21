@@ -16,7 +16,7 @@ public class TabProfile {
         title.setGravity(Gravity.CENTER_VERTICAL);
         m.page.addView(title, m.vParams(0, 10));
         m.text(title, "我的", 24, m.INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        Button library = m.styledButton(title, "♫ 曲库", m.ACCENT_SOFT, m.ACCENT, 0, 14, 14, 9, v -> showMusicLibrarySheet(m));
+        Button library = m.styledButton(title, "♫ 曲库", m.RECESSED, m.INK, 0, 14, 14, 9, v -> showMusicLibrarySheet(m));
         library.setContentDescription("打开专注曲库");
         library.setMinimumHeight(m.dp(44));
         Toolbox.space(m, library);
@@ -24,8 +24,8 @@ public class TabProfile {
 
         LinearLayout hero = new LinearLayout(m);
         hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setBackground(new Postcard(m.th, m.dp(22), false));
-        hero.setPadding(m.dp(18), m.dp(15), m.dp(14), m.dp(12));
+        hero.setBackground(new Postcard(m.th, m.dp(18), false));
+        hero.setPadding(m.dp(16), m.dp(13), m.dp(16), m.dp(11));
         m.page.addView(hero, m.vParams(0, 10));
 
         ArrayList<Store.BadgeInfo> medals = Store.evaluateBadges(g);
@@ -34,37 +34,36 @@ public class TabProfile {
         LinearLayout identity = new LinearLayout(m);
         identity.setGravity(Gravity.CENTER_VERTICAL);
         hero.addView(identity);
-        m.text(identity, "向内生长", 19, m.INK, true).setTypeface(Typeface.SERIF, Typeface.BOLD);
-        TextView badge = m.text(identity, "勋章 " + unlocked + "/" + medals.size() + "  ›", 12, m.AMBER_INK, true);
-        badge.setBackground(m.round(m.AMBER_BG, 0, 12));
-        badge.setPadding(m.dp(9), m.dp(5), m.dp(9), m.dp(5));
-        ((LinearLayout.LayoutParams) badge.getLayoutParams()).leftMargin = m.dp(9);
+        TextView brand = m.text(identity, "向内生长", 18, m.INK, true);
+        brand.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        TextView badge = m.text(identity, "勋章 " + unlocked + "/" + medals.size() + " ›", 12, m.SUB, true);
+        badge.setBackground(m.round(m.RECESSED, 0, 10));
+        badge.setPadding(m.dp(9), m.dp(4), m.dp(9), m.dp(4));
         hero.setOnClickListener(v -> showBadgesSheet(m, medals));
         hero.setContentDescription("查看勋章，已获得 " + unlocked + " 枚");
 
         TextView streak = m.text(hero, "专注 " + g.totalFocusDays + " 天   ·   连续 " + g.streakDays + " 天", 13, m.SUB, true);
         streak.setFontFeatureSettings("tnum");
-        streak.setPadding(0, m.dp(7), 0, 0);
-        TextView motto = m.text(hero, Store.getUserMotto(m) + "  ✎", 13, m.SUB, false);
-        motto.setMinimumHeight(m.dp(44));
+        streak.setPadding(0, m.dp(5), 0, 0);
+        TextView motto = m.text(hero, Store.getUserMotto(m) + "  ✎", 12.5f, m.MUTED, false);
+        motto.setMinimumHeight(m.dp(40));
         motto.setGravity(Gravity.CENTER_VERTICAL);
-        motto.setMaxLines(2);
+        motto.setMaxLines(1);
         motto.setEllipsize(android.text.TextUtils.TruncateAt.END);
         motto.setContentDescription("编辑座右铭 " + Store.getUserMotto(m));
         motto.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
-        ((LinearLayout.LayoutParams) motto.getLayoutParams()).rightMargin = m.dp(95);
         motto.setOnClickListener(v -> showMottoDialog(m));
 
         // 3-Column Quick Strip (未来倒计时 | 专注历史 | 备份恢复)
         LinearLayout quickCard = new LinearLayout(m);
         quickCard.setOrientation(LinearLayout.HORIZONTAL);
-        quickCard.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 22));
-        quickCard.setPadding(m.dp(8), m.dp(12), m.dp(8), m.dp(12));
-        m.page.addView(quickCard, m.vParams(0, 18));
+        quickCard.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
+        quickCard.setPadding(m.dp(6), m.dp(8), m.dp(6), m.dp(8));
+        m.page.addView(quickCard, m.vParams(0, 14));
 
-        TabTodo.addQuickTile(m, quickCard, 0xFFC07A32, "clock", "未来倒计时", v -> TabTodo.showCountdownsDialog(m));
-        TabTodo.addQuickTile(m, quickCard, 0xFF28786C, "chart", "专注历史记录", v -> Toolbox.sessions(m));
-        TabTodo.addQuickTile(m, quickCard, 0xFF496E90, "backup", "数据导入", v -> m.showBackupMenu());
+        TabTodo.addQuickTile(m, quickCard, m.ACCENT, "clock", "未来倒计时", v -> TabTodo.showCountdownsDialog(m));
+        TabTodo.addQuickTile(m, quickCard, m.ACCENT, "chart", "专注历史记录", v -> Toolbox.sessions(m));
+        TabTodo.addQuickTile(m, quickCard, m.ACCENT, "backup", "数据导入", v -> m.showBackupMenu());
 
         if (Updater.STABLE.equals(m.getPackageName()) && !Store.settingsDb(m).getBoolean("migrated150", false)) {
             addSettingRow(m, glassGroup(m), 0xFF5856D6, "backup", "从旧版迁移",
@@ -95,8 +94,8 @@ public class TabProfile {
         TextView system = m.text(swRow, "随系统", 11.5f, followSys ? m.ON_ACCENT : m.SUB, true);
         system.setGravity(Gravity.CENTER);
         system.setSelected(followSys);
-        system.setBackground(m.round(followSys ? m.ACCENT : m.RECESSED, 0, 12));
-        system.setLayoutParams(new LinearLayout.LayoutParams(0, m.dp(62), 1));
+        system.setBackground(m.round(followSys ? m.ACCENT : m.RECESSED, 0, 10));
+        system.setLayoutParams(new LinearLayout.LayoutParams(0, m.dp(48), 1));
         system.setOnClickListener(v -> {
             if (followSys) return;
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -109,20 +108,20 @@ public class TabProfile {
             LinearLayout tile = new LinearLayout(m);
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER);
-            tile.setPadding(m.dp(3), m.dp(3), m.dp(3), m.dp(4));
+            tile.setPadding(m.dp(3), m.dp(3), m.dp(3), m.dp(3));
             tile.setSelected(on);
             tile.setContentDescription("主题 " + item.name);
-            tile.setBackground(m.round(on ? m.ACCENT : item.swatch, on ? 0 : m.HAIRLINE, 12));
+            tile.setBackground(m.round(on ? m.ACCENT : item.swatch, on ? 0 : m.HAIRLINE, 10));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
             lp.leftMargin = m.dp(5);
             swRow.addView(tile, lp);
             View print = new View(m);
-            print.setBackground(new Postcard(item, m.dp(9), true));
-            tile.addView(print, new LinearLayout.LayoutParams(-1, m.dp(34)));
-            TextView label = m.text(tile, item.name.substring(0, 2), 12, on ? m.ON_ACCENT : item.ink, on);
+            print.setBackground(new Postcard(item, m.dp(7), true));
+            tile.addView(print, new LinearLayout.LayoutParams(-1, m.dp(20)));
+            TextView label = m.text(tile, item.name.substring(0, 2), 11.5f, on ? m.ON_ACCENT : item.ink, on);
             label.setGravity(Gravity.CENTER);
-            label.setPadding(0, m.dp(3), 0, 0);
-            tile.setMinimumHeight(m.dp(62));
+            label.setPadding(0, m.dp(2), 0, 0);
+            tile.setMinimumHeight(m.dp(48));
             tile.setOnClickListener(v -> {
                 if (on) return;
                 v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -153,56 +152,49 @@ public class TabProfile {
         });
         addIndentedDivider(m, grpAppear);
 
-        // 1.4 底部导航与图标 (Screenshot 1 Green Dock Row + 1-Tap Icon Pack Strip + Per-Tab Icon Customizer!)
-        LinearLayout dockHead = addInlineHeader(m, grpAppear, 0xFF45C466, "dock", "底部导航与图标", Store.dockSummaryLabel(m));
-        TextView btnDockCustom = m.text(dockHead, "逐项换图标 ›", 11.5f, m.ACCENT, true);
-        btnDockCustom.setBackground(m.round(m.ACCENT_SOFT, 0, 11));
-        btnDockCustom.setPadding(m.dp(10), m.dp(5), m.dp(10), m.dp(5));
-        btnDockCustom.setOnClickListener(v -> showDockCustomizerSheet(m));
-        dockHead.setOnClickListener(v -> showDockCustomizerSheet(m));
-        CraftViews.attachPressScale(btnDockCustom);
+        // 1.4 底部导航与图标 (Clean single-line row)
+        addSettingRow(m, grpAppear, m.ACCENT, "dock", "底部导航与图标", Store.dockSummaryLabel(m), true, v -> showDockCustomizerSheet(m));
 
-        int activePack = detectActiveDockPack(m);
-        addInlinePillStrip(m, grpAppear, Store.DOCK_PACK_NAMES, activePack, idx -> {
-            Store.applyDockPresetPack(m, idx);
-            m.home();
-        });
-        addIndentedDivider(m, grpAppear);
-
-        // 1.5 桌面小组件 (Exact Screenshot 1 row + 1-Tap Pin to Home Screen!) & 1.6 液态玻璃 & 1.7 预测性返回
+        // 1.5 桌面小组件 & 1.6 液态玻璃 & 1.7 预测性返回
         boolean wgAdded = GrowWidget.isAdded(m);
-        addSettingRow(m, grpAppear, 0xFFF0983B, "widget", "桌面小组件",
-            wgAdded ? "已添加到主屏幕 · 实时同步专注与首要待办" : "还没添加 · 点此一键固定到手机桌面",
+        addSettingRow(m, grpAppear, m.ACCENT, "widget", "桌面小组件",
+            wgAdded ? "已添加到主屏幕 · 实时同步专注与首要待办" : "点此一键固定到手机桌面",
             true, v -> GrowWidget.requestPinOrShowGuide(m));
-        addToggleRow(m, grpAppear, 0xFF63B8FF, "glass", "液态玻璃", "折射感毛玻璃卡片与悬浮底栏", m.liquidGlass, true, on -> {
+        addToggleRow(m, grpAppear, m.ACCENT, "glass", "半透卡片质感", "柔和纸面层次与悬浮底栏", m.liquidGlass, true, on -> {
             m.liquidGlass = on;
             Store.setLiquidGlass(m, on);
             m.home();
         });
-        addToggleRow(m, grpAppear, 0xFF4BB8A9, "back", "预测性返回手势", "边缘侧滑返回时跟手缩放预览上一级", m.predictiveBack, false, on -> {
+        addToggleRow(m, grpAppear, m.ACCENT, "back", "预测性返回手势", "边缘侧滑返回时预览上一级", m.predictiveBack, false, on -> {
             m.predictiveBack = on;
             Store.setPredictiveBack(m, on);
             m.syncBackCallback();
         });
 
-        // ---- GROUP 2: 专注与提醒 (All 1-Tap Direct Inline Pills!) ----
-        groupTitle(m, "专注与提醒");
+        // ---- GROUP 2: 专注与工作复盘 ----
+        groupTitle(m, "专注与工作复盘");
         LinearLayout grpFocus = glassGroup(m);
+        addSettingRow(m, grpFocus, m.ACCENT, "chart", "一周工作耗神与替代对照", WorkAiKit.workAuditSummary(m), true,
+            v -> WorkAiKit.showWorkAuditSheet(m));
 
-        // 2.1 默认专注时长 (Direct 1-Tap 5-Pill Strip)
+        // 2.1 默认专注时长 (Clean single-line menu instead of 5 sprawling pills)
         int defMins = Store.getDefaultFocusMins(m);
-        addInlineHeader(m, grpFocus, 0xFF43B86A, "clock", "默认专注时长", "新建待办与快速专注的默认时长");
         int[] minVals = {15, 25, 35, 45, 60};
-        String[] minLabels = {"15分", "25分", "35分", "45分", "60分"};
+        String[] minMenuLabels = {"15 分钟", "25 分钟", "35 分钟", "45 分钟", "60 分钟"};
         int minSel = 1;
         for (int i = 0; i < minVals.length; i++) if (minVals[i] == defMins) { minSel = i; break; }
-        addInlinePillStrip(m, grpFocus, minLabels, minSel, idx -> {
-            Store.setDefaultFocusMins(m, minVals[idx]);
+        final int curMinSel = minSel;
+        addSettingRow(m, grpFocus, m.ACCENT, "clock", "默认专注时长", defMins + " 分钟 · 新建待办与自由专注默认时长", true, v -> {
+            AlertDialog menu = CraftViews.createGlassMenu(m, m.th, m.liquidGlass, "默认专注时长", minMenuLabels, curMinSel, which -> {
+                Store.setDefaultFocusMins(m, minVals[which]);
+                m.home();
+            });
+            m.trackDialog(menu);
+            menu.show();
         });
-        addIndentedDivider(m, grpFocus);
 
         final String curSound = Store.getAmbientSound(m);
-        LinearLayout sndHead = addInlineHeader(m, grpFocus, 0xFFED9A3B, "sound", "专注音乐", AmbientAudio.labelOf(m, curSound) + "  ·  离线推荐与更多 ›");
+        LinearLayout sndHead = addInlineHeader(m, grpFocus, m.ACCENT, "sound", "专注音乐", AmbientAudio.labelOf(m, curSound) + "  ·  离线与本地曲库 ›");
         TextView previewBtn = m.text(sndHead, m.soundPreview != null ? "■ 停止" : "▶ 试听", 11.5f, m.soundPreview != null ? m.ON_ACCENT : m.ACCENT, true);
         previewBtn.setBackground(m.round(m.soundPreview != null ? m.ACCENT : m.ACCENT_SOFT, 0, 12));
         previewBtn.setPadding(m.dp(11), m.dp(5), m.dp(11), m.dp(5));
@@ -219,19 +211,23 @@ public class TabProfile {
         addIndentedDivider(m, grpFocus);
 
         // 2.25 定时工作与截止预警
-        addSettingRow(m, grpFocus, 0xFF2B8A6E, "clock", "定时工作与截止提醒", WorkSchedule.summaryForProfile(m), true, v -> WorkSchedule.showCenterSheet(m));
+        addSettingRow(m, grpFocus, m.ACCENT, "clock", "定时工作与截止提醒", WorkSchedule.summaryForProfile(m), true, v -> WorkSchedule.showCenterSheet(m));
 
-        addSettingRow(m, grpFocus, 0xFF5C6CE6, "home", "自定义工作台", "调整待办页卡片和顺序", true, v -> HomeLayout.edit(m));
+        addSettingRow(m, grpFocus, m.ACCENT, "home", "自定义工作台", "调整待办页卡片和顺序", true, v -> HomeLayout.edit(m));
         int stTab = Math.max(0, Math.min(3, Store.getStartupTab(m)));
-        addInlineHeader(m, grpFocus, 0xFF5C6CE6, "home", "启动首屏", "下次打开应用时默认进入");
-        addInlinePillStrip(m, grpFocus, new String[]{"待办", "待办集", "统计", "手记"}, stTab, idx -> {
-            Store.setStartupTab(m, idx);
+        String[] stTabLabels = {"待办", "待办集", "统计", "手记"};
+        addSettingRow(m, grpFocus, m.ACCENT, "home", "启动首屏", "默认进入「" + stTabLabels[stTab] + "」", true, v -> {
+            AlertDialog menu = CraftViews.createGlassMenu(m, m.th, m.liquidGlass, "启动首屏", stTabLabels, stTab, which -> {
+                Store.setStartupTab(m, which);
+                m.home();
+            });
+            m.trackDialog(menu);
+            menu.show();
         });
-        addIndentedDivider(m, grpFocus);
 
         // 2.4 系统通知与精确闹钟
         boolean remOk = m.notifyOn() && Alarms.exact(m);
-        addSettingRow(m, grpFocus, 0xFFEF8F2E, "bell", "系统通知与精确闹钟", remOk ? "已就绪 · 准点送达" : "未完整开启 · 点此一键配置", false, v -> TabTodo.showPermissionSheet(m));
+        addSettingRow(m, grpFocus, m.ACCENT, "bell", "系统通知与精确闹钟", remOk ? "已就绪 · 准点送达" : "未完整开启 · 点此一键配置", false, v -> TabTodo.showPermissionSheet(m));
 
         // ---- GROUP 3: 应用与数据 ----
         groupTitle(m, "应用与数据");
@@ -534,7 +530,7 @@ public class TabProfile {
         m.text(mid, sub, 12, m.MUTED, false).setPadding(0, m.dp(2), 0, 0);
 
         final boolean[] state = {initial};
-        CraftViews.GlassSwitchView sw = new CraftViews.GlassSwitchView(m, initial, 0xFF4CD964, m.HAIRLINE);
+        CraftViews.GlassSwitchView sw = new CraftViews.GlassSwitchView(m, initial, m.ACCENT, m.HAIRLINE);
         LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(m.dp(48), m.dp(28));
         swLp.setMargins(m.dp(8), 0, 0, 0);
         row.addView(sw, swLp);

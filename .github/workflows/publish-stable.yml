@@ -72,6 +72,9 @@ jobs:
           test -f win/Grow.cmd
           cmp win/Grow.cmd grow-personal/windows/Grow.cmd
           test "$(find win/Music -name '*.mp3' | wc -l)" = 8
+          # Windows checkout may expand LF to CRLF. Ship the repository original.
+          diff --strip-trailing-cr -u grow-personal/MUSIC.txt win/Music/MUSIC.txt
+          cp grow-personal/MUSIC.txt win/Music/MUSIC.txt
           cmp win/Music/MUSIC.txt grow-personal/MUSIC.txt
           for file in win/Music/*.mp3; do cmp "$file" "grow-personal/android/src/main/res/raw/$(basename "$file")"; done
           (cd win && zip -q ../Grow-Windows.zip Grow.cmd Music/*.mp3 Music/MUSIC.txt)

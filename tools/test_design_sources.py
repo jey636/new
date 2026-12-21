@@ -40,6 +40,15 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(json.loads(display), ref)
         self.assertIsNone(reference(dict(item, possibly_sensitive=True)))
 
+    def test_public_reference_fallback(self):
+        def request(route):
+            if route.startswith("profile/"):
+                raise HTTPError("", 404, "missing", {}, None)
+            return {"status":{"id":route.split("/")[1], "text":"Reading design"}}
+        result = list(collect([], True, request, lambda _: None))
+        self.assertTrue(any(r.get("kind") == "post" for r in result))
+        self.assertLessEqual(len(result), 8)
+
     def test_duplicates_and_rate_limit(self):
         calls = []
         def request(route):

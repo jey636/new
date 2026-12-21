@@ -11,6 +11,40 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 HOST = "https://api.fxtwitter.com/2/"
 LIMIT = 2_000_000
 SOURCES = ("MaterialDesign", "AndroidDev", "WindowsDev", "todoist", "ticktick")
+# Fallback for unavailable timelines. These IDs are never taken from linked pages.
+DESIGN_POSTS = ("2117955432438469085", "2112245483464802700", "1976703326139072655")
+COMPONENTS = [
+  [
+    "android/nowinandroid",
+    "2982e63cb691ad49cd009aab43dc206fee6699c2",
+    "core/designsystem/src/main/kotlin/com/google/samples/apps/nowinandroid/core/designsystem/component/Navigation.kt",
+    "Apache-2.0"
+  ],
+  [
+    "android/compose-samples",
+    "924e1b5587f54f1a8b48c39aee0f30c2f503f97d",
+    "Reply/app/src/main/java/com/example/reply/ui/components/ReplyEmailListItem.kt",
+    "Apache-2.0"
+  ],
+  [
+    "microsoft/WinUI-Gallery",
+    "4b8855ba14c7c971feefae91abd5d2c86dfd9b5e",
+    "WinUIGallery/Samples/CommandBar/CommandBarPage.xaml",
+    "MIT"
+  ],
+  [
+    "shadcn-ui/ui",
+    "b37b8de86abf8da35698ac8a0249118959330ed6",
+    "apps/v4/registry/new-york-v4/ui/chart.tsx",
+    "MIT"
+  ],
+  [
+    "shadcn-ui/ui",
+    "b37b8de86abf8da35698ac8a0249118959330ed6",
+    "apps/v4/registry/new-york-v4/ui/field.tsx",
+    "MIT"
+  ]
+]
 TOPICS = re.compile(r"design|theme|palette|layout|typography|contrast|widget|navigation|"
                     r"accessibility|shortcut|habit|task|focus|calendar|planner|reading|journal|"
                     r"设计|任务|待办|交互|阅读|日历|专注|主题", re.I)
@@ -100,8 +134,12 @@ def collect(links, profiles, request=fetch, delay=time.sleep):
     routes = [(f"status/{ident}", ident) for ident in ids]
     if profiles:
         routes += [(f"profile/{name}/statuses?count=12", None) for name in SOURCES]
+        routes += [(f"status/{ident}", ident) for ident in DESIGN_POSTS if ident not in ids]
     seen = set()
+    from_timeline = False
     for index, (route, direct) in enumerate(routes):
+        if from_timeline and direct:
+            break
         if index:
             delay(.45)
         try:
@@ -109,6 +147,8 @@ def collect(links, profiles, request=fetch, delay=time.sleep):
             for row in articles(request(route), direct):
                 if row["id"] not in seen:
                     seen.add(row["id"])
+                    if not direct:
+                        from_timeline = True
                     yield {"source": route, **row}
                     count += 1
                     if count == 3:
@@ -122,6 +162,12 @@ def collect(links, profiles, request=fetch, delay=time.sleep):
                 break
         except (OSError, ValueError, TypeError, AttributeError, RecursionError) as exc:
             yield {"source": route, "status": type(exc).__name__}
+
+
+def repository_refs():
+    for repo, sha, filename, license_id in COMPONENTS:
+        yield {"kind": "example", "license": license_id, "source":
+               f"https://github.com/{repo}/blob/{sha}/{filename}"}
 
 
 def serialize(row):
@@ -139,5 +185,8 @@ if __name__ == "__main__":
     args = cli.parse_args()
     if not args.posts and not args.design:
         cli.error("Provide public post URLs/IDs or --design")
+    if args.design:
+        for component in repository_refs():
+            print(serialize(component))
     for result in collect(args.posts, args.design):
         print(serialize(result))

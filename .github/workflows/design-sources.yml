@@ -7,7 +7,10 @@ on:
         type: string
         required: false
   push:
-    branches: [qa/sources-190]
+    paths:
+      - tools/design_sources.py
+      - tools/test_design_sources.py
+      - .github/workflows/design-sources.yml
 permissions:
   contents: read
 jobs:
@@ -20,13 +23,29 @@ jobs:
           persist-credentials: false
           sparse-checkout: tools
       - run: python3 tools/test_design_sources.py
-      - name: Read public design feeds
+      - name: Read public references into a separate text artifact
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/qa/sources-190'
         env:
           POST: ${{ inputs.post }}
         run: |
           set -euo pipefail
           if [[ -n "$POST" ]]; then
-            python3 tools/design_sources.py --design -- "$POST"
+            python3 tools/design_sources.py -- "$POST" > references.jsonl
           else
-            python3 tools/design_sources.py 2117955432438469085 2112245483464802700 1930705787544027305 1795920488797188525 1976703326139072655 2064082893169987690
+            python3 tools/design_sources.py --design > references.jsonl
           fi
+          python3 - <<'PY'
+          import json
+          rows = [json.loads(s) for s in open("references.jsonl")]
+          print("Public posts:", sum("excerpt" in row for row in rows))
+          print("Pinned examples:", sum(row.get("kind") == "example" for row in rows))
+          print("Unavailable or empty:", sum("status" in row for row in rows))
+          if not any("excerpt" in row for row in rows):
+              print("::warning::No public posts could be read. See the result status in references.jsonl.")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('references.jsonl') != ''
+        with:
+          name: design-references
+          path: references.jsonl
+          retention-days: 5

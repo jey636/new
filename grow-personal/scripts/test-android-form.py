@@ -39,8 +39,8 @@ def screen():
     deadline = time.monotonic() + 30
     diagnostic = ""
     while time.monotonic() < deadline:
-        device("rm", "-f", DEVICE_XML)
         try:
+            device("rm", "-f", DEVICE_XML)
             diagnostic = device("uiautomator", "dump", DEVICE_XML)
             if "dumped to" in diagnostic:
                 root = ElementTree.fromstring(command("exec-out", "cat", DEVICE_XML))
@@ -408,6 +408,10 @@ def test_experience():
     for label in ("近 7 天", "近 30 天", "今天"):
         press(text=label)
         assert locate(text=label).get("selected") == "true"
+    chart = locate(**row("专注时段图"))
+    x, y, r, b = map(int, re.findall(r"-?\d+", chart.get("bounds")))
+    device("input", "swipe", (x + r)//2, (y + b)//2, x + (r-x)*91//100, (y+b)//2, 360)
+    assert any("21:00–24:00 · 专注 " in n.get("text", "") for n in screen().iter("node"))
     screenshot("statistics.png")
     press(**row("查看专注明细"))
     locate(text="专注明细")
@@ -430,6 +434,15 @@ def install_fresh(apk):
     device("wm", "density", "340")
     device("input", "keyevent", "KEYCODE_WAKEUP")
     device("wm", "dismiss-keyguard")
+
+
+def switch_density(dpi):
+    # SwiftShader can lose the emulator when replacing live app surfaces.
+    device("am", "force-stop", PACKAGE)
+    device("wm", "density", dpi)
+    device("am", "start", "-W", "-n", PACKAGE + "/cn.grow.personal.Main")
+    locate(**row("新建待办"))
+    assert f"Override density: {dpi}" in device("wm", "density")
 
 
 def test_form(apk):
@@ -504,7 +517,7 @@ def test_form(apk):
     locate(**row("设为首项 " + second_task))
     assert task_values() == changed_with_date
     print("PLAN_CHECK cancel=clean date=local alarms=unchanged", flush=True)
-    device("wm", "density", "520")
+    switch_density(520)
     def button_bounds(node):
         return list(map(int, re.findall(r"-?\d+", node.get("bounds"))))
     reminder_bounds = button_bounds(locate(text="提醒"))
@@ -518,7 +531,7 @@ def test_form(apk):
         assert rect[3] - rect[1] >= 48 * 520 // 160 and rect[3] < 2400 - 80 * 520 // 160, rect
     screenshot("compact-actions.png")
     test_music()
-    device("wm", "density", "340")
+    switch_density(340)
     if Path("legacy.apk").is_file():
         test_experience()
     title = "Reading-" + uuid.uuid4().hex[:6]

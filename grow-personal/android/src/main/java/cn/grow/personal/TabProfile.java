@@ -87,7 +87,7 @@ public class TabProfile {
         CraftViews.attachPressScale(btnStudio);
 
         themeHead.setOnClickListener(v -> showThemeStudioSheet(m));
-        btnStudio.setMinHeight(m.dp(40));
+        btnStudio.setMinHeight(m.dp(44));
         btnStudio.setGravity(Gravity.CENTER);
         LinearLayout swRow = new LinearLayout(m);
         swRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -600,7 +600,7 @@ public class TabProfile {
         LinearLayout pLeft = new LinearLayout(m);
         pLeft.setOrientation(LinearLayout.VERTICAL);
         previewCard.addView(pLeft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        m.text(pLeft, "" + m.th.name, 14.5f, m.INK, true);
+        m.text(pLeft, m.th.name, 14.5f, m.INK, true);
         final TextView pSub = m.text(pLeft, m.liquidGlass ? "毛玻璃浓度 " + Store.getGlassOpacityPct(m) + "%" : "已关闭毛玻璃", 11.5f, m.MUTED, false);
         pSub.setPadding(0, m.dp(3), 0, 0);
 

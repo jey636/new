@@ -166,8 +166,9 @@ public class TabAnalytics {
         c5.addView(c5h);
         TextView t5 = m.text(c5h, "近 12 日趋势", 16, m.INK, true);
         t5.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView curveHint = m.text(c5, "轻点节点查看当日", 11.5f, m.MUTED, false);
+        TextView curveHint = m.text(c5, "点按或横滑，查看每天的专注时长", 12.5f, m.MUTED, false);
         CraftViews.TrendCurveChartView curve = new CraftViews.TrendCurveChartView(m, g.last12DaySec, g.last12DayLabels, m.ACCENT, m.MUTED, m.HAIRLINE);
+        curveHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         curve.setOnPick(msg -> { curveHint.setText(msg); curveHint.setTextColor(m.ACCENT); });
         c5.addView(curve, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m.dp(174)));
     }
@@ -283,8 +284,9 @@ public class TabAnalytics {
         c4.addView(c4h);
         TextView t4 = m.text(c4h, "专注时段分布", 16, m.INK, true);
         t4.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView barHint = m.text(c4, "轻点柱体查看时段", 11.5f, m.MUTED, false);
+        TextView barHint = m.text(c4, "点按或横滑，查看每个时段", 12.5f, m.MUTED, false);
         CraftViews.HourlyBarChartView bars = new CraftViews.HourlyBarChartView(m, g.hourlySec, m.ACCENT, m.RECESSED, m.MUTED, m.HAIRLINE);
+        barHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         bars.setOnPick(msg -> { barHint.setText(msg); barHint.setTextColor(m.ACCENT); });
         c4.addView(bars, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m.dp(170)));
 
@@ -1106,11 +1108,16 @@ public class TabAnalytics {
             Button expand = m.styledButton(footer, "展开全文", Color.TRANSPARENT, m.ACCENT, 0, 10, 9, 10, v -> {
                 boolean opening = !v.isSelected();
                 v.setSelected(opening);
+                paragraph.setTextSize((opening ? 18 : 16) * m.fontScale);
                 paragraph.setText(opening ? body : excerpt);
                 highlight(m, paragraph, query);
                 paragraph.setTextIsSelectable(opening);
                 paragraph.setOnClickListener(opening ? null : open);
                 ((Button)v).setText(opening ? "收起正文" : "展开全文");
+                if (opening) paragraph.post(() -> {
+                    if (paragraph.isAttachedToWindow() && card.getTop() > m.activeScroll.getScrollY())
+                        m.activeScroll.smoothScrollTo(0, card.getTop());
+                });
                 if (!opening) card.post(() -> {
                     if (card.isAttachedToWindow() && card.getTop() < m.activeScroll.getScrollY())
                         m.activeScroll.scrollTo(0, card.getTop());

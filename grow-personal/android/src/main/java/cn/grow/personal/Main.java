@@ -787,7 +787,7 @@ public class Main extends Activity {
             dockLabelsView[i] = null;
             if (dockLayout == 2 || (dockLayout == 1 && !on)) item.setContentDescription(dockLabels[idx]);
             item.setSelected(on);
-            item.setMinimumHeight(dp(46));
+            item.setMinimumHeight(dp(48));
             item.setOrientation(horizActive ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
             if (dockLayout == 2) item.setPadding(dp(4), dp(11), dp(4), dp(11));

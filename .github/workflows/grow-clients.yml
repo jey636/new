@@ -21,6 +21,11 @@ jobs:
           node-version: '22'
       - name: Run repo invariant linter
         run: node grow-personal/scripts/verify-repo.mjs
+      - name: Exercise chart scaling from seconds through multi-hour sessions
+        run: |
+          classes=$(mktemp -d)
+          javac -d "$classes" grow-personal/android/src/main/java/cn/grow/personal/ChartScale.java grow-personal/scripts/ChartScaleTest.java
+          java -cp "$classes" cn.grow.personal.ChartScaleTest
       - name: Run deadline-reminders unit tests
         run: node grow-personal/scripts/test-deadline-reminders.mjs
   android:
@@ -92,6 +97,7 @@ jobs:
           target: default
           arch: x86_64
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
           script: python3 grow-personal/scripts/test-android-${{ matrix.suite }}.py candidate/*.apk
       - uses: actions/upload-artifact@v4
         if: always()

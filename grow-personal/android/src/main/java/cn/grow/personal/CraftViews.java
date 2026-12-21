@@ -1662,8 +1662,83 @@ public class CraftViews {
         }
     }
 
-    /** Hourly Distribution Rounded Bar Chart (Video 00:45-00:53 "本月专注时段分布") */
-    static class HourlyBarChartView extends View {
+    // Let a vertical scroll pass through. Inspect a slot by tap, horizontal drag or keyboard.
+    abstract static class InspectableChart extends View {
+        private final int slop;
+        private float downX, downY;
+        private boolean dragging;
+        int selectedIdx = -1;
+        OnPick onPick;
+        void setOnPick(OnPick cb) { onPick = cb; }
+
+        InspectableChart(Context c) {
+            super(c);
+            slop = ViewConfiguration.get(c).getScaledTouchSlop();
+            setFocusable(true);
+            setClickable(true);
+        }
+
+        abstract int slot(float x);
+        abstract int count();
+        abstract String summary(int index);
+
+        private void pick(int i) {
+            if (i < 0 || i >= count() || i == selectedIdx) return;
+            selectedIdx = i;
+            String detail = summary(i);
+            setContentDescription(detail);
+            if (onPick != null) onPick.onPick(detail);
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            invalidate();
+        }
+
+        @Override public boolean performClick() {
+            super.performClick();
+            if (count() > 0) pick((selectedIdx + 1) % count());
+            return true;
+        }
+
+        @Override public boolean onKeyDown(int key, KeyEvent event) {
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                pick(selectedIdx < 0 ? 0 : selectedIdx + (key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1));
+                return true;
+            }
+            return super.onKeyDown(key, event);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    dragging = false;
+                    downX = event.getX();
+                    downY = event.getY();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    float dx = Math.abs(event.getX() - downX);
+                    float dy = Math.abs(event.getY() - downY);
+                    if (!dragging && dx > slop && dx > dy * 1.5f) {
+                        dragging = true;
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    if (dragging) pick(slot(event.getX()));
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (dragging || Math.abs(event.getY() - downY) <= slop) {
+                        pick(slot(event.getX()));
+                        super.performClick();
+                    }
+                    // fall through
+                case MotionEvent.ACTION_CANCEL:
+                    if (dragging) getParent().requestDisallowInterceptTouchEvent(false);
+                    dragging = false;
+                    return true;
+                default:
+                    return true;
+            }
+        }
+    }
+
+    static class HourlyBarChartView extends InspectableChart {
         static final String[] LABELS = {"0点", "3点", "6点", "9点", "12点", "15点", "18点", "21点"};
         final int[] buckets = new int[8];
         final int maxVal;
@@ -1674,12 +1749,9 @@ public class CraftViews {
         final RectF r = new RectF();
         float lastW = -1, lastH = -1;
         Shader barSh;
-        int selectedIdx = -1;
-        OnPick onPick;
+        final ChartScale scale;
         float reveal = 1f;
         ValueAnimator revealAnim;
-
-        void setOnPick(OnPick cb) { this.onPick = cb; }
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
@@ -1694,33 +1766,24 @@ public class CraftViews {
             super.onDetachedFromWindow();
         }
 
-        @Override public boolean onTouchEvent(MotionEvent ev) {
-            if (ev.getActionMasked() == MotionEvent.ACTION_UP && getWidth() > 0) {
-                float padL = getWidth() * 0.11f, padR = getWidth() * 0.03f;
-                float chartW = Math.max(1f, getWidth() - padL - padR);
-                int idx = Math.max(0, Math.min(7, (int) ((ev.getX() - padL) / (chartW / 8f))));
-                selectedIdx = idx;
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                invalidate();
-                if (onPick != null) {
-                    int h0 = idx * 3, h1 = h0 + 3;
-                    onPick.onPick(String.format(Locale.US, "%02d:00–%02d:00 · 专注 %s", h0, h1, Store.formatSeconds(buckets[idx])));
-                }
-                return true;
-            }
-            return ev.getActionMasked() == MotionEvent.ACTION_DOWN || super.onTouchEvent(ev);
+        @Override int count() { return buckets.length; }
+        @Override int slot(float x) {
+            float left = getWidth() * .15f;
+            float width = Math.max(1, getWidth() * .82f);
+            return Math.max(0, Math.min(7, (int)((x - left) * 8 / width)));
+        }
+        @Override String summary(int i) {
+            return String.format(Locale.US, "%02d:00–%02d:00 · 专注 %s", i * 3, i * 3 + 3, Store.formatSeconds(buckets[i]));
         }
 
         HourlyBarChartView(Context c, int[] hourly, int accent, int soft, int muted, int line) {
             super(c);
-            int mx = 30;
             if (hourly != null) {
-                for (int i = 0; i < 24 && i < hourly.length; i++) {
-                    buckets[i / 3] += hourly[i];
-                    if (buckets[i / 3] > mx) mx = buckets[i / 3];
-                }
+                for (int i = 0; i < 24 && i < hourly.length; i++) buckets[i / 3] += hourly[i];
             }
-            this.maxVal = mx;
+            scale = new ChartScale(buckets);
+            this.maxVal = scale.max;
+            setContentDescription("专注时段图");
             this.accent = accent; this.soft = soft; this.muted = muted; this.line = line;
             axisP.setColor(line);
             axisP.setStrokeWidth(1.5f);
@@ -1731,7 +1794,7 @@ public class CraftViews {
         @Override protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
-            float padL = w * 0.11f, padR = w * 0.03f, padT = h * 0.14f, padB = h * 0.22f;
+            float padL = w * 0.15f, padR = w * 0.03f, padT = h * 0.14f, padB = h * 0.22f;
             float chartW = w - padL - padR, chartH = h - padT - padB;
             if (w != lastW || h != lastH || barSh == null) {
                 lastW = w; lastH = h;
@@ -1743,8 +1806,7 @@ public class CraftViews {
             for (int g = 0; g <= 2; g++) {
                 float y = padT + chartH * (1f - g / 2f);
                 canvas.drawLine(padL, y, w - padR, y, axisP);
-                int val = Math.round(maxVal * g / 2f);
-                canvas.drawText(val + "m", padL - 10f, y + txtP.getTextSize() * 0.35f, txtP);
+                canvas.drawText(scale.labels[g], padL - 10f, y + txtP.getTextSize() * 0.35f, txtP);
             }
 
             float slotW = chartW / 8f;
@@ -1773,7 +1835,9 @@ public class CraftViews {
                 }
                 if (buckets[i] > 0) {
                     txtP.setColor(accent);
-                    canvas.drawText(timeLabel(buckets[i]), cx, r.top - 8f, txtP);
+                    String value = ChartScale.duration(buckets[i]);
+                    if (txtP.measureText(value) < slotW || i == selectedIdx)
+                        canvas.drawText(value, cx, r.top - 8f, txtP);
                 }
                 txtP.setColor(i == selectedIdx ? accent : muted);
                 canvas.drawText(LABELS[i], cx, h - 8f, txtP);
@@ -1783,7 +1847,7 @@ public class CraftViews {
     }
 
     /** Smooth Cubic Bezier Trend Curve Chart (Video 00:47 "年度/近期专注趋势", bounds-cached) */
-    static class TrendCurveChartView extends View {
+    static class TrendCurveChartView extends InspectableChart {
         final int[] vals;
         final String[] labels;
         final int maxVal;
@@ -1798,12 +1862,9 @@ public class CraftViews {
         float[] xs, ys;
         float lastW = -1, lastH = -1;
         Shader fillSh;
-        int selectedIdx = -1;
-        OnPick onPick;
+        final ChartScale scale;
         float reveal = 1f;
         ValueAnimator revealAnim;
-
-        void setOnPick(OnPick cb) { this.onPick = cb; }
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
@@ -1818,34 +1879,25 @@ public class CraftViews {
             super.onDetachedFromWindow();
         }
 
-        @Override public boolean onTouchEvent(MotionEvent ev) {
-            if (ev.getActionMasked() == MotionEvent.ACTION_UP && xs != null && xs.length >= 2) {
-                float x = ev.getX();
-                int best = 0;
-                float bestDist = Float.MAX_VALUE;
-                for (int i = 0; i < xs.length; i++) {
-                    float d = Math.abs(xs[i] - x);
-                    if (d < bestDist) { bestDist = d; best = i; }
-                }
-                selectedIdx = best;
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                invalidate();
-                if (onPick != null) {
-                    String lb = best < labels.length ? labels[best] : ("第" + (best + 1) + "天");
-                    onPick.onPick(lb + " · 专注 " + Store.formatSeconds(vals[best]));
-                }
-                return true;
-            }
-            return ev.getActionMasked() == MotionEvent.ACTION_DOWN || super.onTouchEvent(ev);
+        @Override int count() { return vals.length; }
+        @Override int slot(float x) {
+            int best = 0;
+            for (int i = 1; i < xs.length; i++)
+                if (Math.abs(xs[i] - x) < Math.abs(xs[best] - x)) best = i;
+            return best;
+        }
+        @Override String summary(int i) {
+            String day = i < labels.length ? labels[i] : ("第" + (i + 1) + "天");
+            return day + " · 专注 " + Store.formatSeconds(vals[i]);
         }
 
         TrendCurveChartView(Context c, int[] vals, String[] labels, int accent, int muted, int line) {
             super(c);
             this.vals = vals == null ? new int[0] : vals;
             this.labels = labels == null ? new String[0] : labels;
-            int mx = 30;
-            for (int v : this.vals) if (v > mx) mx = v;
-            this.maxVal = mx;
+            scale = new ChartScale(this.vals);
+            this.maxVal = scale.max;
+            setContentDescription("近十二日趋势图");
             this.xs = new float[this.vals.length];
             this.ys = new float[this.vals.length];
             this.accent = accent; this.muted = muted; this.line = line;
@@ -1864,7 +1916,7 @@ public class CraftViews {
         @Override protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0 || vals.length < 2) return;
-            float padL = w * 0.11f, padR = w * 0.04f, padT = h * 0.15f, padB = h * 0.22f;
+            float padL = w * 0.15f, padR = w * 0.08f, padT = h * 0.15f, padB = h * 0.22f;
             float chartW = w - padL - padR, chartH = h - padT - padB;
 
             if (w != lastW || h != lastH || fillSh == null) {
@@ -1892,7 +1944,7 @@ public class CraftViews {
             for (int g = 0; g <= 2; g++) {
                 float y = padT + chartH * (1f - g / 2f);
                 canvas.drawLine(padL, y, w - padR, y, axisP);
-                canvas.drawText(Math.round(maxVal * g / 2f) + "m", padL - 10f, y + txtP.getTextSize() * 0.35f, txtP);
+                canvas.drawText(scale.labels[g], padL - 10f, y + txtP.getTextSize() * 0.35f, txtP);
             }
 
             fillP.setShader(fillSh);
@@ -1917,7 +1969,9 @@ public class CraftViews {
                     dotP.setColor(accent);
                     canvas.drawCircle(xs[i], ys[i], 4.5f, dotP);
                     txtP.setColor(accent);
-                    canvas.drawText(timeLabel(vals[i]), xs[i], ys[i] - 12f, txtP);
+                    String value = ChartScale.duration(vals[i]);
+                    if (i == selectedIdx || (selectedIdx < 0 && txtP.measureText(value) < chartW / vals.length))
+                        canvas.drawText(value, xs[i], ys[i] - 12f, txtP);
                 }
                 if (i == 0 || i == vals.length - 1 || i % 3 == 0 || i == selectedIdx) {
                     if (i < labels.length) {
@@ -1998,16 +2052,15 @@ public class CraftViews {
             txtP.setColor(ink);
             txtP.setTypeface(Typeface.DEFAULT_BOLD);
             txtP.setTextSize(s * 0.17f);
-            canvas.drawText(timeLabel(total), w / 2f, h / 2f + s * 0.04f, txtP);
+            String duration = ChartScale.duration(total);
+            if (txtP.measureText(duration) > s * .5f)
+                txtP.setTextSize(txtP.getTextSize() * s * .5f / txtP.measureText(duration));
+            canvas.drawText(duration, w / 2f, h / 2f + s * 0.04f, txtP);
             txtP.setTypeface(Typeface.DEFAULT);
             txtP.setColor(muted);
             txtP.setTextSize(s * 0.10f);
             canvas.drawText("总专注", w / 2f, h / 2f + s * 0.17f, txtP);
         }
-    }
-
-    private static String timeLabel(int seconds) {
-        return seconds < 60 ? seconds + "s" : seconds / 60 + "m";
     }
 
     static int withAlpha(int color, int alpha) {

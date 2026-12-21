@@ -136,6 +136,14 @@ public class Store {
                 default: return key;
             } } catch (Exception e) { return AmbientAudio.DEFAULT_KEY; }
     }
+    static boolean saveDefaultSound(Context c, String key) {
+        SharedPreferences settings = settingsDb(c);
+        String previous = getAmbientSound(c);
+        if (settings.edit().putString("ambientSound", key).commit()) return true;
+        settings.edit().putString("ambientSound", previous).apply();
+        return false;
+    }
+
     static void setAmbientSound(Context c, String s) { settingsDb(c).edit().putString("ambientSound", s).apply(); }
 
     static String getCustomAudioUri(Context c) {

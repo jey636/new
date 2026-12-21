@@ -331,7 +331,10 @@ public class TabProfile {
         Button prv = m.styledButton(head, "试听", m.ACCENT_SOFT, m.ACCENT, 0, 12, 10, 8, null);
         prv.setMinimumHeight(m.dp(44));
         Button save = m.styledButton(head, "设为默认", m.ACCENT, m.ON_ACCENT, 0, 12, 10, 8, v -> {
-            Store.setAmbientSound(m, selected[0]);
+            if (!Store.saveDefaultSound(m, selected[0])) {
+                Toast.makeText(m, "未能保存默认音乐，请检查存储空间后重试", Toast.LENGTH_SHORT).show();
+                return;
+            }
             dialog.dismiss();
         });
         save.setMinimumHeight(m.dp(44));

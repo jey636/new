@@ -222,7 +222,12 @@ def test_experience():
     screenshot("music-library.png")
     press(text="设为默认")
     wait_for_music(False)
-    assert prefs("settings").find("string[@name='ambientSound']").text == "dream_culture"
+    press(**row("打开专注曲库"))
+    assert locate(**row("试听 梦境")).get("selected") == "true"
+    setting = prefs("settings").find("string[@name='ambientSound']").text
+    assert setting == "dream_culture", setting
+    device("input", "keyevent", "KEYCODE_BACK")
+    locate(**row("打开专注曲库"))
     print("MUSIC_LIBRARY_OK preview switch explicit_save", flush=True)
 
     press(text="手记")

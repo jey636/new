@@ -10,6 +10,12 @@ $dialog = '[void]$form.ShowDialog()'
 if ($body.Split([string[]]@($dialog), [StringSplitOptions]::None).Length -ne 2) { throw 'Expected one editor entry point' }
 $plannerProbe = @'
   $d.Show($form)
+  if($script:checkTomorrow){
+   if($st.dayKey -ne (NextPlanDay (TodayKey)) -or $tbFocus.Text -cne '读第二章'){throw 'Preview did not open tomorrow'}
+   $d.Close()
+   $d.Dispose()
+   return
+  }
   $tbFocus.Text='今天的计划'
   $tbRefl.Text=$longBody
   $btnTabDaily.PerformClick()
@@ -191,6 +197,33 @@ $probe = @'
    if((GetDailyPlan (NextPlanDay (TodayKey))).focus -cne '读第二章' -or (GetDailyPlan (TodayKey)).focus -cne '写提纲' -or @(Records).Count){throw 'Quick tomorrow changed today or tasks'}
    $quickLabel.PerformClick()
    $quickTitle.Clear()
+   if($agendaOpen.Text -notlike '读第二章*' -or $agendaOpen.Tag -ne (NextPlanDay (TodayKey))){throw 'Preview failed to follow saved date'}
+   $script:checkTomorrow=$true
+   $agendaOpen.PerformClick()
+   $script:checkTomorrow=$false
+   QuickKey 'Control, Shift, J'
+   if($quickHelp.Text -notlike 'Enter 记到明天*'){throw 'Tomorrow shortcut hint wrong'}
+   $quickPlanInput.Text='第二条'
+   QuickKey Enter
+   if($agendaOpen.Text -notlike '第二条*' -or (GetDailyPlan (TodayKey)).focus -cne '写提纲'){throw 'Enter did not follow selected day'}
+   QuickKey Escape
+   $agendaToday.PerformClick()
+   if($agendaOpen.Text -notlike '写提纲*'){throw 'Preview failed to switch back'}
+   $agendaTomorrow.PerformClick()
+   if($agendaOpen.Text -notlike '第二条*'){throw 'Preview failed to switch forward'}
+   $agendaToday.PerformClick()
+   if($agendaOpen.Right -gt $capRestLbl.Left -or $capRest.Bottom -gt $tFltPanel.Top){throw 'Agenda overlaps journal or filters'}
+   $capRestLbl.PerformClick()
+   if(!$capCard.Visible -or $capRest.Visible){throw 'Journal access lost'}
+   SetCaptureOpen $false
+   $sample=[pscustomobject]@{focus="第一行`n保留内容";blocks=@(
+    @{start='11:00';end='12:00';title='午饭'},
+    @{start='09:00';end='10:00';title='阅读'},
+    @{start='10:00';end='11:00';title='跳过';done=$true}
+   )}
+   if((AgendaPreview $sample 540) -notlike "保留内容*现在*阅读*11:00*午饭"){throw 'In-progress agenda or next missing'}
+   if((AgendaPreview $sample 600) -notlike "保留内容*接下来*11:00*午饭"){throw 'Ended or completed block included'}
+   if((AgendaPreview $sample -1) -notlike "保留内容*首项*09:00*阅读"){throw 'Future date uses current time'}
    Write-Host 'QUICK_PLAN_PASS'
    if(!$workspaceEdit.Visible -or $workspaceButtons[1].Tag.id -ne 'daily' -or (@(LoadWorkspace) -join ',') -ne 'dayPlanner,daily,newTask'){throw 'Old settings did not get workspace defaults'}
    $beforePrefs=[IO.File]::ReadAllText($setDb)

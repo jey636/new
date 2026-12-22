@@ -238,11 +238,11 @@ def workspace():
     ui.press(**ui.row("自定义工作台"))
     ui.press(text="计划优先")
     ui.press(text="应用布局")
-    assert top(ui.locate(text="每日计划 · 长期规划")) < top(ui.locate(text=task))
+    assert top(ui.locate(text="每日计划  ›")) < top(ui.locate(text=task))
     ui.press(**ui.row("自定义工作台"))
     ui.press(text="仅看任务")
     ui.press(text="取消")
-    ui.locate(text="每日计划 · 长期规划")
+    ui.locate(text="每日计划  ›")
     ui.press(**ui.row("自定义工作台"))
     ui.press(text="默认布局")
     ui.press(**ui.row("上移今日进度"))
@@ -259,7 +259,7 @@ def workspace():
     assert ui.locate(**ui.row("上移今日进度")).get("enabled") == "false"
     ui.press(text="仅看任务")
     ui.press(text="应用布局")
-    assert ui.find(ui.screen(), text="每日计划 · 长期规划") is None
+    assert ui.find(ui.screen(), text="每日计划  ›") is None
     ui.screenshot("workspace-minimal.png")
     ui.press(**ui.row("记录进展 " + task))
     ui.locate(text="进展 · 「" + task + "」")
@@ -295,7 +295,7 @@ def workspace():
     ui.press(**ui.row("自定义工作台"))
     ui.press(text="默认布局")
     ui.press(text="应用布局")
-    assert top(ui.locate(text="每日计划 · 长期规划")) > top(ui.locate(text=task))
+    assert top(ui.locate(text="每日计划  ›")) > top(ui.locate(text=task))
     assert {item["id"]: item for item in records("tasks")} == before
     print("WORKSPACE_OK presets cancel reorder pin restart history draft linked_note tasks_unchanged", flush=True)
 
@@ -463,7 +463,10 @@ def toolbox():
 
 
 def plan():
-    ui.press(text="每日计划 · 长期规划")
+    ui.press(**ui.row("自定义工作台"))
+    ui.press(text="计划优先")
+    ui.press(text="应用布局")
+    ui.press(text="每日计划  ›")
     ui.press(text="⤢ 全屏书写 ›")
     body = "StartWithReading\nOutlineThreeIdeas"
     write(body)
@@ -527,6 +530,20 @@ def plan():
     ui.device("input", "text", "NextDay")
     ui.dismiss_keyboard()
     ui.press(text="记到明天")
+    assert ui.locate(**ui.row("预览明天计划")).get("selected") == "true"
+    ui.locate(text="NextDay")
+    ui.press(text="记计划")
+    ui.locate(text="回车记到明天，已有计划会保留")
+    ui.dismiss_keyboard()
+    ui.press(text="关闭")
+    ui.press(**ui.row("查看明天规划"))
+    ui.locate(text="核心意图 · " + str(today + timedelta(days=1)))
+    ui.press(text="‹ 返回")
+    ui.press(**ui.row("预览今天计划"))
+    ui.locate(text="ReadAgain")
+    ui.locate(text="查看全部 3 行  ›")
+    assert ui.locate(**ui.row("预览今天计划")).get("selected") == "true"
+    ui.screenshot("agenda-preview.png")
     ui.locate(**ui.row("新建待办"))
     days = {p["date"]: p for p in records("daily_plans")}
     assert days[str(today)]["intention"] == body + "\nReadAgain"
@@ -578,6 +595,9 @@ def claim():
     assert {b[2] for b in pairs} == {t["id"] for t in added}
     assert any(p.get("intention") == "NextDay" and len(p["blocks"]) >= 2
                for p in records("daily_plans"))
+    ui.press(**ui.row("预览明天计划"))
+    ui.locate(text="NextDay")
+    ui.locate(text="首项  09:00")
     print("CLAIM_OK cancel=unchanged overlap=1 alternative=09:30 linked=2 restart=ok", flush=True)
 
 

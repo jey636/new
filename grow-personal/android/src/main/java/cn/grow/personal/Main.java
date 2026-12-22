@@ -45,6 +45,7 @@ public class Main extends Activity {
     LinearLayout page;
     int tab = 0; // 0=待办, 1=待办集, 2=统计, 3=手记, 4=我的
     int todoFilter = 0;
+    String previewDay = "";
     String deckTaskId = "";
     int deckIndex;
     int returnScroll = -1;

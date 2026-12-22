@@ -33,6 +33,7 @@ final class HomeLayout {
             }
         }
         for (Block b : Block.values()) if (!order.contains(b)) order.add(b);
+        if (saved == null && PlanCenter.hasAgenda(m)) first = Block.PLAN;
     }
 
     private String encode() {

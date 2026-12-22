@@ -1068,6 +1068,33 @@ function CombineAndroidVision($g){
  if($why){return $why}
  return $note
 }
+function AgendaPreview($plan,[int]$minute){
+ $body=[string]$plan.focus
+ if(!$body.Trim()){$body=[string]$plan.intention}
+ $lines=@($body.Trim() -split '[\r\n]+' | ForEach-Object {$_.Trim()} | Where-Object {$_})
+ $active=$null;$next=$null;$earliest=1441;$finish=1441;$count=0;$done=0
+ foreach($b in $plan.blocks){
+  if(!$b){continue}
+  $start=ClockToMin $b.start -1
+  $end=ClockToMin $b.end -1
+  if($start -lt 0 -or $end -le $start){continue}
+  $count++
+  if($b.done){$done++;continue}
+  if($start -le $minute -and $minute -lt $end -and $end -lt $finish){$active=$b;$finish=$end}
+  if($start -gt $minute -and $start -lt $earliest){$next=$b;$earliest=$start}
+ }
+ $headline=if($lines.Count){$lines[-1]}elseif($count){'时间块  ·  已完成 '+$done+' / '+$count}else{'打开每日计划  ›'}
+ $detail=if($active -and $next){"现在  $($active.title)    ·    $($next.start)  $($next.title)"}
+ elseif($active){"现在  $($active.title)    ·    $($active.end) 结束"}
+ elseif($next){$(if($minute -lt 0){'首项'}else{'接下来'})+"  $($next.start)  $($next.title)"}
+ elseif($count -gt $done){"还有 $($count-$done) 个时间块待回顾"}
+ elseif($count){'时间块已全部完成'}
+ elseif($lines.Count -gt 1){"共 $($lines.Count) 行  ·  查看全部  ›"}
+ elseif($lines.Count){'查看或编辑计划  ›'}
+ else{'写下重点，安排时间块'}
+ if($headline.Length -gt 23){$headline=($headline.Substring(0,22) -replace '[\uD800-\uDBFF]$','')+'…'}
+ return $headline+[Environment]::NewLine+$detail
+}
 function IsEmptyDailyPlan($dp){
  if($null -eq $dp){return $true}
  $f=if($dp.PSObject.Properties['focus'] -and $dp.focus){([string]$dp.focus).Trim()}elseif($dp.PSObject.Properties['intention'] -and $dp.intention){([string]$dp.intention).Trim()}else{''}
@@ -1514,9 +1541,15 @@ try{
   $quickPlanInput.Visible=$planning
   $quickDetails.Visible=!$planning -and [bool]$quickTitle.Text.Trim()
   $quickHelp.Visible=$planning -or !$quickTitle.Text.Trim()
+  $tomorrow=$planning -and $script:previewDay -eq (NextPlanDay (TodayKey))
+  if($tomorrow){
+   StyleBtn $quickEnd $C_CARD $C_ACCENT $null;StyleBtn $quickNext $C_ACCENT $C_ON_ACCENT $null
+  }else{
+   StyleBtn $quickEnd $C_ACCENT $C_ON_ACCENT $null;StyleBtn $quickNext $C_CARD $C_ACCENT $null
+  }
   if($planning){
    $quickEnd.Text='记到今天';$quickNext.Text='记到明天'
-   $quickHelp.Text="Enter 记到今天`r`nCtrl+Enter 记到明天"
+   $quickHelp.Text=if($tomorrow){"Enter 记到明天`r`n点「记到今天」改日期"}else{"Enter 记到今天`r`nCtrl+Enter 记到明天"}
    StyleBtn $quickPlan $C_ACCENT_SOFT $C_ACCENT $null
    StyleBtn $quickLabel $C_CANVAS $C_SUB $null
   }else{
@@ -1592,10 +1625,47 @@ try{
  })
  $tStats=AddCtrl $pnlToday Label '已完成 0 / 0' 578 26 118 22;$tStats.ForeColor=$C_ACCENT;$tStats.TextAlign='MiddleRight';$tStats.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
 
- # 1A. Home Direct Time-Segment Capture (Resting 40px strip <-> Expanded 126px lifted card)
- $capRest=New-Object Windows.Forms.Panel;$capRest.SetBounds(32,159,664,36);$capRest.BackColor=$C_REC;$capRest.Cursor=[Windows.Forms.Cursors]::Hand;$pnlToday.Controls.Add($capRest)
- $capRestLbl=AddCtrl $capRest Label '＋  随手记    记录进展、卡点或想法' 14 8 460 20;$capRestLbl.ForeColor=$C_MUTED;$capRestLbl.Cursor=[Windows.Forms.Cursors]::Hand
- $capRangeBadge=AddCtrl $capRest Label (FmtRange 30) 552 6 100 24;$capRangeBadge.BackColor=$C_CANVAS;$capRangeBadge.ForeColor=$C_SUB;$capRangeBadge.TextAlign='MiddleCenter';$capRangeBadge.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ # Daily agenda and journal share a row. The expanded journal replaces the row.
+ $capRest=AddCtrl $pnlToday Panel '' 32 159 664 58
+ $script:previewDay=''
+ $agendaToday=AddCtrl $capRest Button '今天' 4 7 56 44
+ $agendaTomorrow=AddCtrl $capRest Button '明天' 62 7 56 44
+ $agendaToday.AccessibleName='预览今天计划';$agendaTomorrow.AccessibleName='预览明天计划'
+ $agendaOpen=AddCtrl $capRest Button '' 124 3 389 52
+ $agendaOpen.TextAlign='MiddleLeft';$agendaOpen.Padding=New-Object Windows.Forms.Padding(8,0,4,0)
+ $agendaOpen.UseMnemonic=$false;$agendaOpen.AutoEllipsis=$true
+ $agendaOpen.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5,[Drawing.FontStyle]::Bold)
+ $capRestLbl=AddCtrl $capRest Button '＋ 写手记' 521 3 139 52
+ $capRestLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+ $agendaToday.Add_Click({$script:previewDay=TodayKey;SyncAgenda})
+ $agendaTomorrow.Add_Click({$script:previewDay=NextPlanDay (TodayKey);SyncAgenda})
+ $agendaOpen.Add_Click({ShowPlanCenterDialog 0 ([string]$agendaOpen.Tag)})
+ function SyncAgenda{
+  $todayKey=TodayKey
+  $nextKey=NextPlanDay $todayKey
+  $future=$script:previewDay -eq $nextKey
+  $key=if($future){$nextKey}else{$todayKey}
+  if($script:quickPlanning -and $agendaOpen.Tag -ne $key){SyncQuickEntry}
+  $agendaOpen.Tag=$key
+  $dayLabel=if($future){'明天'}else{'今天'}
+  foreach($tabButton in @($agendaToday,$agendaTomorrow)){
+   if(($tabButton -eq $agendaTomorrow) -eq $future){StyleBtn $tabButton $C_ACCENT $C_ON_ACCENT $null}
+   else{StyleBtn $tabButton $C_REC $C_SUB $null}
+  }
+  $agendaOpen.AccessibleName="查看$($dayLabel)规划"
+  try{
+   $plan=GetDailyPlan $key
+   $now=Get-Date
+   $minute=if($future){-1}else{$now.Hour*60+$now.Minute}
+   $preview=AgendaPreview $plan $minute
+   if($agendaOpen.Text -cne $preview){$agendaOpen.Text=$preview}
+   $agendaOpen.Enabled=$true
+  }catch{$agendaOpen.Text='计划读取失败，请检查本地备份';$agendaOpen.Enabled=$false}
+ }
+ function SyncJournalButton{
+  $caption=if($script:journalDone){"＋ 复盘 · $script:journalDone 项"}else{'＋ 写手记'}
+  $capRestLbl.Text=$caption+[Environment]::NewLine+(FmtRange $script:capMins)
+ }
 
  $capCard=New-Object Windows.Forms.Panel;$capCard.SetBounds(32,159,664,176);$capCard.BackColor=$C_CARD;$capCard.Visible=$false
  $capCard.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
@@ -2355,17 +2425,17 @@ try{
  # ---- UI Layout & Sync Functions ----
  function SyncCaptureUI{
   $capRest.Visible=!$script:capOpen;$capCard.Visible=$script:capOpen
-  $capRangeBadge.Text=FmtRange $script:capMins
+  SyncJournalButton
   $capTimeLbl.Text=(FmtRange $script:capMins)+" · 约 $($script:capMins) 分钟"
   foreach($mb in $capMoodBtns){
    if([string]$mb.Tag -eq $script:capMood){StyleBtn $mb $C_ACCENT_SOFT $C_ACCENT $null}
    else{StyleBtn $mb $C_REC $C_MUTED $null}
   }
   $capPhotoInfo.Text=if($script:capPhotos.Count -gt 0){"已附 $($script:capPhotos.Count) 张（点此预览）"}else{''}
-  $yOff=if($script:capOpen){140}else{0}
-  $tFltPanel.Top=205+$yOff
-  $tSep.Top=237+$yOff
-  $reviewPrevious.Top=243+$yOff
+  $bottom=if($script:capOpen){$capCard.Bottom}else{$capRest.Bottom}
+  $tFltPanel.Top=$bottom+10
+  $tSep.Top=$bottom+42
+  $reviewPrevious.Top=$bottom+48
   FitTaskList
  }
  function SetCaptureOpen([bool]$open){
@@ -2509,7 +2579,9 @@ try{
   $script:dayShown=$midnight
   $dayEnd=TicksToEpochMs ($midnight.AddDays(1).ToUniversalTime().Ticks)
   $todayCount=@($script:rows | Where-Object {$_.done -and [long]$_.completedAt -ge $dayStart -and [long]$_.completedAt -lt $dayEnd}).Count
-  $capRestLbl.Text=if($todayCount){"＋  今日复盘    已完成 $todayCount 项，顺手记一句关键进展"}else{'＋  随手记    记录进展、卡点或想法'}
+  $script:journalDone=$todayCount
+  SyncJournalButton
+  if(!$FilterOnly){SyncAgenda}
   $tPie.Invalidate()
   $nowTicks=[datetime]::UtcNow.Ticks
   $nowLocal=Get-Date
@@ -2629,7 +2701,6 @@ try{
   $quickPlanInput.BackColor=$C_CARD;$quickPlanInput.ForeColor=$C_INK
   SyncQuickEntry
   $quickTitle.BackColor=$C_CARD;$quickTitle.ForeColor=$C_INK
-  StyleBtn $quickEnd $C_ACCENT $C_ON_ACCENT $null;StyleBtn $quickNext $C_CARD $C_ACCENT $null
   StyleBtn $btnExportBk $C_CARD $C_SUB $null;StyleBtn $btnImportBk $C_CARD $C_SUB $null;StyleBtn $btnWorkAudit $C_CARD $C_ACCENT $null;StyleBtn $btnOpenDir $C_CARD $C_SUB $null;$sideStatus.ForeColor=$C_MUTED;$thLbl.ForeColor=$C_MUTED
   foreach($tb in $thBtns){
    if([string]$tb.Tag -eq $script:themeKey){StyleBtn $tb $C_ACCENT $C_ON_ACCENT $null}
@@ -2639,7 +2710,9 @@ try{
   foreach($p in @($pnlToday,$pnlPool,$pnlJournal,$tFltPanel)){$p.BackColor=$C_CANVAS}
   foreach($sep in @($tSep,$pSep,$jSep,$capSep)){$sep.BackColor=$C_LINE}
   $tH1.ForeColor=$C_INK;$tDate.ForeColor=$C_MUTED;$tStats.ForeColor=$C_ACCENT;$tPie.BackColor=$C_CANVAS
-  $capRest.BackColor=$C_REC;$capRestLbl.ForeColor=$C_MUTED;$capRangeBadge.BackColor=$C_CANVAS;$capRangeBadge.ForeColor=$C_SUB
+  $capRest.BackColor=$C_REC
+  StyleBtn $agendaOpen $C_CARD $C_INK $null
+  StyleBtn $capRestLbl $C_ACCENT_SOFT $C_ACCENT $null
   $capCard.BackColor=$C_CARD;$capTimeLbl.BackColor=$C_ACCENT_SOFT;$capTimeLbl.ForeColor=$C_ACCENT
   StyleBtn $capMinus $C_REC $C_SUB $null;StyleBtn $capPlus $C_REC $C_SUB $null;StyleBtn $capClose $C_CARD $C_MUTED $null
   $capInput.BackColor=$C_CARD;$capInput.ForeColor=$C_INK
@@ -3191,7 +3264,7 @@ try{
    SetStatus ("已导入 · 任务 $($plan.newTasks.Count) · 手记 $($plan.newExps.Count) · 每日计划 $($plan.newPlans.Count) · 目标 $($plan.newGoals.Count) · 提醒 $remCnt")
   }catch{Message $_.Exception.Message}
  })
- $capRest.Add_Click({SetCaptureOpen $true});$capRestLbl.Add_Click({SetCaptureOpen $true});$capRangeBadge.Add_Click({SetCaptureOpen $true})
+ $capRestLbl.Add_Click({SetCaptureOpen $true})
  $capClose.Add_Click({SetCaptureOpen $false})
  $capMinus.Add_Click({$script:capMins=[Math]::Max(15,$script:capMins-15);SyncCaptureUI})
  $capPlus.Add_Click({$script:capMins=[Math]::Min(180,$script:capMins+15);SyncCaptureUI})
@@ -3934,6 +4007,8 @@ try{
    if($next){$dateKey=NextPlanDay $dateKey}
    AddDailyIntention $dateKey $quickPlanInput.Text
    $quickPlanInput.Clear()
+   $script:previewDay=$dateKey
+   SyncAgenda
    SetStatus ("已记入 $dateKey 的计划   ·   Ctrl+G 查看每日计划")
   }catch{SetStatus '计划未能保存，输入已保留。';Message $_.Exception.Message}
  }
@@ -4006,9 +4081,9 @@ try{
   elseif($findTask.Focused -and $e.KeyCode -eq 'Escape'){$e.SuppressKeyPress=$true;$findTask.Clear();[void]$taskList.Focus()}
   elseif($findTask.Focused -and $e.KeyCode -eq 'Enter' -and $script:shown.Count){$e.SuppressKeyPress=$true;$taskList.SelectedIndex=0;[void]$taskList.Focus()}
   elseif($e.Control -and $e.KeyCode -eq 'P'){$e.SuppressKeyPress=$true;ShowDayPlanner}
-  elseif($e.Control -and $e.KeyCode -eq 'G'){$e.SuppressKeyPress=$true;ShowPlanCenterDialog 0}
+  elseif($e.Control -and $e.KeyCode -eq 'G'){$e.SuppressKeyPress=$true;ShowPlanCenterDialog 0 ([string]$agendaOpen.Tag)}
   elseif($e.Control -and $e.KeyCode -eq 'J'){$e.SuppressKeyPress=$true;FocusQuickEntry $e.Shift}
-  elseif($quickPlanInput.Focused -and $e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;SaveQuickEntry $e.Control}
+  elseif($quickPlanInput.Focused -and $e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;SaveQuickEntry ($e.Control -or $script:previewDay -eq (NextPlanDay (TodayKey)))}
   elseif($quickPlanInput.Focused -and $e.KeyCode -eq 'Escape'){$e.SuppressKeyPress=$true;FocusQuickEntry $false}
   elseif($quickTitle.Focused -and $e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;SaveQuickTask $e.Control}
   elseif($quickTitle.Focused -and $e.KeyCode -eq 'Escape'){$e.SuppressKeyPress=$true;[void]$side.SelectNextControl($quickTitle,$false,$true,$true,$true)}
@@ -4322,11 +4397,12 @@ try{
   [void]$d.ShowDialog($form)
   $d.Dispose()
  }
- function ShowPlanCenterDialog([int]$initialTab=0){
+ function ShowPlanCenterDialog([int]$initialTab=0,[string]$initialDate=''){
+  if(!$initialDate){$initialDate=TodayKey}
   $d=New-Object Windows.Forms.Form
   $d.Text='每日计划与长期规划工作台';$d.ClientSize=New-Object Drawing.Size(860,620);$d.MinimumSize=New-Object Drawing.Size(760,540)
   $d.StartPosition='CenterParent';$d.BackColor=$C_CANVAS;$d.ForeColor=$C_INK;$d.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
-  $st=@{mode=$initialTab;dayKey=(TodayKey);horizon='全部';blocks=@();goals=@()}
+  $st=@{mode=$initialTab;dayKey=$initialDate;horizon='全部';blocks=@();goals=@()}
   $btnTabDaily=AddCtrl $d Button '每日计划时间块' 22 16 146 34
   $btnTabGoals=AddCtrl $d Button '长期规划蓝图' 176 16 146 34
   $btnPcAudit=AddCtrl $d Button '一周工作对照' 330 16 132 34;StyleBtn $btnPcAudit $C_REC $C_ACCENT $null
@@ -4384,7 +4460,8 @@ try{
   function RenderDaily{
    $dp=GetDailyPlan $st.dayKey
    $lblDay.Text=$st.dayKey
-   $tbFocus.Text=([string]$dp.focus -replace '\r\n?|\n',"`r`n")
+   $focusValue=if(([string]$dp.focus).Trim()){$dp.focus}else{$dp.intention}
+    $tbFocus.Text=([string]$focusValue -replace '\r\n?|\n',"`r`n")
    $tbRefl.Text=([string]$dp.reflection -replace '\r\n?|\n',"`r`n")
    $st.blocks=@($dp.blocks|Sort-Object @{Expression={ClockToMin ([string]$_.start) 540}})
    $gMap=@{};foreach($gg in @(LoadLongGoals)){if($gg.id){$gMap[[string]$gg.id]=[string]$gg.title}}
@@ -4602,7 +4679,9 @@ try{
   })
   SyncPcTab
   [void]$d.ShowDialog($form)
+  if($st.mode -eq 0){$script:previewDay=$st.dayKey}
   $d.Dispose()
+  SyncAgenda
  }
  function ShowColleagueSheetDialog($owner=$form){
   $sd=New-Object Windows.Forms.Form
@@ -4751,11 +4830,11 @@ try{
   $ctrl.Anchor='Top,Bottom,Left,Right'
  }
  foreach($ctrl in @($statusLine,$actBar,$pActBar,$jActBar,$doneBanner)){$ctrl.Anchor='Bottom,Left,Right'}
- foreach($ctrl in @($planTime,$tPie,$tStats,$capRangeBadge,$capClose,$capExpandBtn,$capSave,$focusMusic,$focus15,$focus25,$focus45,$focusToggle,$focusEnd,$focusDrop,$findClear,
+ foreach($ctrl in @($planTime,$tPie,$tStats,$capRestLbl,$capClose,$capExpandBtn,$capSave,$focusMusic,$focus15,$focus25,$focus45,$focusToggle,$focusEnd,$focusDrop,$findClear,
    $actEdit,$actDel,$actDone,$actToExp,$doneBannerNext,$doneBannerWrite,$doneBannerUndo,$doneBannerDismiss,$pWorkAuditBtn,$pAddTpl,$pClaimDay,$pClaimEve,$jReflBtn,$jNewBtn,$jDelBtn,$jEditBtn,$jRead)){
   $ctrl.Anchor='Top,Right'
  }
- foreach($ctrl in @($capRest,$capRestLbl,$capCard,$capInput,$capSep,$focusStrip,$focusTitle,$focusNext,$focusKicker,$tFltPanel,$findTask,$tSep,$reviewPrevious,
+ foreach($ctrl in @($capRest,$agendaOpen,$capCard,$capInput,$capSep,$focusStrip,$focusTitle,$focusNext,$focusKicker,$tFltPanel,$findTask,$tSep,$reviewPrevious,
    $doneBannerLbl,$pSep,$jSep,$jSearchBox,$jEmpty)){$ctrl.Anchor='Top,Left,Right'}
  $tEmpty.Anchor='Left,Right'
  $script:exps=@(LoadExperiences)
@@ -4769,7 +4848,7 @@ try{
   if($script:tab -ne 'today'){return}
   $nowTicks=[datetime]::UtcNow.Ticks
   $n=@($script:rows|Where-Object {IsTaskOverdue $_ $nowTicks}).Count
-  if($n -ne $script:lastOverdueCount -or $script:dayShown -ne (Get-Date).Date){RefreshToday}else{$taskList.Invalidate()}
+  if($n -ne $script:lastOverdueCount -or $script:dayShown -ne (Get-Date).Date){RefreshToday}else{SyncAgenda;$taskList.Invalidate()}
  })
  $deadlineTimer.Start()
  $form.Add_FormClosing({

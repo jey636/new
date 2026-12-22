@@ -154,6 +154,7 @@ public class TabTodo {
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     m.justCompleted = null;
                     m.todoFilter = on ? 0 : fi;
+                    if (m.todoFilter == TaskQueue.TODAY) m.previewDay = today;
                     m.deckTaskId = "";
                     m.deckIndex = 0;
                     m.activeScroll.scrollTo(0, 0);

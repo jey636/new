@@ -116,6 +116,11 @@ final class QuickCapture {
     }
 
     static void dailyPlan(Main m) {
+        boolean tomorrow = m.tab == 0 && Store.shiftDate(Store.todayDate(), 1).equals(m.previewDay);
+        dailyPlan(m, tomorrow);
+    }
+
+    static void dailyPlan(Main m, boolean nextDay) {
         SharedPreferences drafts = m.getSharedPreferences("capture_drafts", 0);
         String key = "daily-plan";
         LinearLayout box = new LinearLayout(m);
@@ -144,11 +149,17 @@ final class QuickCapture {
         input.setText(drafts.getString(key, ""));
         input.setSelection(input.length());
         box.addView(input, m.vParams(4, 10));
-        TextView hint = m.text(box, "回车记到今天，已有计划会保留", 13, m.SUB, false);
+        TextView hint = m.text(box, nextDay ? "回车记到明天，已有计划会保留" : "回车记到今天，已有计划会保留", 13, m.SUB, false);
         LinearLayout actions = new LinearLayout(m);
         box.addView(actions, m.vParams(12, 0));
         Button today = m.styledButton(actions, "记到今天", m.ACCENT, m.ON_ACCENT, 0, 14, 4, 10, null);
         Button tomorrow = m.styledButton(actions, "记到明天", m.ACCENT_SOFT, m.ACCENT, 0, 14, 4, 10, null);
+        if (nextDay) {
+            today.setBackground(m.ripple(m.ACCENT_SOFT, 0, 14, 0x1A808080));
+            today.setTextColor(m.ACCENT);
+            tomorrow.setBackground(m.ripple(m.ACCENT, 0, 14, 0x1A808080));
+            tomorrow.setTextColor(m.ON_ACCENT);
+        }
         Button review = m.styledButton(box, "查看计划", m.RECESSED, m.ACCENT, 0, 14, 8, 10, null);
         review.setLayoutParams(m.vParams(8, 0));
         review.setMinimumHeight(m.dp(48));
@@ -182,6 +193,7 @@ final class QuickCapture {
                 tomorrow.setEnabled(false);
                 drafts.edit().remove(key).apply();
                 dialog.dismiss();
+                m.previewDay = date;
                 m.home();
                 m.note("已记入" + label + "的计划 · " + date.substring(5));
             });
@@ -198,7 +210,7 @@ final class QuickCapture {
             if (action != EditorInfo.IME_ACTION_DONE && (event == null || event.getKeyCode() != KeyEvent.KEYCODE_ENTER)) return false;
             if (event != null && (event.getAction() != KeyEvent.ACTION_DOWN || event.getRepeatCount() > 0)) return true;
             if (android.view.inputmethod.BaseInputConnection.getComposingSpanStart(input.getText()) >= 0) return false;
-            return today.performClick();
+            return (nextDay ? tomorrow : today).performClick();
         });
         if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);

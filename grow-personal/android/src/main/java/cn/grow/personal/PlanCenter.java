@@ -58,96 +58,157 @@ public class PlanCenter {
         return "进行中";
     }
 
-    /** Compact dual-zone editorial summary card rendered on Tab 0 (待办) */
+    private static String planText(JSONObject plan) {
+        String text = plan.optString("intention", "").trim();
+        return text.isEmpty() ? plan.optString("focus", "").trim() : text;
+    }
+
+    static boolean hasAgenda(Main m) {
+        String date = Store.todayDate();
+        for (int day = 0; day < 2; day++) {
+            JSONObject plan = Store.loadDailyPlan(m, Store.shiftDate(date, day));
+            JSONArray blocks = plan.optJSONArray("blocks");
+            if (!planText(plan).isEmpty() || (blocks != null && blocks.length() > 0)) return true;
+        }
+        return false;
+    }
+
+    private static void previewLine(Main m, LinearLayout parent, String label, String value, boolean current) {
+        LinearLayout row = new LinearLayout(m);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        View mark = new View(m);
+        mark.setBackground(m.round(current ? m.ACCENT : m.ELEVATED, m.ACCENT, 4));
+        LinearLayout.LayoutParams dot = new LinearLayout.LayoutParams(m.dp(8), m.dp(8));
+        dot.rightMargin = m.dp(7);
+        row.addView(mark, dot);
+        TextView rail = m.text(row, label, 12, current ? m.ACCENT : m.SUB, true);
+        rail.setFontFeatureSettings("tnum");
+        rail.setPadding(0, 0, m.dp(10), 0);
+        TextView title = m.text(row, value, 14, m.INK, current);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        parent.addView(row, m.vParams(4, 2));
+    }
+
+    private static void drawAgenda(Main m, LinearLayout body, String date, boolean tomorrow) {
+        JSONObject plan = Store.loadDailyPlan(m, date);
+        JSONArray blocks = plan.optJSONArray("blocks");
+        Calendar now = Calendar.getInstance();
+        int minute = tomorrow ? -1 : now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
+        JSONObject active = null, next = null;
+        int total = 0, done = 0;
+        for (int i = 0; blocks != null && i < blocks.length(); i++) {
+            JSONObject b = blocks.optJSONObject(i);
+            if (b == null) continue;
+            int start = b.optInt("startMin", -1), end = b.optInt("endMin", -1);
+            if (start < 0 || end <= start || end > 1440) continue;
+            total++;
+            if (b.optBoolean("done")) { done++; continue; }
+            if (start <= minute && minute < end && (active == null || end < active.optInt("endMin"))) active = b;
+            if (start > minute && (next == null || start < next.optInt("startMin"))) next = b;
+        }
+        String text = planText(plan);
+        List<Object> signature = Arrays.asList(date, total, done, String.valueOf(active), String.valueOf(next), text);
+        if (signature.equals(body.getTag())) return;
+        body.setTag(signature);
+        body.removeAllViews();
+        if (!text.isEmpty()) {
+            String[] lines = text.split("[\\r\\n]+");
+            for (int i = Math.max(0, lines.length - 2); i < lines.length; i++) {
+                TextView line = m.text(body, lines[i].trim(), i == lines.length - 1 ? 16 : 14, m.INK, i == lines.length - 1);
+                line.setMaxLines(lines.length == 1 ? 2 : 1);
+                line.setEllipsize(TextUtils.TruncateAt.END);
+                line.setPadding(0, m.dp(2), 0, m.dp(3));
+            }
+            if (lines.length > 2) m.text(body, "查看全部 " + lines.length + " 行  ›", 12, m.ACCENT, false);
+        }
+        if (active != null) previewLine(m, body, "现在  至 " + ScheduleConflict.formatMinOfDay(active.optInt("endMin")), active.optString("title"), true);
+        if (next != null) previewLine(m, body, (tomorrow ? "首项  " : "接下来  ") + ScheduleConflict.formatMinOfDay(next.optInt("startMin")), next.optString("title"), false);
+        if (total > 0 && active == null && next == null) {
+            m.text(body, done == total ? "✓  已完成全部 " + total + " 个时间块" : "还有 " + (total - done) + " 个时间块待回顾", 13, m.ACCENT, true);
+        }
+        if (total == 0 && text.isEmpty()) {
+            m.text(body, tomorrow ? "明天想先做什么？" : "今天想先做什么？", 15, m.INK, true);
+            m.text(body, "写一句计划  ›", 12, m.ACCENT, false);
+        }
+        boolean empty = total == 0 && text.isEmpty();
+        String day = tomorrow ? "明天" : "今天";
+        body.setContentDescription((empty ? "快记" : "查看") + day + "规划");
+        body.setOnClickListener(v -> {
+            if (empty) QuickCapture.dailyPlan(m, tomorrow);
+            else open(m, 0, date);
+        });
+    }
+
     static View buildHomePreviewCard(Main m) {
-        String today = Store.todayDate();
-        JSONObject dp = Store.loadDailyPlan(m, today);
-        JSONArray blocks = dp.optJSONArray("blocks");
-        int totalBlocks = blocks == null ? 0 : blocks.length();
-        int doneBlocks = 0;
-        JSONObject activeNowBlock = null;
-        JSONObject nextBlock = null;
-        Calendar nowCal = Calendar.getInstance();
-        int nowMin = nowCal.get(Calendar.HOUR_OF_DAY) * 60 + nowCal.get(Calendar.MINUTE);
-        if (blocks != null) {
-            for (int i = 0; i < blocks.length(); i++) {
-                JSONObject b = blocks.optJSONObject(i);
-                if (b == null) continue;
-                if (b.optBoolean("done", false)) {
-                    doneBlocks++;
-                } else {
-                    int s = b.optInt("startMin", 0), e = b.optInt("endMin", 0);
-                    if (activeNowBlock == null && nowMin >= s && nowMin < e) activeNowBlock = b;
-                    if (s > nowMin && (nextBlock == null || s < nextBlock.optInt("startMin"))) nextBlock = b;
-                }
-            }
-        }
-        JSONObject focusBlk = activeNowBlock != null ? activeNowBlock : nextBlock;
-        String intention = dp.optString("intention", "").trim();
-
-        ArrayList<JSONObject> goals = Store.loadLongGoals(m);
         JSONObject topGoal = null;
-        int activeGoalCount = 0;
-        for (JSONObject g : goals) {
-            if ("active".equals(Store.goalStatus(g))) {
-                activeGoalCount++;
-                if (topGoal == null) topGoal = g;
-            }
+        for (JSONObject g : Store.loadLongGoals(m)) {
+            if ("active".equals(Store.goalStatus(g))) { topGoal = g; break; }
         }
-
         LinearLayout card = new LinearLayout(m);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
-        card.setPadding(m.dp(15), m.dp(12), m.dp(15), m.dp(12));
+        card.setPadding(m.dp(12), m.dp(6), m.dp(12), m.dp(8));
         CraftViews.applyTintedShadow(card, m.th, 2);
-        card.setContentDescription("每日计划与长期规划");
-
-        // Zone 1: Daily Plan preview (taps open Daily Plan mode=0)
-        LinearLayout dailyZone = new LinearLayout(m);
-        dailyZone.setOrientation(LinearLayout.VERTICAL);
-        CraftViews.attachPressScale(dailyZone);
-        dailyZone.setMinimumHeight(m.dp(44));
-        dailyZone.setGravity(Gravity.CENTER_VERTICAL);
-        dailyZone.setOnClickListener(v -> open(m, 0));
-        card.setOnClickListener(v -> open(m, 0));
-
         LinearLayout head = new LinearLayout(m);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView lbl = m.text(activeNowBlock != null ? "● 正在进行 · 每日计划" : "每日计划 · 长期规划", 12.5f, m.ACCENT, true);
-        head.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        String badge = totalBlocks > 0
-            ? String.format(Locale.US, "今日 %d/%d 块 · 规划 %d ›", doneBlocks, totalBlocks, activeGoalCount)
-            : (activeGoalCount > 0 ? String.format(Locale.US, "长期规划 %d 项 ›", activeGoalCount) : "开启规划 ›");
-        int activeGoalsTarget = totalBlocks == 0 && activeGoalCount > 0 ? 1 : 0;
-        TextView cta = m.text(badge, 12, m.SUB, false);
-        cta.setFontFeatureSettings("tnum");
-        cta.setMinHeight(m.dp(44));
-        cta.setGravity(Gravity.CENTER_VERTICAL);
-        cta.setOnClickListener(v -> open(m, activeGoalsTarget));
-        head.addView(cta);
-        dailyZone.addView(head);
-
-        String dailyText;
-        if (focusBlk != null) {
-            dailyText = ScheduleConflict.formatMinOfDay(focusBlk.optInt("startMin")) + "–"
-                + ScheduleConflict.formatMinOfDay(focusBlk.optInt("endMin")) + "  " + focusBlk.optString("title");
-        } else if (!intention.isEmpty()) {
-            dailyText = "今日意图：" + intention;
-        } else if (totalBlocks > doneBlocks) {
-            dailyText = "还有 " + (totalBlocks - doneBlocks) + " 个时间块待回顾";
-        } else if (totalBlocks > 0) {
-            dailyText = "今日 " + totalBlocks + " 个计划时间块已全部完成";
-        } else {
-            dailyText = "";
+        card.addView(head, m.vParams(0, 4));
+        LinearLayout body = new LinearLayout(m);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(m.dp(12), m.dp(8), m.dp(8), m.dp(8));
+        body.setGravity(Gravity.CENTER_VERTICAL);
+        body.setMinimumHeight(m.dp(56));
+        body.setBackground(m.ripple(m.ACCENT_SOFT, 0, 13, 0x16808080));
+        card.addView(body, m.vParams(0, 0));
+        String today = Store.todayDate(), tomorrow = Store.shiftDate(today, 1);
+        Button[] days = new Button[2];
+        for (int i = 0; i < days.length; i++) {
+            days[i] = m.styledButton(head, i == 0 ? "今天" : "明天", 0, m.INK, 0, 12, 10, 8, null);
+            days[i].setContentDescription(i == 0 ? "预览今天计划" : "预览明天计划");
+            days[i].setMinimumHeight(m.dp(48));
         }
-        TextView tvDaily = m.text(dailyText, 13.5f, (focusBlk != null || !intention.isEmpty()) ? m.INK : m.SUB, focusBlk != null);
-        tvDaily.setMaxLines(1);
-        tvDaily.setEllipsize(TextUtils.TruncateAt.END);
-        tvDaily.setFontFeatureSettings("tnum");
-        if (!dailyText.isEmpty()) dailyZone.addView(tvDaily, m.vParams(6, 0));
-        card.addView(dailyZone);
-
-        // Zone 2: Long-Term Goal preview (taps jump straight to Long-Term Goals mode=1)
+        Button more = m.styledButton(head, "每日计划  ›", 0, m.ACCENT, 0, 12, 6, 8, null);
+        more.setMinimumHeight(m.dp(48));
+        more.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        more.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        Runnable refresh = () -> {
+            boolean future = tomorrow.equals(m.previewDay);
+            String date = future ? tomorrow : today;
+            for (int i = 0; i < days.length; i++) {
+                boolean selected = (i == 1) == future;
+                days[i].setSelected(selected);
+                days[i].setTextColor(selected ? m.ON_ACCENT : m.SUB);
+                days[i].setBackground(m.ripple(selected ? m.ACCENT : 0, 0, 12, 0x20808080));
+            }
+            more.setContentDescription("打开每日计划 " + date);
+            more.setOnClickListener(v -> open(m, 0, date));
+            drawAgenda(m, body, date, future);
+        };
+        days[0].setOnClickListener(v -> { m.previewDay = today; refresh.run(); });
+        days[1].setOnClickListener(v -> { m.previewDay = tomorrow; refresh.run(); });
+        refresh.run();
+        body.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            final Runnable tick = new Runnable() {
+                public void run() {
+                    if (!body.isAttachedToWindow()) return;
+                    if (body.isShown() && body.hasWindowFocus() && !tomorrow.equals(m.previewDay)) {
+                        drawAgenda(m, body, today, false);
+                    }
+                    body.postDelayed(this, 60000L - System.currentTimeMillis() % 60000L);
+                }
+            };
+            public void onViewAttachedToWindow(View v) {
+                v.postDelayed(tick, 60000L - System.currentTimeMillis() % 60000L);
+            }
+            public void onViewDetachedFromWindow(View v) { v.removeCallbacks(tick); }
+        });
+        if (topGoal == null) {
+            TextView goal = m.text(card, "长期规划  ›", 13, m.SUB, true);
+            goal.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+            goal.setMinHeight(m.dp(48));
+            goal.setOnClickListener(v -> open(m, 1));
+        }
         if (topGoal != null) {
             View midHair = new View(m);
             midHair.setBackgroundColor(m.HAIRLINE);
@@ -159,9 +220,10 @@ public class PlanCenter {
             LinearLayout goalZone = new LinearLayout(m);
             goalZone.setOrientation(LinearLayout.VERTICAL);
             CraftViews.attachPressScale(goalZone);
-            goalZone.setMinimumHeight(m.dp(44));
+            goalZone.setMinimumHeight(m.dp(48));
             goalZone.setGravity(Gravity.CENTER_VERTICAL);
             goalZone.setOnClickListener(v -> open(m, 1));
+            goalZone.setContentDescription("长期规划 " + topGoal.optString("title"));
 
             int pct = Store.computeGoalProgressPct(topGoal);
             LinearLayout gRow = new LinearLayout(m);
@@ -305,6 +367,7 @@ public class PlanCenter {
         renderRef[0].run();
         dlg.setContentView(root);
         dlg.setOnDismissListener(d -> {
+            if (mode[0] == 0 && m.tab == 0) m.previewDay = selDate[0];
             if (!m.isFinishing() && !m.isDestroyed()) m.home();
         });
         m.trackDialog(dlg);
@@ -430,7 +493,7 @@ public class PlanCenter {
         iHead.addView(m.text("⤢ 全屏书写 ›", 11.5f, m.MUTED, false));
         intentCard.addView(iHead);
 
-        String intention = dp.optString("intention", "").trim();
+        String intention = planText(dp);
         TextView tvIntent = m.text(intention.isEmpty() ? "轻点这里，在舒展纸页上写下这一天最重要的方向与节奏…" : intention,
             14.5f, intention.isEmpty() ? m.MUTED : m.INK, !intention.isEmpty());
         tvIntent.setLineSpacing(m.dp(3), 1.25f);
@@ -442,12 +505,13 @@ public class PlanCenter {
             cfg.saveLabel = "保存意图";
             cfg.subtitle = "用几句话定下这一天的重心，不用被小方格束缚。";
             cfg.bodyHint = "例如：\n1. 今天最值得专注推进的一件事是什么？\n2. 希望保持怎样的身心节奏？\n3. 有哪些可以放心放下的杂事？";
-            cfg.initialBody = dp.optString("intention", "");
+            cfg.initialBody = dp.optString("intention", "").trim().isEmpty() ? planText(dp) : dp.optString("intention");
             cfg.quickPrompts = new String[]{"今日核心", "重要三件事", "留白提醒", "身心状态"};
             cfg.draftKey = "plan_intent_" + selDate[0];
             SpaciousWriter.open(m, m.th, m.fontScale, cfg, (tOut, bOut) -> {
                 try {
                     dp.put("intention", bOut);
+                    if (dp.has("focus")) dp.put("focus", bOut);
                     if (!Store.saveDailyPlan(m, dp)) { m.note("未能保存每日计划"); return; }
                     m.note("已保存每日意图");
                     onRefresh.run();

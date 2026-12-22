@@ -928,7 +928,7 @@ public class Store {
         return saveDailyPlans(c, plan);
     }
 
-    private static boolean validPlanDate(String date) {
+    static boolean validPlanDate(String date) {
         return date != null && date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")
             && date.equals(shiftDate(date, 0));
     }

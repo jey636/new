@@ -435,6 +435,72 @@ public class PlanCenter {
         rebuild[0].run();
     }
 
+    private static void pickPlanTasks(Main m, String day, String text, Button opener) {
+        List<String> choices = TaskQueue.planChoices(m, day, text);
+        LinearLayout sheet = new LinearLayout(m);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(m.dp(16), 0, m.dp(16), m.dp(16));
+        android.app.AlertDialog dialog = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sheet, true, true);
+        m.text(sheet, "选出要做的事", 19, m.INK, true);
+        m.text(sheet, day + "  ·  保留原文，不设提醒", 13, m.SUB, false).setPadding(0, m.dp(5), 0, m.dp(6));
+        TextView hint = m.text(sheet, choices.isEmpty() ? "没有可加入的行。当天同名待办和超过 100 字的行已跳过。"
+            : "每行一项，已跳过重复和超过 100 字的行", 12, m.SUB, false);
+        hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        ListView list = new ListView(m);
+        list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
+        list.setDividerHeight(0);
+        list.setAdapter(new ArrayAdapter<String>(m, android.R.layout.simple_list_item_multiple_choice, choices) {
+            @Override public View getView(int index, View recycled, ViewGroup parent) {
+                CheckedTextView row = (CheckedTextView) super.getView(index, recycled, parent);
+                row.setTextColor(m.INK);
+                row.setTextSize(15 * m.fontScale);
+                row.setSingleLine(false);
+                row.setMinimumHeight(m.dp(52));
+                row.setCheckMarkTintList(android.content.res.ColorStateList.valueOf(m.ACCENT));
+                row.setPadding(m.dp(6), m.dp(8), m.dp(6), m.dp(8));
+                return row;
+            }
+        });
+        int height = Math.min(m.getResources().getConfiguration().screenHeightDp / 2, Math.min(5, choices.size()) * 72);
+        sheet.addView(list, new LinearLayout.LayoutParams(-1, m.dp(height), 1f));
+        LinearLayout footer = new LinearLayout(m);
+        sheet.addView(footer, m.vParams(10, 0));
+        Button cancel = m.styledButton(footer, choices.isEmpty() ? "知道了" : "取消", m.RECESSED, m.INK, 0, 14, 16, 10, v -> dialog.dismiss());
+        cancel.setMinimumHeight(m.dp(48));
+        if (!choices.isEmpty()) {
+            Button add = m.styledButton(footer, "请选择计划", m.ACCENT, m.ON_ACCENT, 0, 14, 8, 10, null);
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -2, 1);
+            size.leftMargin = m.dp(8);
+            add.setLayoutParams(size);
+            add.setMinimumHeight(m.dp(48));
+            add.setEnabled(false);
+            add.setAlpha(0.5f);
+            list.setOnItemClickListener((parent, row, i, id) -> {
+                int count = list.getCheckedItemCount();
+                add.setEnabled(count > 0);
+                add.setAlpha(count > 0 ? 1f : 0.5f);
+                add.setText(count > 0 ? "加入 " + count + " 项待办" : "请选择计划");
+            });
+            add.setOnClickListener(v -> {
+                if (!dialog.isShowing() || !v.isEnabled()) return;
+                v.setEnabled(false);
+                List<String> selected = new ArrayList<>();
+                for (int i = 0; i < choices.size(); i++) if (list.isItemChecked(i)) selected.add(choices.get(i));
+                try {
+                    int count = TaskQueue.addPlanTasks(m, day, selected);
+                    opener.setText(count == 0 ? "当天已有这些待办" : "✓ 已加入 " + count + " 项待办  ·  继续选择");
+                    opener.announceForAccessibility(opener.getText());
+                    dialog.dismiss();
+                } catch (org.json.JSONException error) {
+                    hint.setText(error.getMessage());
+                    v.setEnabled(true);
+                }
+            });
+        }
+        m.registerDialog(dialog);
+        dialog.show();
+    }
+
     private static void renderDailyPlanView(Main m, LinearLayout container, String[] selDate, Runnable onRefresh) {
         String today = Store.todayDate();
         String yesterday = Store.shiftDate(today, -1);
@@ -451,16 +517,20 @@ public class PlanCenter {
         for (String[] p : presets) {
             boolean on = p[1].equals(selDate[0]);
             Button db = m.styledButton(p[0], on ? m.ACCENT : m.RECESSED, on ? m.ON_ACCENT : m.SUB, 0, 14, 12.5f, on);
-            db.setPadding(m.dp(12), m.dp(7), m.dp(12), m.dp(7));
+            db.setPadding(m.dp(5), m.dp(7), m.dp(5), m.dp(7));
+            db.setMinimumHeight(m.dp(48));
+            db.setSelected(on);
             db.setOnClickListener(v -> { selDate[0] = p[1]; onRefresh.run(); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = m.dp(7);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            lp.rightMargin = m.dp(4);
             dateRow.addView(db, lp);
         }
         boolean customDate = !yesterday.equals(selDate[0]) && !today.equals(selDate[0]) && !tomorrow.equals(selDate[0]);
         String pickLabel = customDate ? (selDate[0].length() >= 10 ? selDate[0].substring(5) : selDate[0]) : "选日期 ▾";
         Button pickBtn = m.styledButton(pickLabel, customDate ? m.ACCENT : m.RECESSED, customDate ? m.ON_ACCENT : m.SUB, 0, 14, 12.5f, customDate);
-        pickBtn.setPadding(m.dp(12), m.dp(7), m.dp(12), m.dp(7));
+        pickBtn.setPadding(m.dp(4), m.dp(7), m.dp(4), m.dp(7));
+        pickBtn.setSelected(customDate);
+        pickBtn.setMinimumHeight(m.dp(48));
         pickBtn.setFontFeatureSettings("tnum");
         pickBtn.setOnClickListener(v -> {
             Calendar cal = Calendar.getInstance();
@@ -473,7 +543,7 @@ public class PlanCenter {
                 onRefresh.run();
             }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show();
         });
-        dateRow.addView(pickBtn);
+        dateRow.addView(pickBtn, new LinearLayout.LayoutParams(0, -2, 1.55f));
         container.addView(dateRow, m.vParams(0, 12));
 
         final JSONObject dp = Store.loadDailyPlan(m, selDate[0]);
@@ -518,7 +588,14 @@ public class PlanCenter {
                 } catch (Exception ignored) {}
             }, null);
         });
-        container.addView(intentCard, m.vParams(0, 12));
+        container.addView(intentCard, m.vParams(0, intention.isEmpty() ? 12 : 4));
+        if (!intention.isEmpty()) {
+            Button choose = m.styledButton(container, "选几行加入待办  ›", m.ACCENT_SOFT, m.ACCENT, 0, 14, 10, 10, null);
+            choose.setContentDescription("从计划选择待办");
+            choose.setLayoutParams(m.vParams(0, 12));
+            choose.setMinimumHeight(m.dp(48));
+            choose.setOnClickListener(v -> pickPlanTasks(m, selDate[0], intention, choose));
+        }
 
         // 2. Time-Block Timeline Section
         JSONArray blocks = dp.optJSONArray("blocks");

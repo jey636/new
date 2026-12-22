@@ -128,7 +128,7 @@ for (const f of javaFiles) {
   }
 
   // Resource references resolve to existing res/ files
-  for (const m of clean.matchAll(/R\.(drawable|mipmap|layout|xml)\.([a-z0-9_]+)/g)) {
+  for (const m of clean.matchAll(/(?<!\bandroid\.)\bR\.(drawable|mipmap|layout|xml)\.([a-z0-9_]+)/g)) {
     const dir = m[1] === 'mipmap' ? 'mipmap-anydpi-v26' : m[1];
     const target = path.join(androidMain, 'res', dir, `${m[2]}.xml`);
     check(fs.existsSync(target), `${f}: missing Android resource for ${m[0]}`);

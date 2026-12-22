@@ -8,10 +8,24 @@ if ($start -lt 0) { throw 'Launcher marker is missing' }
 $body = $raw.Substring($start + $marker.Length)
 $dialog = '[void]$form.ShowDialog()'
 if ($body.Split([string[]]@($dialog), [StringSplitOptions]::None).Length -ne 2) { throw 'Expected one editor entry point' }
+$lineProbe = @'
+     if($checks.Items.Count -ne 3 -or $confirmLines.Enabled){throw 'Invalid plan choices'}
+     $checks.SetItemChecked(2,$true)
+     $checks.SetItemChecked(0,$true)
+     if(!$confirmLines.Enabled -or $confirmLines.Text -ne '加入 2 项待办'){throw 'Check count did not update'}
+     if($script:cancelLinesTest){return}
+'@
+$pattern = "     if(`$picker.ShowDialog(`$d) -ne 'OK'){return}"
+if(!$body.Contains($pattern)){throw 'Missing plan task picker'}
+$body=$body.Replace($pattern,$lineProbe)
 $plannerProbe = @'
   $d.Show($form)
   if($script:checkTomorrow){
    if($st.dayKey -ne (NextPlanDay (TodayKey)) -or $tbFocus.Text -cne '读第二章'){throw 'Preview did not open tomorrow'}
+   $bNext.PerformClick()
+   if($st.dayKey -ne (NextPlanDay (NextPlanDay (TodayKey)))){throw 'Relative next day misrouted'}
+   $bPrev.PerformClick()
+   if($tbFocus.Text -cne '读第二章'){throw 'Previous day did not restore tomorrow'}
    $d.Close()
    $d.Dispose()
    return
@@ -24,6 +38,16 @@ $plannerProbe = @'
   if(!$pGoals.Visible){throw 'Long-term goals not visible'}
   $btnTabDaily.PerformClick()
   if($tbFocus.Text -ne '今天的计划' -or $tbRefl.Text -cne $longBody){throw 'Switching tabs lost edits'}
+  $tbFocus.Text="写摘要`r`n读文档`r`n写摘要`r`n发邮件"
+  $prior=@(Records).Count
+  $script:cancelLinesTest=$true
+  $pickLines.PerformClick()
+  if(@(Records).Count -ne $prior){throw 'Cancel wrote plan tasks'}
+  $script:cancelLinesTest=$false
+  $pickLines.PerformClick()
+  $newLines=@(Records | Where-Object {$_.title -in @('写摘要','发邮件','读文档')})
+  if($newLines.Count -ne 2 -or ($newLines.title -join ',') -cne '写摘要,发邮件' -or $newLines[0].plannedDate -ne $st.dayKey -or $newLines[1].leads.Count){throw 'Wrong selected rows, day, order or reminders'}
+  if((GetDailyPlan $st.dayKey).focus -cne $tbFocus.Text){throw 'Plan conversion changed source text'}
   $tbFocus.Text='离开时继续保存'
   $d.Close()
 '@

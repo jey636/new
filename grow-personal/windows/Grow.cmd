@@ -936,6 +936,40 @@ function MoveVisibleTask($rows,$visible,[string]$id,[int]$direction,[string]$tar
   $copy
  }
 }
+function NewQuickTask([string]$title,[string]$day,[int]$at){
+ $now=[datetime]::UtcNow.Ticks
+ $newTask=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');title=$title;topic='行动';slot='day';focused=$false;note='';end=$now.ToString();createdAt=(TicksToEpochMs $now);hasDeadline=$false;leads=@();done=$false;sortOrder=$at}
+ if($day){$newTask|Add-Member -NotePropertyName plannedDate -NotePropertyValue $day}
+ return $newTask
+}
+function PlanChoices($rows,[string]$day,[string[]]$lines){
+ $null=[datetime]::ParseExact($day,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+ $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+ foreach($task in $rows){
+  if($task.plannedDate -eq $day){[void]$seen.Add(([string]$task.title).Trim())}
+ }
+ foreach($line in $lines){
+  $title=([string]$line).Trim()
+  if($title.Length -gt 0 -and $title.Length -le 100 -and $seen.Add($title)){$title}
+ }
+}
+function AddPlanTasks([string]$day,[string[]]$selected){
+ $all=@(LoadTasks $db -PreserveFields)
+ $names=@(PlanChoices $all $day $selected)
+ if(!$names.Count){return 0}
+ $ordered=@(OrderedTasks $all)
+ $result=[Collections.Generic.List[object]]::new()
+ foreach($row in $ordered){
+  if(!$row.done){
+   $row | Add-Member -NotePropertyName sortOrder -NotePropertyValue $result.Count -Force
+   $result.Add($row)
+  }
+ }
+ foreach($title in $names){$result.Add((NewQuickTask $title $day $result.Count))}
+ foreach($row in $ordered){if($row.done){$result.Add($row)}}
+ WriteRecords ($result.ToArray())
+ return $names.Count
+}
 function QuickTaskRows($rows,[string]$text,[bool]$next,[string]$day='',[string]$anchorId=''){
  $title=$text.Trim()
  if(!$title -or $title.Length -gt 100){throw '请输入 1 至 100 字的待办。'}
@@ -947,9 +981,7 @@ function QuickTaskRows($rows,[string]$text,[bool]$next,[string]$day='',[string]$
    if((!$anchorId -or $active[$i].id -eq $anchorId) -and (!$day -or $active[$i].plannedDate -eq $day)){$at=$i+1;break}
   }
  }
- $now=[datetime]::UtcNow.Ticks
- $newTask=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');title=$title;topic='行动';slot='day';focused=$false;note='';end=$now.ToString();createdAt=(TicksToEpochMs $now);hasDeadline=$false;leads=@();done=$false;sortOrder=$at}
- if($day){$newTask|Add-Member -NotePropertyName plannedDate -NotePropertyValue $day}
+ $newTask=NewQuickTask $title $day $at
  for($i=0;$i -le $active.Count;$i++){
   if($i -eq $at){$newTask}
   if($i -lt $active.Count){
@@ -969,7 +1001,7 @@ function ReadPlanRows([string]$path,[string]$key){
   try{
    $raw=[IO.File]::ReadAllText($p,[Text.Encoding]::UTF8).Trim()
    if(!$raw){throw '空文件'}
-   $rows=$raw|ConvertFrom-Json
+   $rows=(ConvertFrom-Json -InputObject ('{"items":'+$raw+'}')).items
    if($raw.StartsWith('{') -and $rows.PSObject.Properties['value'] -and !$rows.$key){$rows=$rows.value}
    if($rows -isnot [array]){throw '规划数据格式错误'}
    foreach($r in $rows){if(!$r.$key){throw '缺少规划字段'}}
@@ -4410,13 +4442,16 @@ try{
   $btnClosePc=AddCtrl $d Button '关闭' 764 16 74 34;StyleBtn $btnClosePc $C_CARD $C_SUB $C_LINE;$btnClosePc.Anchor='Top,Right';$btnClosePc.Add_Click({$d.Close()})
   # Daily Plan Panel
   $pDaily=New-Object Windows.Forms.Panel;$pDaily.SetBounds(22,60,816,542);$pDaily.BackColor=$C_CANVAS;$pDaily.Anchor='Top,Bottom,Left,Right';$d.Controls.Add($pDaily)
-  $bPrev=AddCtrl $pDaily Button '昨天' 0 0 64 30;StyleBtn $bPrev $C_REC $C_SUB $null
+  $bPrev=AddCtrl $pDaily Button '前一天' 0 0 64 30;StyleBtn $bPrev $C_REC $C_SUB $null
   $bToday=AddCtrl $pDaily Button '今天' 70 0 64 30;StyleBtn $bToday $C_ACCENT_SOFT $C_ACCENT $null
-  $bNext=AddCtrl $pDaily Button '明天' 140 0 64 30;StyleBtn $bNext $C_REC $C_SUB $null
+  $bNext=AddCtrl $pDaily Button '后一天' 140 0 64 30;StyleBtn $bNext $C_REC $C_SUB $null
   $lblDay=AddCtrl $pDaily Label '' 220 5 260 22;$lblDay.Font=New-Object Drawing.Font('Microsoft YaHei UI',10.5,[Drawing.FontStyle]::Bold);$lblDay.ForeColor=$C_ACCENT
   $bAddBlk=AddCtrl $pDaily Button '＋ 添加时间块' 552 0 116 30;StyleBtn $bAddBlk $C_ACCENT_SOFT $C_ACCENT $null;$bAddBlk.Anchor='Top,Right'
   $bSaveDay=AddCtrl $pDaily Button '保存当日计划' 680 0 136 30;StyleBtn $bSaveDay $C_ACCENT $C_ON_ACCENT $null;$bSaveDay.Anchor='Top,Right'
-  $null=AddCtrl $pDaily Label '今日核心意图（最重要的一两件事）' 0 40 320 20
+  $planHeading=AddCtrl $pDaily Label '这一天的重点' 0 40 320 20
+  $pickLines=AddCtrl $pDaily Button '选几行加入待办' 566 34 148 26
+  $pickLines.Anchor='Top,Right'
+  StyleBtn $pickLines $C_ACCENT_SOFT $C_ACCENT $null
   $bFocusFull=AddCtrl $pDaily Button '⤢ 全屏书写' 724 36 92 22;StyleBtn $bFocusFull $C_ACCENT_SOFT $C_ACCENT $null;$bFocusFull.Font=New-Object Drawing.Font('Microsoft YaHei UI',8,[Drawing.FontStyle]::Bold);$bFocusFull.Anchor='Top,Right'
   $tbFocus=AddCtrl $pDaily TextBox '' 0 62 816 58;$tbFocus.Multiline=$true;$tbFocus.AcceptsReturn=$true;$tbFocus.ScrollBars='Vertical';$tbFocus.BorderStyle='FixedSingle';$tbFocus.BackColor=$C_CARD;$tbFocus.ForeColor=$C_INK;$tbFocus.Anchor='Top,Left,Right'
   $bFocusFull.Add_Click({$res=ShowSpaciousWriter ("每日意图 · $($st.dayKey)") '在舒展宣纸页上定下今天的重心与身心节奏' $tbFocus.Text @('今日核心','重要三件事','留白提醒') $d;if($null -ne $res){$tbFocus.Text=($res -replace '\r\n?|\n',"`r`n")}})
@@ -4459,9 +4494,11 @@ try{
 
   function RenderDaily{
    $dp=GetDailyPlan $st.dayKey
-   $lblDay.Text=$st.dayKey
+   $lblDay.Text=[datetime]::ParseExact($st.dayKey,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture).ToString('yyyy-MM-dd  dddd',[Globalization.CultureInfo]::GetCultureInfo('zh-CN'))
+   if($st.dayKey -eq (TodayKey)){StyleBtn $bToday $C_ACCENT $C_ON_ACCENT $null}else{StyleBtn $bToday $C_REC $C_ACCENT $null}
+   $planHeading.Text='这一天的重点'
    $focusValue=if(([string]$dp.focus).Trim()){$dp.focus}else{$dp.intention}
-    $tbFocus.Text=([string]$focusValue -replace '\r\n?|\n',"`r`n")
+   $tbFocus.Text=([string]$focusValue -replace '\r\n?|\n',"`r`n")
    $tbRefl.Text=([string]$dp.reflection -replace '\r\n?|\n',"`r`n")
    $st.blocks=@($dp.blocks|Sort-Object @{Expression={ClockToMin ([string]$_.start) 540}})
    $gMap=@{};foreach($gg in @(LoadLongGoals)){if($gg.id){$gMap[[string]$gg.id]=[string]$gg.title}}
@@ -4520,9 +4557,66 @@ try{
    param($sender,$ev)
    if($st.mode -eq 0){try{SaveCurrentDaily -OnlyIfNonEmpty}catch{$ev.Cancel=$true;Message $_.Exception.Message}}
   })
-  $bPrev.Add_Click({SaveCurrentDaily -OnlyIfNonEmpty;$st.dayKey=[datetime]::ParseExact($st.dayKey,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture).AddDays(-1).ToString('yyyy-MM-dd');RenderDaily})
-  $bToday.Add_Click({SaveCurrentDaily -OnlyIfNonEmpty;$st.dayKey=(TodayKey);RenderDaily})
-  $bNext.Add_Click({SaveCurrentDaily -OnlyIfNonEmpty;$st.dayKey=[datetime]::ParseExact($st.dayKey,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture).AddDays(1).ToString('yyyy-MM-dd');RenderDaily})
+  function GoPlanDay([int]$offset){
+   try{
+    $culture=[Globalization.CultureInfo]::InvariantCulture
+    $target=if($offset){[datetime]::ParseExact($st.dayKey,'yyyy-MM-dd',$culture).AddDays($offset).ToString('yyyy-MM-dd',$culture)}else{TodayKey}
+    if($target -eq $st.dayKey){return}
+    SaveCurrentDaily -OnlyIfNonEmpty
+    $previousDay=$st.dayKey
+    $st.dayKey=$target
+    try{RenderDaily}catch{$st.dayKey=$previousDay;throw}
+   }catch{Message $_.Exception.Message}
+  }
+  $bPrev.Add_Click({GoPlanDay -1})
+  $bToday.Add_Click({GoPlanDay 0})
+  $bNext.Add_Click({GoPlanDay 1})
+  $pickLines.Add_Click({
+   try{
+    $day=[string]$st.dayKey
+    $items=@(PlanChoices @(LoadTasks $db -PreserveFields) $day $tbFocus.Lines)
+    if(!$items.Count){
+     $planHeading.Text=if(!$tbFocus.Text.Trim()){'先写下计划，每行一件事'}else{'已跳过同日重复项和超过 100 字的行'}
+     [void]$tbFocus.Focus()
+     return
+    }
+    $picker=New-Object Windows.Forms.Form
+    try{
+     $picker.Text='选出要做的事'
+     $picker.ClientSize=[Drawing.Size]::new(480,370)
+     $picker.StartPosition='CenterParent';$picker.MinimizeBox=$false;$picker.MaximizeBox=$false
+     $picker.FormBorderStyle='FixedDialog';$picker.Font=$d.Font
+     $picker.BackColor=$C_CANVAS;$picker.ForeColor=$C_INK
+     $null=AddCtrl $picker Label "$day   ·   保留原文，不设提醒" 18 14 444 22
+     $helpLines=AddCtrl $picker Label '每行一项，已跳过重复和超过 100 字的行' 18 38 444 20
+     $helpLines.ForeColor=$C_SUB
+     $checks=AddCtrl $picker CheckedListBox '' 18 66 444 236
+     $checks.CheckOnClick=$true;$checks.HorizontalScrollbar=$true
+     $checks.BackColor=$C_CARD;$checks.ForeColor=$C_INK;$checks.BorderStyle='FixedSingle'
+     $checks.AccessibleName='选择要加入待办的计划'
+     foreach($item in $items){[void]$checks.Items.Add($item,$false)}
+     $cancelLines=AddCtrl $picker Button '取消' 18 314 100 38
+     $cancelLines.DialogResult='Cancel';$picker.CancelButton=$cancelLines
+     StyleBtn $cancelLines $C_CARD $C_SUB $null
+     $confirmLines=AddCtrl $picker Button '请选择计划' 270 314 192 38
+     StyleBtn $confirmLines $C_ACCENT $C_ON_ACCENT $null
+     $confirmLines.Enabled=$false;$confirmLines.DialogResult='OK'
+     $checks.Add_ItemCheck({
+      param($sender,$ev)
+      $n=$sender.CheckedItems.Count+[int]$ev.NewValue-[int]$ev.CurrentValue
+      $confirmLines.Enabled=$n -gt 0
+      $confirmLines.Text=if($n){"加入 $n 项待办"}else{'请选择计划'}
+     })
+     if($picker.ShowDialog($d) -ne 'OK'){return}
+     $chosen=@($checks.CheckedItems)
+     if(!$chosen.Count){return}
+     SaveCurrentDaily -OnlyIfNonEmpty
+     $added=AddPlanTasks $day $chosen
+     $planHeading.Text=if($added){"已加入 $added 项待办  ·  $day"}else{'当天已有这些待办'}
+     RefreshToday
+    }finally{$picker.Dispose()}
+   }catch{Message $_.Exception.Message}
+  })
   $bSaveDay.Add_Click({SaveCurrentDaily;Message ("已保存 "+$st.dayKey+" 的计划。")})
   $bAddBlk.Add_Click({
    $bd=New-Object Windows.Forms.Form;$bd.Text='添加每日时间块 · 自动冲突检测';$bd.ClientSize=New-Object Drawing.Size(480,390);$bd.StartPosition='CenterParent';$bd.FormBorderStyle='FixedDialog';$bd.MaximizeBox=$false;$bd.MinimizeBox=$false;$bd.BackColor=$C_CANVAS;$bd.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)

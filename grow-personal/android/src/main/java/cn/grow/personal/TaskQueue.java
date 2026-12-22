@@ -5,6 +5,8 @@ import android.content.SharedPreferences;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -150,6 +152,11 @@ final class TaskQueue {
         if (!day.isEmpty() && !day.equals(Store.todayDate())) throw new JSONException("日期已变化，请重新打开快记");
         int anchor = anchor(rows, currentId, setId, day);
         int index = placement == Placement.NEXT && anchor >= 0 ? anchor + 1 : rows.size();
+        rows.add(index, newTask(c, name, setId, day));
+        persist(c, rows);
+    }
+
+    private static JSONObject newTask(Context c, String name, String setId, String day) throws JSONException {
         String id = UUID.randomUUID().toString();
         long now = System.currentTimeMillis();
         JSONObject task = new JSONObject()
@@ -160,7 +167,40 @@ final class TaskQueue {
             .put("scene", Math.floorMod(id.hashCode(), Themes.SCENES.length))
             .put("isHabit", false).put("done", false);
         if (!day.isEmpty()) task.put("plannedDate", day);
-        rows.add(index, task);
-        persist(c, rows);
+        return task;
+    }
+
+    private static Set<String> plannedNames(List<JSONObject> tasks, String day) {
+        Set<String> names = new HashSet<>();
+        for (JSONObject task : tasks) {
+            if (day.equals(task.optString("plannedDate"))) names.add(task.optString("title").trim());
+        }
+        return names;
+    }
+
+    static List<String> planChoices(Context c, String day, String text) {
+        Set<String> seen = plannedNames(load(c, true), day);
+        List<String> choices = new ArrayList<>();
+        for (String line : text.split("[\\r\\n]+")) {
+            String name = line.trim();
+            if (!name.isEmpty() && name.length() <= 100 && seen.add(name)) choices.add(name);
+        }
+        return choices;
+    }
+
+    static int addPlanTasks(Context c, String day, List<String> selected) throws JSONException {
+        if (!Store.validPlanDate(day)) throw new JSONException("计划日期无效");
+        ArrayList<JSONObject> rows = load(c, true);
+        Set<String> seen = plannedNames(rows, day);
+        rows.removeIf(task -> task.optBoolean("done"));
+        int before = rows.size();
+        for (String title : selected) {
+            String name = title.trim();
+            if (name.isEmpty() || name.length() > 100) throw new JSONException("每条待办限 1 至 100 字");
+            if (seen.add(name)) rows.add(newTask(c, name, "", day));
+        }
+        int added = rows.size() - before;
+        if (added > 0) persist(c, rows);
+        return added;
     }
 }

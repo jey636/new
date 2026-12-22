@@ -551,6 +551,32 @@ def plan():
     assert {t["id"]: t for t in records("tasks")} == before
     print("QUICK_PLAN_OK draft=protected today=append tomorrow=separate tasks=unchanged", flush=True)
 
+    ui.press(**ui.row("查看今天规划"))
+    ui.press(**ui.row("从计划选择待办"))
+    assert ui.locate(text="请选择计划").get("enabled") == "false"
+    ui.press(text="ReadAgain")
+    ui.press(text="取消")
+    ui.locate(**ui.row("从计划选择待办"))
+    assert {t["id"]: t for t in records("tasks")} == before
+    ui.press(**ui.row("从计划选择待办"))
+    ui.press(text="ReadAgain")
+    ui.press(text="StartWithReading")
+    ui.press(text="加入 2 项待办")
+    ui.locate(text="✓ 已加入 2 项待办  ·  继续选择")
+    added = sorted((t for t in records("tasks") if t["id"] not in before),
+                   key=lambda row: row["sortOrder"])
+    assert [t["title"] for t in added] == ["StartWithReading", "ReadAgain"]
+    assert all(t["plannedDate"] == str(today) and not t["leads"] and not t["hasDeadline"] for t in added)
+    ui.press(**ui.row("从计划选择待办"))
+    ui.locate(text="OutlineThreeIdeas")
+    root = ui.screen()
+    assert ui.find(root, text="ReadAgain") is None and ui.find(root, text="StartWithReading") is None
+    ui.press(text="取消")
+    ui.press(text="‹ 返回")
+    ui.locate(**ui.row("新建待办"))
+    assert {p["date"]: p for p in records("daily_plans")} == days
+    print("PLAN_TASKS_OK cancel=clean order=source reminders=none repeat=filtered", flush=True)
+
 
 def pick_slot():
     ui.press(text="整理今日阅读批注与三张核心卡片")

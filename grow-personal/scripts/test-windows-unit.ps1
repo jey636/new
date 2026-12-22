@@ -128,6 +128,18 @@ if(`$changedSteps.Count -ne 4 -or !`$changedSteps[0].d -or !`$changedSteps[1].d 
 `$rejected=`$false
 try{[void](StepsFromText @() ((1..21) -join [Environment]::NewLine))}catch{`$rejected=`$true}
 if(!`$rejected){throw 'Steps silently truncated'}
+`$same=[pscustomobject]@{id='held';plannedDate='2030-04-12';title=' 完成 ';done=`$true;end='100';leads=@(10);note='必须保留'}
+WriteRecords @(`$same)
+`$lines=@(' 读书 ','读书','  ','完成',('a'*101),'写作')
+if((AddPlanTasks '2030-04-12' `$lines) -ne 2){throw 'Wrong new plan task count'}
+`$afterPlan=@(Records)
+if((`$afterPlan.title -join ',') -cne '读书,写作, 完成 ' -or `$afterPlan[2].note -cne '必须保留' -or `$afterPlan[2].leads[0] -ne 10){throw 'Order, duplicate or finished task changed'}
+if(`$afterPlan[0].plannedDate -ne '2030-04-12' -or (HasTaskDeadline `$afterPlan[0]) -or `$afterPlan[0].leads.Count){throw 'Unexpected deadline or day'}
+`$planSnapshot=[IO.File]::ReadAllText(`$db)
+if((AddPlanTasks '2030-04-12' `$lines) -ne 0 -or [IO.File]::ReadAllText(`$db) -cne `$planSnapshot){throw 'Duplicate plan conversion rewrote tasks'}
+if((AddPlanTasks '2030-04-13' @('读书')) -ne 1){throw 'Same title on another day missing'}
+if(@(Records).Count -ne 4){throw 'Plan task persistence failed'}
+WriteRecords @()
 `$stepped=[pscustomobject]@{id='plan';title='work';end='100';leads=@(10);plannedDate='2030-04-12';done=`$false;subtasks=`$oldSteps}
 WriteRecords @(`$stepped)
 `$summary=StepSummary `$stepped
@@ -412,6 +424,11 @@ Remove-Item -LiteralPath (DailyPlansPath),(LongGoalsPath) -ErrorAction SilentlyC
 `$ErrorActionPreference='Stop'
 WriteRecords @()
 WriteExperiences @()
+WriteDailyPlans @()
+if(@(LoadDailyPlans).Count -ne 0){throw 'Empty daily array rejected'}
+AddDailyIntention '2030-03-12' '第一条'
+if((GetDailyPlan '2030-03-12').focus -cne '第一条'){throw 'Single daily record rejected'}
+WriteDailyPlans @()
 `$port=[pscustomobject]@{
  tasks=@(
   [pscustomobject]@{id='a1';title='读书';hasDeadline=`$false;endMs=0;leads=@();goalId='g2'},

@@ -904,6 +904,26 @@ public class Store {
         return list;
     }
 
+    static boolean appendDailyIntention(Context c, String date, String input) {
+        if (!validPlanDate(date) || input == null || input.trim().isEmpty()) return false;
+        try {
+            String raw = dailyPlansDb(c).getString(date, null);
+            JSONObject plan = raw == null ? loadDailyPlan(c, date) : new JSONObject(raw);
+            if (!date.equals(plan.optString("date", ""))
+                    || (plan.has("blocks") && plan.optJSONArray("blocks") == null)) return false;
+            String previous = plan.optString("intention", "");
+            if (previous.trim().isEmpty()) previous = plan.optString("focus", "");
+            String line = input.trim();
+            String next = previous.trim().isEmpty() ? line
+                : previous + (previous.endsWith("\n") ? "" : "\n") + line;
+            plan.put("intention", next);
+            if (plan.has("focus")) plan.put("focus", next);
+            return saveDailyPlan(c, plan);
+        } catch (JSONException | ClassCastException invalid) {
+            return false;
+        }
+    }
+
     static boolean saveDailyPlan(Context c, JSONObject plan) {
         return saveDailyPlans(c, plan);
     }

@@ -476,7 +476,12 @@ def plan():
     ui.locate(text="每日计划")
     ui.device("am", "force-stop", ui.PACKAGE)
     start()
-    ui.press(text="每日计划 · 长期规划")
+    ui.press(text="记计划")
+    ui.press(**ui.row("计划快记内容"))
+    ui.device("input", "text", "ReadAgain")
+    ui.dismiss_keyboard()
+    ui.press(text="记到今天")
+    ui.press(text="查看今天的计划")
     ui.press(text="⤢ 全屏书写 ›")
     ui.locate(text="已恢复上次未保存草稿")
     assert ui.locate(**ui.row("书写正文")).get("text") == body
@@ -509,6 +514,25 @@ def plan():
     ui.press(text="‹ 返回")
     ui.locate(**ui.row("新建待办"))
     print("MILESTONE_OK first=done second=open", flush=True)
+
+    before = {t["id"]: t for t in records("tasks")}
+    today = date.fromisoformat(ui.device("date", "+%Y-%m-%d"))
+    ui.press(text="记计划")
+    assert ui.locate(**ui.row("计划快记内容")).get("text") == "ReadAgain"
+    ui.press(**ui.row("计划快记内容"))
+    ui.device("input", "keyevent", "KEYCODE_ENTER")
+    ui.locate(**ui.row("新建待办"))
+    ui.press(text="记计划")
+    ui.press(**ui.row("计划快记内容"))
+    ui.device("input", "text", "NextDay")
+    ui.dismiss_keyboard()
+    ui.press(text="记到明天")
+    ui.locate(**ui.row("新建待办"))
+    days = {p["date"]: p for p in records("daily_plans")}
+    assert days[str(today)]["intention"] == body + "\nReadAgain"
+    assert days[str(today + timedelta(days=1))]["intention"] == "NextDay"
+    assert {t["id"]: t for t in records("tasks")} == before
+    print("QUICK_PLAN_OK draft=protected today=append tomorrow=separate tasks=unchanged", flush=True)
 
 
 def pick_slot():
@@ -552,6 +576,8 @@ def claim():
                    for b in p["blocks"] if b["taskId"] in {t["id"] for t in added})
     assert len(pairs) == 2 and pairs[0][:2] == (540, 570) and pairs[1][:2] == (570, 600), pairs
     assert {b[2] for b in pairs} == {t["id"] for t in added}
+    assert any(p.get("intention") == "NextDay" and len(p["blocks"]) >= 2
+               for p in records("daily_plans"))
     print("CLAIM_OK cancel=unchanged overlap=1 alternative=09:30 linked=2 restart=ok", flush=True)
 
 

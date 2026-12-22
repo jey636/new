@@ -170,6 +170,28 @@ $probe = @'
    [void]$tapHeader.Invoke($tPie,@([EventArgs]::Empty))
    if($script:taskFilter -ne 0 -or $tH1.Text -ne '待办'){throw 'Statistics shortcut could not return'}
    Write-Host 'VISUAL_NAV_PASS'
+   function QuickKey([Windows.Forms.Keys]$keys){
+    $method=[Windows.Forms.Control].GetMethod('OnKeyDown',[Reflection.BindingFlags]'Instance,NonPublic')
+    $eventArgs=[Windows.Forms.KeyEventArgs]::new($keys)
+    [void]$method.Invoke($form,@($eventArgs))
+    if(!$eventArgs.SuppressKeyPress){throw "Unhandled quick entry key $keys"}
+   }
+   $quickTitle.Text='待办草稿'
+   QuickKey 'Control, Shift, J'
+   if(!$quickPlanInput.Focused -or $quickDetails.Visible -or !$quickHelp.Visible -or $quickEnd.Text -ne '记到今天'){throw 'Plan shortcut or layout failed'}
+   $quickPlanInput.Text='写提纲'
+   QuickKey Escape
+   if(!$quickTitle.Focused -or $quickTitle.Text -cne '待办草稿' -or !$quickDetails.Visible){throw 'Task draft lost'}
+   $quickPlan.PerformClick()
+   if($quickPlanInput.Text -cne '写提纲'){throw 'Plan draft lost'}
+   QuickKey Enter
+   if($quickPlanInput.Text -or (GetDailyPlan (TodayKey)).focus -cne '写提纲'){throw 'Quick today failed'}
+   $quickPlanInput.Text='读第二章'
+   QuickKey 'Control, Enter'
+   if((GetDailyPlan (NextPlanDay (TodayKey))).focus -cne '读第二章' -or (GetDailyPlan (TodayKey)).focus -cne '写提纲' -or @(Records).Count){throw 'Quick tomorrow changed today or tasks'}
+   $quickLabel.PerformClick()
+   $quickTitle.Clear()
+   Write-Host 'QUICK_PLAN_PASS'
    if(!$workspaceEdit.Visible -or $workspaceButtons[1].Tag.id -ne 'daily' -or (@(LoadWorkspace) -join ',') -ne 'dayPlanner,daily,newTask'){throw 'Old settings did not get workspace defaults'}
    $beforePrefs=[IO.File]::ReadAllText($setDb)
    try{

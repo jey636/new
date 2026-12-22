@@ -145,6 +145,7 @@ final class Toolbox {
             m.setsSubTab = 1;
             m.home();
         });
+        out.add(plan, "quickPlan", "记计划", "今日 明天 快记 规划", () -> QuickCapture.dailyPlan(m));
         out.add(plan, "daily", "每日计划", "今日 安排", () -> PlanCenter.open(m, 0));
         out.add(plan, "long", "长期规划", "长期计划 目标", () -> PlanCenter.open(m, 1));
         out.add(plan, "schedule", "定时工作与截止预警", "提醒 闹钟 ddl", () -> WorkSchedule.showCenterSheet(m));

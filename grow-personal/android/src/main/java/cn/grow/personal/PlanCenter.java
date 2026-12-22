@@ -199,6 +199,10 @@ public class PlanCenter {
 
     /** Full-screen calm editorial workspace for Daily Plans & Long-Term Goals */
     static void open(Main m, int initialMode) {
+        open(m, initialMode, Store.todayDate());
+    }
+
+    static void open(Main m, int initialMode, String date) {
         if (m.isFinishing() || m.isDestroyed()) return;
         final Dialog dlg = new Dialog(m, m.th.dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
         Window w = dlg.getWindow();
@@ -213,7 +217,7 @@ public class PlanCenter {
         }
 
         final int[] mode = {initialMode == 1 ? 1 : 0};
-        final String[] selDate = {Store.todayDate()};
+        final String[] selDate = {date};
         final String[] selHorizon = {"all"};
 
         final int pH = m.dp(18);
@@ -420,7 +424,7 @@ public class PlanCenter {
 
         LinearLayout iHead = new LinearLayout(m);
         iHead.setGravity(Gravity.CENTER_VERTICAL);
-        TextView iHeadTxt = m.text("今日核心意图 · " + selDate[0], 12f, m.ACCENT, true);
+        TextView iHeadTxt = m.text("核心意图 · " + selDate[0], 12f, m.ACCENT, true);
         iHeadTxt.setFontFeatureSettings("tnum");
         iHead.addView(iHeadTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         iHead.addView(m.text("⤢ 全屏书写 ›", 11.5f, m.MUTED, false));
@@ -436,7 +440,7 @@ public class PlanCenter {
             SpaciousWriter.Config cfg = new SpaciousWriter.Config();
             cfg.headerLabel = "每日意图 · " + selDate[0];
             cfg.saveLabel = "保存意图";
-            cfg.subtitle = "用几句话定下今天的重心，不用被小方格束缚。";
+            cfg.subtitle = "用几句话定下这一天的重心，不用被小方格束缚。";
             cfg.bodyHint = "例如：\n1. 今天最值得专注推进的一件事是什么？\n2. 希望保持怎样的身心节奏？\n3. 有哪些可以放心放下的杂事？";
             cfg.initialBody = dp.optString("intention", "");
             cfg.quickPrompts = new String[]{"今日核心", "重要三件事", "留白提醒", "身心状态"};

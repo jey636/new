@@ -460,6 +460,16 @@ if(`$null -ne (FindNextFreeSlot (`$start.Date.AddHours(22)) 100 '' @() -SameDay)
 `$backup.focus='调整';SaveDailyPlan `$backup
 [IO.File]::WriteAllText((DailyPlansPath),'[bad')
 if((GetDailyPlan '2039-06-05').focus -ne '聚焦' -or @(Get-ChildItem -LiteralPath `$dir -Filter 'daily-plans.json.corrupt-*').Count -ne 1){throw 'Planner recovery lost records'}
+foreach(`$invalid in @(@{day='2039-06-05';line='   '},@{day='2039-02-29';line='不应写入'})){
+ `$rejected=`$false
+ try{AddDailyIntention `$invalid.day `$invalid.line}catch{`$rejected=`$true}
+ if(!`$rejected){throw 'Invalid quick plan accepted'}
+}
+AddDailyIntention '2039-06-05' '  读书  '
+AddDailyIntention '2039-06-05' '整理笔记'
+`$expectedPlan=@('聚焦','读书','整理笔记') -join [Environment]::NewLine
+`$quickSaved=GetDailyPlan '2039-06-05'
+if(`$quickSaved.focus -cne `$expectedPlan -or `$quickSaved.reflection -cne '开心' -or `$quickSaved.blocks.Count -ne 2 -or `$quickSaved.blocks[0].goalId -ne 'g1'){throw 'Quick plan did not preserve daily data'}
 `$startFocus=[datetime]::new(2039,6,5,23,58,0)
 `$entry=NewFocusEntry ([pscustomobject]@{id='w42';title='整理';topic='生活'}) `$startFocus
 SaveFocusEntry `$entry ([timespan]::FromMilliseconds(65999)) 900 (`$startFocus.AddMinutes(3))
@@ -471,6 +481,7 @@ if(`$allSaved.sessions.Count -ne 3 -or (FocusSecondsOn `$allSaved.sessions '2039
 `$focusExport=Join-Path `$dir 'focus-export.json'
 `$null=ExportBackupToFile `$focusExport
 `$focusDoc=[IO.File]::ReadAllText(`$focusExport)|ConvertFrom-Json
+if(`$focusDoc.dailyPlans[0].intention -cne `$expectedPlan -or `$focusDoc.dailyPlans[0].focus -cne `$expectedPlan -or `$focusDoc.tasks.Count -ne 3){throw 'Quick plan backup or task isolation failed'}
 if(`$focusDoc.sessions.Count -ne 3 -or `$focusDoc.sessions[1].startMs -ne `$entry.startMs -or `$focusDoc.sets[0].title -cne '课业'){throw 'Focus backup did not preserve Android collections'}
 `$queue=@([pscustomobject]@{id='1'},[pscustomobject]@{id='2';done=`$true},[pscustomobject]@{id='3'})
 if((FollowingTask `$queue '3').id -ne '1' -or (FollowingTask `$queue '1').id -ne '3' -or (FollowingTask @(`$queue[0]) '1')){throw 'Next task did not respect queue'}

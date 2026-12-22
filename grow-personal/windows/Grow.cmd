@@ -999,6 +999,20 @@ function SaveDailyPlan($plan){
  $all=@(LoadDailyPlans|Where-Object {[string]$_.date -ne [string]$plan.date})
  WriteDailyPlans (@($plan)+$all)
 }
+function AddDailyIntention([string]$dateKey,[string]$line){
+ $line=$line.Trim()
+ if(!$line){throw '先写一句计划。'}
+ $null=[datetime]::ParseExact($dateKey,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+ $plan=GetDailyPlan $dateKey
+ $before=[string]$plan.focus
+ if(!$before.Trim()){$before=[string]$plan.intention}
+ if(!$before.Trim()){$before=''}
+ elseif(!$before.EndsWith([string][char]10)){$before+=[Environment]::NewLine}
+ $plan | Add-Member -NotePropertyName focus -NotePropertyValue ($before+$line) -Force
+ if($plan.PSObject.Properties['intention']){$plan.intention=$plan.focus}
+ $plan | Add-Member -NotePropertyName updatedAt -NotePropertyValue ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) -Force
+ SaveDailyPlan $plan
+}
 function LoadLongGoals{ReadPlanRows (LongGoalsPath) 'title'}
 function WriteLongGoals($items){
  $p=LongGoalsPath
@@ -1474,20 +1488,52 @@ try{
  $launcherBtn=AddCtrl $side Button '快捷操作   Ctrl+Shift+P' 16 185 160 31
  $launcherBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $launcherBtn.Add_Click({ShowToolbox})
- $quickLabel=AddCtrl $side Label '随手添加    Ctrl+J' 18 222 158 22
- $quickTitle=AddCtrl $side TextBox '' 16 248 160 27
+ $quickLabel=AddCtrl $side Button '记待办' 16 218 77 28
+ $quickPlan=AddCtrl $side Button '记计划' 99 218 77 28
+ $quickPlanInput=AddCtrl $side TextBox '' 16 250 160 27
+ $quickPlanInput.BorderStyle='FixedSingle';$quickPlanInput.AccessibleName='计划快记内容';$quickPlanInput.Visible=$false
+ $script:quickPlanning=$false
+ $quickTitle=AddCtrl $side TextBox '' 16 250 160 27
  $quickTitle.BorderStyle='FixedSingle';$quickTitle.AccessibleName='快记标题'
  $quickEnd=AddCtrl $side Button '先记下' 16 284 77 32
  $quickNext=AddCtrl $side Button '接着做' 99 284 77 32
  $quickDetails=AddCtrl $side Button '补充时间与提醒' 16 323 160 32
  $quickDetails.Visible=$false
  $quickTitle.Add_TextChanged({
-  $quickDetails.Visible=[bool]$quickTitle.Text.Trim()
-  $quickHelp.Visible=!$quickDetails.Visible
+  if(!$script:quickPlanning){
+   $quickDetails.Visible=[bool]$quickTitle.Text.Trim()
+   $quickHelp.Visible=!$quickTitle.Text.Trim()
+  }
  })
  $quickDetails.Add_Click({ShowTaskDialog $null -FromQuick})
  $quickHelp=AddCtrl $side Label "Enter 记到末尾`r`nCtrl+Enter 排到当前项后" 18 324 160 44
  $quickHelp.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ function SyncQuickEntry{
+  $planning=$script:quickPlanning
+  $quickTitle.Visible=!$planning
+  $quickPlanInput.Visible=$planning
+  $quickDetails.Visible=!$planning -and [bool]$quickTitle.Text.Trim()
+  $quickHelp.Visible=$planning -or !$quickTitle.Text.Trim()
+  if($planning){
+   $quickEnd.Text='记到今天';$quickNext.Text='记到明天'
+   $quickHelp.Text="Enter 记到今天`r`nCtrl+Enter 记到明天"
+   StyleBtn $quickPlan $C_ACCENT_SOFT $C_ACCENT $null
+   StyleBtn $quickLabel $C_CANVAS $C_SUB $null
+  }else{
+   $quickEnd.Text='先记下';$quickNext.Text='接着做'
+   $quickHelp.Text="Enter 记到末尾`r`nCtrl+Enter 排到当前项后"
+   StyleBtn $quickLabel $C_ACCENT_SOFT $C_ACCENT $null
+   StyleBtn $quickPlan $C_CANVAS $C_SUB $null
+  }
+ }
+ function FocusQuickEntry([bool]$planning){
+  $script:quickPlanning=$planning
+  SyncQuickEntry
+  if($planning){[void]$quickPlanInput.Focus();$quickPlanInput.SelectionStart=$quickPlanInput.TextLength}
+  else{[void]$quickTitle.Focus();$quickTitle.SelectAll()}
+ }
+ $quickLabel.Add_Click({FocusQuickEntry $false})
+ $quickPlan.Add_Click({FocusQuickEntry $true})
  $workspaceLabel=AddCtrl $side Label '工作台' 18 374 78 21
  $workspaceLabel.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
  $workspaceEdit=AddCtrl $side Button '自定义' 104 369 72 26
@@ -2579,7 +2625,9 @@ try{
   StyleBtn $reviewPrevious $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $launcherBtn $C_ACCENT_SOFT $C_ACCENT $null
   StyleBtn $quickDetails $C_ACCENT_SOFT $C_ACCENT $null
-  $quickLabel.ForeColor=$C_INK;$quickHelp.ForeColor=$C_MUTED
+  $quickHelp.ForeColor=$C_MUTED
+  $quickPlanInput.BackColor=$C_CARD;$quickPlanInput.ForeColor=$C_INK
+  SyncQuickEntry
   $quickTitle.BackColor=$C_CARD;$quickTitle.ForeColor=$C_INK
   StyleBtn $quickEnd $C_ACCENT $C_ON_ACCENT $null;StyleBtn $quickNext $C_CARD $C_ACCENT $null
   StyleBtn $btnExportBk $C_CARD $C_SUB $null;StyleBtn $btnImportBk $C_CARD $C_SUB $null;StyleBtn $btnWorkAudit $C_CARD $C_ACCENT $null;StyleBtn $btnOpenDir $C_CARD $C_SUB $null;$sideStatus.ForeColor=$C_MUTED;$thLbl.ForeColor=$C_MUTED
@@ -3104,6 +3152,8 @@ try{
  # ---- Wire Core Interactions ----
  $tips=New-Object Windows.Forms.ToolTip
  $tips.InitialDelay=400
+ $tips.SetToolTip($quickLabel,'记待办  Ctrl+J')
+ $tips.SetToolTip($quickPlan,'追加每日计划  Ctrl+Shift+J')
  foreach($pair in @(@($tDate,'打开每日计划与长期目标  Ctrl+G'),@($tPie,'切换全部与已完成待办'),@($tStats,'切换全部与已完成待办'),@($navToday,'待办  Ctrl+1'),@($navPool,'待领池  Ctrl+2'),@($navJournal,'经历手记  Ctrl+3'),@($focusRing,'开始或暂停计时'))){
   $tips.SetToolTip($pair[0],$pair[1])
  }
@@ -3684,7 +3734,8 @@ try{
  })
  $script:workspaceCommands=@(
   @{id='findTask';label='查找待办';keys='搜索 任务';shortcut='Ctrl+F';run={SwitchTab 'today';[void]$findTask.Focus();$findTask.SelectAll()}}
-  @{id='quick';label='随手添加';keys='快记 速记';shortcut='Ctrl+J';run={[void]$quickTitle.Focus();$quickTitle.SelectAll()}}
+  @{id='quick';label='随手添加';keys='快记 速记';shortcut='Ctrl+J';run={FocusQuickEntry $false}}
+  @{id='quickPlan';label='记计划';keys='快记 今日 明天 规划';shortcut='Ctrl+Shift+J';run={FocusQuickEntry $true}}
   @{id='newTask';label='新建待办';keys='创建任务 截止 提醒';shortcut='Ctrl+N';run={ShowTaskDialog $null}}
   @{id='dayPlanner';label='排计划';keys='安排 今天 明天 日程';shortcut='Ctrl+P';run={ShowDayPlanner}}
   @{id='daily';label='每日计划';keys='今日 时间块';shortcut='Ctrl+G';run={ShowPlanCenterDialog 0}}
@@ -3874,6 +3925,18 @@ try{
   }finally{$palette.Dispose();$spacing.Dispose()}
   if($choice){& $choice.run}
  }
+ function SaveQuickEntry([bool]$next){
+  if(!$script:quickPlanning){SaveQuickTask $next;return}
+  [void]$quickPlanInput.Focus()
+  if(!$quickPlanInput.Text.Trim()){SetStatus '先写一句计划。';return}
+  try{
+   $dateKey=TodayKey
+   if($next){$dateKey=NextPlanDay $dateKey}
+   AddDailyIntention $dateKey $quickPlanInput.Text
+   $quickPlanInput.Clear()
+   SetStatus ("已记入 $dateKey 的计划   ·   Ctrl+G 查看每日计划")
+  }catch{SetStatus '计划未能保存，输入已保留。';Message $_.Exception.Message}
+ }
  function SaveQuickTask([bool]$next){
   if(!$quickTitle.Text.Trim()){[void]$quickTitle.Focus();return}
   try{
@@ -3888,8 +3951,8 @@ try{
    SetStatus $(if($next -and @($updated|Where-Object {!$_.done}).Count -gt 1){'已排在当前待办之后。'}else{'已记入待办末尾。'})
   }catch{Message $_.Exception.Message}
  }
- $quickEnd.Add_Click({SaveQuickTask $false})
- $quickNext.Add_Click({SaveQuickTask $true})
+ $quickEnd.Add_Click({SaveQuickEntry $false})
+ $quickNext.Add_Click({SaveQuickEntry $true})
  $form.Add_KeyDown({
   param($s,$e)
   if($e.Alt -and !$e.Control -and !$e.Shift -and $e.KeyCode -in @('D1','D2','D3')){
@@ -3921,10 +3984,10 @@ try{
    $taskList.SelectedIndex=$idx
    return
   }
-  if($script:tab -eq 'today' -and (InSingleView) -and $script:taskFilter -ne 3 -and $e.KeyCode -eq 'Escape' -and !$script:capOpen -and !$script:justDone -and !$findTask.Focused -and !$quickTitle.Focused){
+  if($script:tab -eq 'today' -and (InSingleView) -and $script:taskFilter -ne 3 -and $e.KeyCode -eq 'Escape' -and !$script:capOpen -and !$script:justDone -and !$findTask.Focused -and !$quickTitle.Focused -and !$quickPlanInput.Focused){
    $e.SuppressKeyPress=$true;$deckToggle.PerformClick();[void]$taskList.Focus();return
   }
-  if($deckPanel.Visible -and $e.Alt -and $e.KeyCode -in @('Left','Right') -and !$capInput.Focused -and !$findTask.Focused -and !$quickTitle.Focused){
+  if($deckPanel.Visible -and $e.Alt -and $e.KeyCode -in @('Left','Right') -and !$capInput.Focused -and !$findTask.Focused -and !$quickTitle.Focused -and !$quickPlanInput.Focused){
    $e.SuppressKeyPress=$true
    if($e.KeyCode -eq 'Left'){MoveDeck -1}else{MoveDeck 1}
    return
@@ -3944,7 +4007,9 @@ try{
   elseif($findTask.Focused -and $e.KeyCode -eq 'Enter' -and $script:shown.Count){$e.SuppressKeyPress=$true;$taskList.SelectedIndex=0;[void]$taskList.Focus()}
   elseif($e.Control -and $e.KeyCode -eq 'P'){$e.SuppressKeyPress=$true;ShowDayPlanner}
   elseif($e.Control -and $e.KeyCode -eq 'G'){$e.SuppressKeyPress=$true;ShowPlanCenterDialog 0}
-  elseif($e.Control -and $e.KeyCode -eq 'J'){$e.SuppressKeyPress=$true;[void]$quickTitle.Focus();$quickTitle.SelectAll()}
+  elseif($e.Control -and $e.KeyCode -eq 'J'){$e.SuppressKeyPress=$true;FocusQuickEntry $e.Shift}
+  elseif($quickPlanInput.Focused -and $e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;SaveQuickEntry $e.Control}
+  elseif($quickPlanInput.Focused -and $e.KeyCode -eq 'Escape'){$e.SuppressKeyPress=$true;FocusQuickEntry $false}
   elseif($quickTitle.Focused -and $e.KeyCode -eq 'Enter'){$e.SuppressKeyPress=$true;SaveQuickTask $e.Control}
   elseif($quickTitle.Focused -and $e.KeyCode -eq 'Escape'){$e.SuppressKeyPress=$true;[void]$side.SelectNextControl($quickTitle,$false,$true,$true,$true)}
   elseif($e.Control -and $e.KeyCode -eq 'N'){$e.SuppressKeyPress=$true;ShowTaskDialog $null}
@@ -4709,10 +4774,13 @@ try{
  $deadlineTimer.Start()
  $form.Add_FormClosing({
   param($sender,$eventArgs)
-  if($eventArgs.CloseReason -eq [Windows.Forms.CloseReason]::UserClosing -and ($quickTitle.Text.Trim() -or $capInput.Text.Trim() -or $script:capPhotos.Count)){
+  if($eventArgs.CloseReason -eq [Windows.Forms.CloseReason]::UserClosing -and ($quickTitle.Text.Trim() -or $quickPlanInput.Text.Trim() -or $capInput.Text.Trim() -or $script:capPhotos.Count)){
    $answer=[Windows.Forms.MessageBox]::Show($sender,'还有内容没保存，确定要放弃并退出吗？','未保存的内容','YesNo','Question','Button2')
    if($answer -ne [Windows.Forms.DialogResult]::Yes){
-    $eventArgs.Cancel=$true;if($quickTitle.Text.Trim()){[void]$quickTitle.Focus()}else{SwitchTab 'today';SetCaptureOpen $true}
+    $eventArgs.Cancel=$true
+    if($quickPlanInput.Text.Trim()){FocusQuickEntry $true}
+    elseif($quickTitle.Text.Trim()){FocusQuickEntry $false}
+    else{SwitchTab 'today';SetCaptureOpen $true}
    }
   }
   if(!$eventArgs.Cancel -and $script:activeFocus -and !(FinishFocus)){$eventArgs.Cancel=$true}

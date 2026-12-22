@@ -50,6 +50,11 @@ final class QuickCapture {
         field.setSelection(field.length());
         bar.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
 
+        Button plan = m.styledButton(bar, "记计划", m.ACCENT_SOFT, m.ACCENT, 0, 12, compact ? 8 : 12, 10, v -> {
+            hideKeyboard(field);
+            dailyPlan(m);
+        });
+        plan.setMinimumHeight(m.dp(48));
         Button details = m.styledButton(bar, "详情", 0, m.ACCENT, 0, 12, compact ? 7 : 10, 10, v -> {
             hideKeyboard(field);
             m.createFromQuickEntry(field.getText().toString(), key);
@@ -62,6 +67,7 @@ final class QuickCapture {
             boolean empty = field.length() == 0;
             if (save.getTag() != null && save.getTag().equals(empty)) return;
             save.setTag(empty);
+            plan.setVisibility(empty ? View.VISIBLE : View.GONE);
             details.setVisibility(empty ? View.GONE : View.VISIBLE);
             save.setBackground(m.ripple(empty ? m.ACCENT_SOFT : m.ACCENT, 0, 14, 0x1A808080));
             save.setTextColor(empty ? m.ACCENT : m.ON_ACCENT);
@@ -106,6 +112,102 @@ final class QuickCapture {
             if (android.view.inputmethod.BaseInputConnection.getComposingSpanStart(field.getText()) >= 0) return false;
             if (field.length() == 0) hideKeyboard(field); else save.performClick();
             return true;
+        });
+    }
+
+    static void dailyPlan(Main m) {
+        SharedPreferences drafts = m.getSharedPreferences("capture_drafts", 0);
+        String key = "daily-plan";
+        LinearLayout box = new LinearLayout(m);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(m.dp(18), m.dp(10), m.dp(18), m.dp(18));
+        ScrollView scroll = new ScrollView(m);
+        scroll.addView(box);
+        AlertDialog dialog = CraftViews.createGlassSheet(m, m.th, Store.isLiquidGlass(m), scroll, true, true);
+        LinearLayout head = new LinearLayout(m);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        box.addView(head);
+        m.text(head, "记计划", 18, m.INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        Button close = m.styledButton(head, "关闭", 0, m.SUB, 0, 12, 12, 8, v -> dialog.dismiss());
+        close.setMinimumHeight(m.dp(48));
+        EditText input = new EditText(m);
+        input.setSingleLine(true);
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        input.setContentDescription("计划快记内容");
+        input.setHint("想完成哪件事？");
+        input.setHintTextColor(m.SUB);
+        input.setTextColor(m.INK);
+        input.setTextSize(16 * m.fontScale);
+        input.setPadding(m.dp(14), m.dp(12), m.dp(14), m.dp(12));
+        input.setMinimumHeight(m.dp(54));
+        input.setBackground(m.round(m.RECESSED, m.HAIRLINE, 14));
+        input.setText(drafts.getString(key, ""));
+        input.setSelection(input.length());
+        box.addView(input, m.vParams(4, 10));
+        TextView hint = m.text(box, "回车记到今天，已有计划会保留", 13, m.SUB, false);
+        LinearLayout actions = new LinearLayout(m);
+        box.addView(actions, m.vParams(12, 0));
+        Button today = m.styledButton(actions, "记到今天", m.ACCENT, m.ON_ACCENT, 0, 14, 4, 10, null);
+        Button tomorrow = m.styledButton(actions, "记到明天", m.ACCENT_SOFT, m.ACCENT, 0, 14, 4, 10, null);
+        Button review = m.styledButton(box, "查看计划", m.RECESSED, m.ACCENT, 0, 14, 8, 10, null);
+        review.setLayoutParams(m.vParams(8, 0));
+        review.setMinimumHeight(m.dp(48));
+        review.setVisibility(View.GONE);
+        for (Button target : new Button[]{today, tomorrow}) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (target == tomorrow) lp.leftMargin = m.dp(10);
+            target.setLayoutParams(lp);
+            target.setMinimumHeight(m.dp(48));
+            target.setOnClickListener(v -> {
+                if (!dialog.isShowing() || !target.isEnabled()) return;
+                String line = input.getText().toString().trim();
+                if (line.isEmpty()) { input.setError("先写一句计划"); return; }
+                String date = Store.shiftDate(Store.todayDate(), target == today ? 0 : 1);
+                String label = target == today ? "今天" : "明天";
+                if (Store.settingsDb(m).contains("sw_draft_plan_intent_" + date)) {
+                    hint.setText(label + "有未保存的计划草稿。请先处理草稿，快记内容会保留。");
+                    review.setText("查看" + label + "的计划");
+                    review.setVisibility(View.VISIBLE);
+                    review.setOnClickListener(open -> {
+                        dialog.dismiss();
+                        PlanCenter.open(m, 0, date);
+                    });
+                    return;
+                }
+                if (!Store.appendDailyIntention(m, date, line)) {
+                    input.setError("未能保存，输入已保留");
+                    return;
+                }
+                today.setEnabled(false);
+                tomorrow.setEnabled(false);
+                drafts.edit().remove(key).apply();
+                dialog.dismiss();
+                m.home();
+                m.note("已记入" + label + "的计划 · " + date.substring(5));
+            });
+        }
+        input.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            public void afterTextChanged(Editable s) {
+                if (s.length() == 0) drafts.edit().remove(key).apply();
+                else drafts.edit().putString(key, s.toString()).apply();
+            }
+        });
+        input.setOnEditorActionListener((v, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_DONE && (event == null || event.getKeyCode() != KeyEvent.KEYCODE_ENTER)) return false;
+            if (event != null && (event.getAction() != KeyEvent.ACTION_DOWN || event.getRepeatCount() > 0)) return true;
+            if (android.view.inputmethod.BaseInputConnection.getComposingSpanStart(input.getText()) >= 0) return false;
+            return today.performClick();
+        });
+        if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        m.trackDialog(dialog);
+        dialog.show();
+        input.requestFocus();
+        input.post(() -> {
+            InputMethodManager keyboard = m.getSystemService(InputMethodManager.class);
+            if (keyboard != null && dialog.isShowing()) keyboard.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
         });
     }
 

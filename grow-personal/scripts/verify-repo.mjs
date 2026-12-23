@@ -222,6 +222,9 @@ for (const tabFile of javaFiles.filter(f => f.startsWith('Tab'))) {
 // 4. Windows Grow.cmd format, offline, safety & UX invariants
 const cmdBuf = fs.readFileSync(growCmdPath);
 const cmdText = cmdBuf.toString('utf8');
+const androidVersion = gradle.match(/\bversionName\s+'(\d+\.\d+\.\d+)'/)?.[1];
+const windowsVersion = cmdText.match(/\$clientVersion\s*=\s*'(\d+\.\d+\.\d+)'/)?.[1];
+check(androidVersion && windowsVersion === androidVersion, 'Windows and Android release versions must agree');
 const marker = '#--GROW-PS--';
 const idx = cmdText.lastIndexOf(marker);
 check(idx > 0, 'Grow.cmd missing #--GROW-PS-- polyglot marker');

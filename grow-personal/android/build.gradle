@@ -13,7 +13,7 @@ android {
          initWith debug
          applicationIdSuffix '.studio16'
          versionNameSuffix '-studio'
-         manifestPlaceholders = [appTitle: '向内生长·1.11 预览']
+         manifestPlaceholders = [appTitle: "向内生长·${android.defaultConfig.versionName} 预览".toString()]
      }
  }
  defaultConfig.manifestPlaceholders = [appTitle: '向内生长·专注']

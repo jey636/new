@@ -435,7 +435,9 @@ WriteDailyPlans @()
 if(@(LoadDailyPlans).Count -ne 0){throw 'Empty daily array rejected'}
 AddDailyIntention '2030-03-12' '第一条'
 if((GetDailyPlan '2030-03-12').focus -cne '第一条'){throw 'Single daily record rejected'}
-WriteDailyPlans @()
+# The following first-import case needs a missing file, not the empty JSON
+# array or the single-row backup from the preceding persistence checks.
+Remove-Item -LiteralPath (DailyPlansPath),((DailyPlansPath)+'.bak')
 `$port=[pscustomobject]@{
  tasks=@(
   [pscustomobject]@{id='a1';title='读书';hasDeadline=`$false;endMs=0;leads=@();goalId='g2'},

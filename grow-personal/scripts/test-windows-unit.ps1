@@ -557,6 +557,34 @@ Write-Host 'WIN_PHOTOS_OK collision=renamed missing=detached identical=reused st
 [void](SaveWorkAuditItem ([pscustomobject]@{id='wa_u2';date=`$waDay;kind='replaced';stage='日报汇总';toolOrCause='PowerShell 定时脚本';weeklyMins=40;intensity=2;note='每天自动产出'}))
 `$waLoaded=@(LoadWorkAudit)
 if(`$waLoaded.Count -ne 2){throw 'WorkAudit save/load count mismatch'}
+`$wcTasks=@(
+ [pscustomobject]@{id='A';title='检查成本';plannedDate='2032-03-06';done=`$false}
+ [pscustomobject]@{id='a';title='只有一天';done=`$false}
+ [pscustomobject]@{id='B';title='核对字段';done=`$false}
+ [pscustomobject]@{id='C';title='已完成';plannedDate='2032-03-10';done=`$true}
+ [pscustomobject]@{id='D';title='已入账';plannedDate='2032-03-10'}
+ [pscustomobject]@{id='E';title='上周任务';plannedDate='2032-03-05'}
+ [pscustomobject]@{id='F';title='明日任务';plannedDate='2032-03-13'}
+)
+`$wcSessions=@(
+ [pscustomobject]@{taskId='A';date='2032-03-06';durationSec=1}
+ [pscustomobject]@{taskId='A';date='2032-03-12';durationSec=1}
+ [pscustomobject]@{taskId='a';date='2032-03-10';durationSec=65}
+ [pscustomobject]@{taskId='a';date='2032-03-10';durationSec=20}
+ [pscustomobject]@{taskId='a';date='2032-03-11';durationSec=0}
+)
+`$wcJournals=@(
+ [pscustomobject]@{taskId='A';date='2032-03-11';body='卡住 PRIVATE'}
+ [pscustomobject]@{taskId='a';date='2032-03-12';body='受阻';draft=`$true}
+ [pscustomobject]@{taskId='B';date='2032-03-12';body='反复核对 PRIVATE'}
+)
+`$wcLog=@([pscustomobject]@{stage='已入账';date='2032-03-12'})
+`$wcPicks=@(WorkCandidates `$wcTasks `$wcSessions `$wcJournals `$wcLog '2032-03-12')
+if(`$wcPicks.Count -ne 2 -or `$wcPicks[0].score -ne 3 -or `$wcPicks[0].days -ne 2 -or `$wcPicks[1].stage -cne '核对字段'){throw 'Wrong candidate ranking, date window or task linkage'}
+if((ConvertTo-Json `$wcPicks) -match 'PRIVATE' -or @(LoadWorkAudit).Count -ne 2){throw 'Candidate preview changed ledger or included a note'}
+`$wcSafe=FormatColleagueComparisonText @([pscustomobject]@{date='2032-03-12';stage='核对 PRIVATE@example.org';kind='draining';weeklyMins=0;intensity=1;note='token=PRIVATE'}) '2032-03-12' `$true
+if(`$wcSafe -match 'PRIVATE' -or `$wcSafe -notmatch '核对' -or `$wcSafe -notmatch '0 分钟'){throw 'Ledger redaction failed'}
+Write-Host 'WORK_CANDIDATES_PASS'
 `$sheetSafe=FormatColleagueComparisonText `$waLoaded `$waDay `$false
 `$sheetWithNote=FormatColleagueComparisonText `$waLoaded `$waDay `$true
 if(`$sheetSafe -notmatch '跨表手工对账' -or `$sheetSafe -notmatch '日报汇总' -or `$sheetSafe -match '内部项目甲|多系统导出字段不一致|PowerShell 定时脚本'){throw 'Colleague sheet leaked private note or missed stage'}

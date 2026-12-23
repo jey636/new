@@ -23,6 +23,11 @@ button:disabled{opacity:.48;cursor:default}.toolbar{margin-top:14px}nav{gap:5px}
 button:hover:not(:disabled),.file:hover{filter:brightness(.94)}:focus-visible,.file:focus-within{outline:3px solid #b97317;outline-offset:3px}
 .file input{position:absolute;width:1px;height:1px;padding:0;min-height:0;clip-path:inset(50%)}
 details{margin-top:14px}details textarea{min-height:90px}#sample{background:transparent;font-size:14px}
+#candidates{background:#f1f5ed;border-radius:16px;padding:14px;margin:14px 0}
+#candidates h3{font-size:16px;margin:0 0 4px}
+#candidates label{display:flex;gap:10px;align-items:center;min-height:56px;padding:7px 0;border-top:1px solid #d6e2d6;cursor:pointer;overflow-wrap:anywhere}
+#candidates input{width:20px;height:20px;min-height:20px;accent-color:#175941;flex-shrink:0}
+#candidates small{display:block}#candidates p{margin-bottom:10px}
 @media(max-width:760px){body{padding:18px 12px}main{display:block;margin-top:14px}section{padding:16px;margin-bottom:12px}textarea{min-height:140px}pre{min-height:80px}h1{margin:0}}
 </style>
 <header>
@@ -55,6 +60,11 @@ details{margin-top:14px}details textarea{min-height:90px}#sample{background:tran
 <nav class="toolbar" aria-label="输出格式">
 <button data-mode="daily" aria-pressed="true">日更</button><button data-mode="weekly">周复盘</button><button data-mode="compare">对照单</button><button data-mode="json">清洗 JSON</button><button data-mode="csv">转 CSV</button>
 </nav>
+<aside id="candidates" hidden>
+<h3>哪些环节值得简化？</h3>
+<p>近 7 天的未完任务。勾选后才加入本次对照单，不计入耗时。取消勾选即可撤回。</p>
+<div id="choices"></div><small id="choicesCount" role="status"></small>
+</aside>
 <pre id="out" tabindex="0">先核对原始记录，再选择要保存的格式。</pre>
 <p id="hint"></p>
 <div class="toolbar"><button class="primary" id="save" disabled>确认并下载</button><button id="copy" disabled>复制结果</button>
@@ -417,6 +427,41 @@ const Archive = (() => {
   }
   const md=x=>String(x??'').replace(/\r?\n/g,' / ').replace(/([\\<>*_|~\x60])/g,'\\$1').replace(/!\[/g,'\\![').replace(/\]\(/g,']\\(');
   const shift=(day,n)=>{const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+  function workCandidates(data,day){
+    const dates=new Set(Array.from({length:7},(_,i)=>shift(day,-i)));
+    const recent=d=>dates.has(d);
+    const linked=new Map();
+    for(const t of list(data.tasks)){
+      if(!t.id||!t.title||t.completed===true)continue;
+      linked.set(t.id,{stage:t.title,late:recent(t.planDate)&&t.planDate<day?t.planDate:'',
+        days:new Set(),blocked:false});
+    }
+    for(const s of list(data.sessions)){
+      if(recent(s.date)&&s.duration>0)linked.get(s.taskId)?.days.add(s.date);
+    }
+    for(const j of list(data.journals)){
+      const item=linked.get(j.taskId);
+      if(item&&recent(j.date)&&/卡住|卡壳|受阻|返工|反复核对/.test(j.content))item.blocked=true;
+    }
+    const known=new Set(list(data.workLedger).filter(it=>recent(it.date)).map(it=>it.stage?.replace(/[\r\n]+/g,' ')));
+    const out=[];
+    for(const item of linked.values()){
+      const why=[];
+      if(item.blocked)why.push('手记含卡点词');
+      if(item.late)why.push('原计划 '+item.late);
+      if(item.days.size>=2)why.push(item.days.size+' 天有专注');
+      if(why.length)out.push({stage:item.stage.replace(/[\r\n]+/g,' '),why:why.join(' · '),score:why.length,days:item.days.size});
+    }
+    out.sort((a,b)=>b.score-a.score||b.days-a.days||(a.stage<b.stage?-1:a.stage>b.stage?1:0));
+    const picks=[];
+    for(const item of out){
+      if(known.has(item.stage))continue;
+      known.add(item.stage);
+      picks.push(item);
+      if(picks.length===3)break;
+    }
+    return picks;
+  }
   function goalText(goals){
     return join(list(goals).map(g=>join([g.title,g.progress,g.completed===true?'已完成':'',
       join(list(g.milestones).map(m=>(m.completed===true?'✓ ':m.completed===false?'○ ':'')+m.title))],' · ')));
@@ -524,7 +569,7 @@ const Archive = (() => {
     }
     return {sanitize,cleanBackupForAI,pack};
   })();
-  return {review,report,audit,dateStr,aiBridge};
+  return {review,report,audit,dateStr,aiBridge,workCandidates};
 })();
 
 </script>
@@ -536,14 +581,46 @@ $('date').value=Archive.dateStr(new Date());
 function invalidate(){
   loadVersion++;
   current=null;
+  $('choices').replaceChildren();
+  $('choicesCount').textContent='';
+  document.querySelector('[data-mode="compare"]').textContent='对照单';
+  $('candidates').hidden=true;
   $('check').textContent=$('status').textContent=$('warn').textContent=$('hint').textContent='';
   $('out').textContent='内容已变化，请重新核对。';
   $('save').disabled=$('copy').disabled=$('prompt').disabled=$('light').disabled=true;
 }
 for(const k of ['source','prior','date'])$(k).oninput=invalidate;
+function prepareChoices(){
+  const checked=current,day=$('date').value;
+  const original=checked.data.workLedger||[],chosen=new Set();
+  const suggestions=Archive.workCandidates(checked.data,day);
+  if(suggestions.length)document.querySelector('[data-mode="compare"]').textContent='对照单 · '+suggestions.length+' 项待核对';
+  for(const candidate of suggestions){
+    const label=document.createElement('label'),box=document.createElement('input');
+    const title=document.createElement('span'),hint=document.createElement('small');
+    box.type='checkbox';
+    title.textContent=candidate.stage;
+    hint.textContent=candidate.why;
+    title.append(hint);
+    label.append(box,title);
+    $('choices').append(label);
+    box.onchange=()=>{
+      if(checked!==current)return;
+      if(box.checked)chosen.add(candidate.stage);else chosen.delete(candidate.stage);
+      const extra=Array.from(chosen,stage=>({date:day,kind:'draining',stage}));
+      if(original.length||extra.length)checked.data.workLedger=original.concat(extra);
+      else delete checked.data.workLedger;
+      const pending=suggestions.length-chosen.size;
+      document.querySelector('[data-mode="compare"]').textContent=pending?'对照单 · '+pending+' 项待核对':'对照单';
+      render();
+      $('choicesCount').textContent='本次归档已选 '+extra.length+' 项，原文件未改动。';
+    };
+  }
+}
 function render(){
   document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
   if(!current)return;
+  $('candidates').hidden=mode!=='compare'||!$('choices').childElementCount;
   const output=Archive.report(current.data,$('date').value,mode);
   $('out').textContent=output;
   $('hint').textContent=({compare:'仅列近 7 天的环节与耗时，外发前请核对环节名称。',weekly:'按所选日期回看 7 天，缺失日期不计作零。',daily:'明日动作最多两条，手机时段可在左侧用「上限」指定。',json:'包含核对后的合并记录，可用于下次对照。',csv:'仅导出有名称的任务，空缺字段保持空白。'})[mode];
@@ -559,9 +636,10 @@ $('review').onclick=()=>{
     if(!$('date').value || !$('source').value.trim()){$('warn').textContent='可粘贴一行记录或选择文件。';return}
     current=Archive.review($('source').value,$('date').value,$('prior').value);
     $('check').textContent=Archive.audit(current);
+    prepareChoices();
     render();
     $('preview').scrollIntoView({block:'nearest'});
-  }catch{$('warn').textContent='无法核对，请检查文本格式、编码与列数。没有写入记录。'}
+  }catch{invalidate();$('warn').textContent='无法核对，请检查文本格式、编码与列数。没有写入记录。'}
 };
 $('clear').onclick=()=>{
   $('source').value=$('prior').value='';
@@ -605,13 +683,13 @@ function stripped(){
 }
 $('prompt').onclick=async()=>{
   if(!current)return;
-  const checked=current;
-  const content=Archive.aiBridge.pack(checked,$('date').value,mode);
+  const checked=current,view=mode,report=$('out').textContent;
+  const content=Archive.aiBridge.pack(checked,$('date').value,view);
   try{
     await navigator.clipboard.writeText(content);
     if(checked===current)$('status').textContent='已复制 AI 复盘包'+stripped();
   }catch{
-    if(checked!==current)return;
+    if(checked!==current||view!==mode||report!==$('out').textContent)return;
     $('out').textContent=content;
     const range=document.createRange();range.selectNodeContents($('out'));
     const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
@@ -623,13 +701,14 @@ $('save').onclick=()=>{
   if(!current)return;
   const ext=mode==='json'?'json':mode==='csv'?'csv':'md';
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([ext==='csv'?'\uFEFF':'',$('out').textContent],{type:'text/plain;charset=utf-8'}));
+  a.href=URL.createObjectURL(new Blob([ext==='csv'?'\uFEFF':'',Archive.report(current.data,$('date').value,mode)],{type:'text/plain;charset=utf-8'}));
   a.download=$('date').value+'-'+mode+'.'+ext;a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   $('status').textContent='已请求下载，原记录未改动'+stripped();
 };
 $('copy').onclick=async()=>{
   if(!current)return;
+  $('out').textContent=Archive.report(current.data,$('date').value,mode);
   try{await navigator.clipboard.writeText($('out').textContent);$('status').textContent='已复制'}
   catch{const r=document.createRange();r.selectNodeContents($('out'));const s=getSelection();s.removeAllRanges();s.addRange(r);$('status').textContent='已选中，请使用系统复制。'}
 };

@@ -91,6 +91,48 @@ def migrate():
     print("STABLE_MIGRATION_OK old=untouched current=retained imported=ok", flush=True)
 
 
+def work_candidates():
+    # Last test on the disposable emulator. No access to user data.
+    ui.device("am", "force-stop", ui.PACKAGE)
+    today = date.fromisoformat(ui.device("date", "+%Y-%m-%d"))
+    def day(ago):
+        return str(today - timedelta(days=ago))
+
+    def seed(name, items):
+        root = ElementTree.Element("map")
+        for row in items:
+            ElementTree.SubElement(root, "string", name=row["id"]).text = json.dumps(row)
+        subprocess.run(["adb", "shell", "-T", "run-as", ui.PACKAGE, "sh", "-c",
+                        "'cat > shared_prefs/" + name + ".xml'"], input=ElementTree.tostring(root), check=True, timeout=20)
+
+    original = [dict(id=k, title=k, plannedDate=day(ago), done=k=="Done", hasDeadline=False,
+                     leads=[], sortOrder=i) for i,(k,ago) in enumerate(
+                     [("Recheck",6),("Done",2),("Today",0),("Old",7),("Known",1)])]
+    seed("tasks", original)
+    seed("experiences", [dict(id="e", taskId="Recheck", date=day(1), body="卡住 PRIVATE")])
+    seed("focus_sessions", [dict(id=str(n), taskId="Recheck", date=day(n), durationSec=1) for n in (0, 6)])
+    seed("work_audit", [dict(id="existing",stage="Known",date=day(0),kind="draining",weeklyMins=0)])
+    start()
+    ui.press(text="对照/我的")
+    desc = "核对耗神候选 Recheck，手记含卡点词 · 原计划 " + day(6) + " · 2 天有专注"
+    ui.locate(**ui.row(desc))
+    labels = [n.get("content-desc", "") for n in ui.screen().iter("node")]
+    assert [s for s in labels if s.startswith("核对耗神候选 ")] == [desc]
+    ui.press(**ui.row(desc))
+    ui.locate(text="Recheck")
+    ui.press(text="关闭")
+    assert len(records("work_audit")) == 1
+    ui.press(**ui.row(desc))
+    ui.press(text="记入本周账本")
+    ui.locate(text="预览脱敏对照单")
+    ledger = records("work_audit")
+    added, = [r for r in ledger if r["stage"] == "Recheck"]
+    assert len(ledger) == 2 and added["weeklyMins"] == 0 and "PRIVATE" not in str(ledger)
+    assert not ui.find(ui.screen(), **ui.row(desc))
+    assert {t["id"]: t for t in records("tasks")} == {t["id"]: t for t in original}
+    print("WORK_PICKS_OK cancel=clean consent=ok estimated_mins=0 tasks=unchanged", flush=True)
+
+
 def review_plans():
     # This script only runs on a disposable API 34 emulator, before the legacy import.
     def snapshot():
@@ -667,6 +709,7 @@ if __name__ == "__main__":
         plan()
         claim()
         migrate()
+        work_candidates()
     except Exception:
         print(ui.device("logcat", "-d", "-b", "crash")[-3900:])
         print(ui.device("logcat", "-d", "-s", "AndroidRuntime:E", "Grow:E")[-2500:])

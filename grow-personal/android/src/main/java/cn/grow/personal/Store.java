@@ -853,7 +853,7 @@ public class Store {
             .append("• 可直接互相复用的工具/脚本：\n")
             .append("• 下周最值得一起简化的 1 个耗神环节：\n")
             .append("（注：仅按字段白名单导出工作环节，不含任何个人手记、日程与照片）");
-        return sb.toString();
+        return AiBridge.cleanForSharing(sb.toString());
     }
 
     // ---- Daily Plans (每日计划时间块 & 意图) ----

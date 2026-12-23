@@ -527,7 +527,7 @@ public class Main extends Activity {
 
     private final android.os.Handler dateHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable nextDay = () -> {
-        if (!showingCrashReport && (tab == 0 || tab == 2 || tab == 7 || tab == 5 || tab == 8)) home();
+        if (!showingCrashReport && (tab == 0 || tab == 2 || tab == 7 || tab == 5 || tab == 6 || tab == 8)) home();
         scheduleDayChange();
     };
 
@@ -691,7 +691,8 @@ public class Main extends Activity {
             if (count > 0) AssistPanel.button(this,page,"待确认建议  ·  "+count+"  ›",()->ReviewSurface.pending(this));
             text(page, WorkAiKit.workAuditSummary(this), 14, SUB, false).setLayoutParams(vParams(8,12));
             styledButton(page,"记录耗神与替代",ACCENT,ON_ACCENT,0,14,10,14,v->WorkAiKit.showWorkAuditSheet(this)).setLayoutParams(vParams(0,8));
-            styledButton(page,"复制脱敏对照单",ACCENT_SOFT,ACCENT,0,14,10,14,v->PhoneUsage.output(this,2,Store.todayDate(),null)).setLayoutParams(vParams(0,8));
+            styledButton(page,"预览脱敏对照单",ACCENT_SOFT,ACCENT,0,14,10,14,v->WorkAiKit.showColleaguePreviewSheet(this,Store.loadWorkAudit(this))).setLayoutParams(vParams(0,8));
+            WorkAiKit.suggestions(this);
             styledButton(page,"数据导入与备份",RECESSED,INK,0,14,10,14,v->showBackupMenu()).setLayoutParams(vParams(0,8));
         } else TabProfile.renderProfileTab(this);
 

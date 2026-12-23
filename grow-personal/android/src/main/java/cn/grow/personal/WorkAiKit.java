@@ -42,7 +42,41 @@ public class WorkAiKit {
         return "近 7 天耗神 " + drains + " 项 · 软件/机器替代 " + replaced + " 项 · 可导出同事对照单";
     }
 
-    static void showWorkAuditSheet(Main m) {
+    static void suggestions(Main m){
+        String day=Store.todayDate();
+        LinearLayout holder=new LinearLayout(m);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        m.page.addView(holder,m.vParams(0,0));
+        Context app=m.getApplicationContext();
+        AssistReceiver.WORK.execute(()->{
+            try{
+                java.util.List<WorkCandidates.Pick> picks=WorkCandidates.find(app,day);
+                m.runOnUiThread(()->{
+                    if(m.isFinishing()||m.isDestroyed()||holder.getParent()!=m.page||m.tab!=6
+                            ||!day.equals(Store.todayDate())||picks.isEmpty())return;
+                    m.text(holder,"哪些环节值得简化？",16,m.INK,true).setLayoutParams(m.vParams(16,2));
+                    m.text(holder,"近 7 天的未完任务。点一项预填，确认后才记账。",12,m.SUB,false);
+                    for(WorkCandidates.Pick p:picks){
+                        LinearLayout card=TabAnalytics.frostedCard(m,holder);
+                        m.text(card,p.stage+"   ›",16,m.INK,true);
+                        m.text(card,p.reason(),12,m.SUB,false).setLayoutParams(m.vParams(4,0));
+                        card.setContentDescription("核对耗神候选 "+p.stage+"，"+p.reason());
+                        card.setFocusable(true);
+                        card.setOnClickListener(v->showWorkAuditSheet(m,p));
+                    }
+                });
+            }catch(Exception error){
+                m.runOnUiThread(()->{
+                    if(!m.isFinishing()&&!m.isDestroyed()&&holder.getParent()==m.page&&m.tab==6)
+                        m.text(holder,"候选暂时不可用，仍可手动记账。",13,m.SUB,false);
+                });
+            }
+        });
+    }
+
+    static void showWorkAuditSheet(Main m) { showWorkAuditSheet(m,null); }
+
+    private static void showWorkAuditSheet(Main m,WorkCandidates.Pick pick) {
         if (m.isFinishing() || m.isDestroyed()) return;
         ScrollView sv = new ScrollView(m);
         final LinearLayout root = new LinearLayout(m);
@@ -53,9 +87,9 @@ public class WorkAiKit {
         final AlertDialog dlg = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
         final String[] kindState = {"draining"};
         final int[] levelState = {2};
-        final String[] minsState = {"30"};
+        final String[] minsState = {pick==null?"30":"0"};
         final String[] noteDraft = {""};
-        final String[] stageDraft = {""};
+        final String[] stageDraft = {pick==null?"":pick.stage};
         final String[] causeDraft = {""};
 
         final Runnable[] renderRef = new Runnable[1];
@@ -94,6 +128,11 @@ public class WorkAiKit {
                 12.5f, m.SUB, false);
             sub.setFontFeatureSettings("tnum");
             sub.setPadding(0, m.dp(4), 0, m.dp(10));
+
+            if(pick!=null && stageDraft[0].equals(pick.stage)){
+                m.text(root,pick.reason()+"\n专注时间不计作耗时。未估算可填 0。",13,m.SUB,false)
+                    .setLayoutParams(m.vParams(0,10));
+            }
 
             // Entry form card
             LinearLayout form = new LinearLayout(m);
@@ -178,12 +217,15 @@ public class WorkAiKit {
                         renderRef[0].run();
                     });
                 lb.setTextSize(11.5f * m.fontScale);
-                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-2, -2);
+                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0,-2,1);
                 llp.rightMargin = m.dp(5);
                 lb.setLayoutParams(llp);
             }
-            metaRow.addView(new View(m), new LinearLayout.LayoutParams(0, 1, 1f));
-            m.text(metaRow, "周耗时(分)", 11.5f, m.MUTED, false);
+            LinearLayout timeRow=new LinearLayout(m);
+            timeRow.setGravity(Gravity.CENTER_VERTICAL);
+            form.addView(timeRow,m.vParams(0,8));
+            m.text(timeRow,isRep?"每周节省（分钟）":"每周耗时（分钟）",13,m.SUB,false)
+                .setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
             final EditText etMins = new EditText(m);
             etMins.setSingleLine(true);
             etMins.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
@@ -196,7 +238,7 @@ public class WorkAiKit {
             etMins.addTextChangedListener(new SimpleWatcher(s -> minsState[0] = s));
             LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(m.dp(58), -2);
             mlp.leftMargin = m.dp(5);
-            metaRow.addView(etMins, mlp);
+            timeRow.addView(etMins, mlp);
 
             LinearLayout actRow = new LinearLayout(m);
             actRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -219,13 +261,24 @@ public class WorkAiKit {
 
             Button addBtn = m.styledButton(actRow, "记入本周账本", m.ACCENT, m.ON_ACCENT, 0, 11, 14, 9, v -> {
                 String stg = etStage.getText().toString().trim();
+                if(pick!=null && stg.equals(pick.stage)){
+                    String day=Store.todayDate(),cut=Store.shiftDate(day,-6);
+                    for(JSONObject prior:Store.loadWorkAudit(m)){
+                        String d=prior.optString("date");
+                        if(d.compareTo(cut)>=0 && d.compareTo(day)<=0 && stg.equals(prior.optString("stage"))){
+                            m.note("近 7 天已有这个环节");return;
+                        }
+                    }
+                }
                 if (stg.isEmpty()) {
                     m.note("请先填写工作环节名称");
                     return;
                 }
-                int mins = 30;
-                try { mins = Math.max(0, Math.min(2400, Integer.parseInt(etMins.getText().toString().trim()))); }
-                catch (Exception ignored) {}
+                String minutes=etMins.getText().toString().trim();
+                if(!minutes.matches("[0-9]{0,4}") || (!minutes.isEmpty() && Integer.parseInt(minutes)>2400)){
+                    etMins.setError("请输入 0 至 2400 分钟");return;
+                }
+                int mins=minutes.isEmpty()?0:Integer.parseInt(minutes);
                 try {
                     JSONObject item = new JSONObject()
                         .put("id", "wa_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8))
@@ -248,7 +301,8 @@ public class WorkAiKit {
                     noteDraft[0] = "";
                     v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     m.note("已记入近 7 天工作环节账本");
-                    renderRef[0].run();
+                    if(m.tab==6)m.home();
+                    if(pick!=null)dlg.dismiss();else renderRef[0].run();
                 } catch (JSONException ignored) {}
             });
             addBtn.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
@@ -305,6 +359,11 @@ public class WorkAiKit {
                                 try {
                                     String rawTitle = (rep ? "复用固化：" : "优化减负：") + it.optString("stage");
                                     if (rawTitle.length() > 100) rawTitle = rawTitle.substring(0, 100);
+                                    for(JSONObject old:TaskQueue.load(m,true)){
+                                        if(Store.todayDate().equals(old.optString("plannedDate"))&&rawTitle.equals(old.optString("title"))){
+                                            m.note("今日已有这条改进待办");return;
+                                        }
+                                    }
                                     TaskQueue.capture(m, rawTitle, TaskQueue.Placement.END, "", "", Store.todayDate());
                                     dlg.dismiss();
                                     m.note("已加入今日待办");
@@ -315,6 +374,7 @@ public class WorkAiKit {
                                     m.note("删除未能保存，请检查存储空间");
                                     return;
                                 }
+                                if(m.tab==6)m.home();
                                 renderRef[0].run();
                             }
                         });
@@ -399,10 +459,12 @@ public class WorkAiKit {
     }
 
     private static void copyToClipboard(Main m, String text, String toast) {
+        String safe=AiBridge.cleanForSharing(text);
+        if(safe.isEmpty()){m.note("清洗后没有可复制的文字");return;}
         android.content.ClipboardManager cm = m.getSystemService(android.content.ClipboardManager.class);
         if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText("colleague_comparison", text == null ? "" : text));
-            m.note(toast);
+            cm.setPrimaryClip(ClipData.newPlainText("colleague_comparison",safe));
+            m.note(safe.equals(text)?toast:"已剥离敏感内容并复制");
         } else {
             m.note("无法访问系统剪贴板");
         }

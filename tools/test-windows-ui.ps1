@@ -162,6 +162,24 @@ $workspaceProbe = @'
 $pattern = '[void]$editor.ShowDialog($form)'
 if(!$body.Contains($pattern)){throw 'Workspace editor missing'}
 $body = $body.Replace($pattern, [Environment]::NewLine + $workspaceProbe + [Environment]::NewLine)
+$auditProbe = @'
+  try{
+   $wd.Show($owner)
+   if(!$picks.Visible -or $picks.Bottom -gt $lbAudit.Top -or $lbAudit.Bottom -gt $btnToTodo.Top){throw 'Work shortlist overlaps other controls'}
+   $option=$picks.Controls | Where-Object {$_ -is [Windows.Forms.Button] -and $_.Tag -ceq 'WorkCandidate'} | Select-Object -First 1
+   if(!$option){throw 'Missing suggestion for a recent unfinished task'}
+   $option.PerformClick()
+   if($tbStage.Text -cne 'WorkCandidate' -or $tbMins.Text -ne '0' -or @(LoadWorkAudit).Count){throw 'Work prefill changed storage or assumed a duration'}
+   $btnAdd.PerformClick()
+   $savedAudit=@(LoadWorkAudit)
+   if($savedAudit.Count -ne 1 -or $savedAudit[0].weeklyMins -ne 0 -or $picks.Visible){throw 'Saved candidate suggested again or duration lost'}
+   if([IO.File]::ReadAllText($db) -cne $script:preAudit){throw 'Recording work changed tasks'}
+   Write-Host 'WORK_PICK_UI_PASS consent=ok dedup=ok zero=ok'
+  }finally{$wd.Close();$wd.Dispose()}
+'@
+$pattern='  try{[void]$wd.ShowDialog($owner)}finally{$wd.Dispose()}'
+if(!$body.Contains($pattern)){throw 'Audit dialog missing'}
+$body=$body.Replace($pattern,$auditProbe)
 $probe = @'
  function Sweep { return 0 }
  function PointerEvent($ctrl,$evt,[int]$x,[int]$y,[int]$clicks=1){
@@ -510,6 +528,10 @@ $probe = @'
      if($want -cne $got){throw "Row $i expected $want got $got"}
    }
    if($reviewPrevious.Visible -or $script:shown.Count -ne 7){throw "Stale view previous=$script:previousCount today=$($script:shown.Count) filter=$script:taskFilter"}
+   $yesterday=[datetime]::Today.AddDays(-1).ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+   WriteRecords @([pscustomobject]@{id='candidate';title='WorkCandidate';plannedDate=$yesterday;done=$false;end=$oldEnd;leads=@()})
+   $script:preAudit=[IO.File]::ReadAllText($db)
+   ShowWorkAuditDialog $form
    Write-Host "WINFORMS_PASS workspace=ok review=ok task=3 deck=ok check=ok click=ok drag=ok themes=$($thBtns.Count) journal_chars=$($longBody.Length) planner=ok"
  } finally {
    $form.Dispose()

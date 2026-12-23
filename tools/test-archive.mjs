@@ -134,4 +134,67 @@ for(const input of ['C:\\Program Files\\App\\PRIVATE.txt','/sdcard/PRIVATE','con
   check(result.includes('前文')&&result.includes('尾句')&&!result.includes('PRIVATE')&&result.includes('[已剥离]'),'native inline redaction');
 }
 check(redact('task_12345678')==='task_12345678','lost task links');
+const evidence=ingest({
+  tasks:[
+    {id:'a',title:'核对账单',done:false,plannedDate:'2032-03-06'},
+    {id:'b',title:'同日两次',done:false},{id:'c',title:'已完成',done:true,plannedDate:'2032-03-11'},
+    {id:'d',title:'过期',done:false,plannedDate:'2032-03-05'},
+    {id:'e',title:'未来',done:false,plannedDate:'2032-03-13'},
+    {id:'f',title:'已记',done:false,plannedDate:'2032-03-09'},
+    {id:'g',title:'重新排版',done:false},{id:'h',title:'同日两次',done:false},
+    {id:'i',title:'尚未开始',done:false,plannedDate:day}
+  ],
+  sessions:[['a',day,1],['a','2032-03-06',8],['b',day,30],['b',day,60],['b','2032-03-11',0],
+     ['h','2032-03-10',200],['d','2032-03-05',20],['d',day,34]].map(([taskId,date,durationSec])=>({taskId,date,durationSec})),
+  experiences:[{date:day,taskId:'a',body:'卡住 PRIVATE'},{date:day,taskId:'g',body:'反复核对具体地址'},
+    {date:day,taskId:'b',body:'卡壳',isDraft:true},{date:'2032-03-13',taskId:'e',body:'受阻'}],
+  workAudit:[{date:day,stage:'已记',kind:'draining',weeklyMins:0}]
+});
+const originalEvidence=JSON.stringify(evidence);
+const options=Archive.workCandidates(evidence.data,day);
+check(options.length===2&&options[0].stage==='核对账单'&&options[0].score===3&&options[0].days===2,'rank by independent evidence and distinct days');
+check(options[1].stage==='重新排版'&&!JSON.stringify(options).includes('具体地址'),'no raw notes in reasons');
+check(JSON.stringify(evidence)===originalEvidence&&!report(evidence.data,day,'compare').includes('核对账单'),'preview wrote to report');
+check(!pack(evidence,day,'compare').includes('PRIVATE'),'unapproved content in AI pack');
+const rollover=Archive.workCandidates({tasks:[
+  {id:'1',title:'上月',planDate:'2032-02-24'},
+  {id:'2',title:'坏日期',planDate:'2032-02-30'},
+  {id:'3',title:'闰日',planDate:'2032-02-29'},
+  {id:'4',title:'第一天',planDate:'2032-02-25'}]},'2032-03-02');
+check(rollover.length===2&&rollover.every(x=>['闰日','第一天'].includes(x.stage)),'leap day and invalid date');
+const many=Array.from({length:8},(_,i)=>({id:'t'+i,title:'候选'+(i%4),completed:false,planDate:'2032-03-09'}));
+const picks=Archive.workCandidates({tasks:many},day);
+check(picks.length===3&&new Set(picks.map(x=>x.stage)).size===3,'distinct, bounded shortlist');
+{
+  // Run the actual offline page handlers with only the DOM operations they need.
+  function element(){
+    return {children:[],value:'',textContent:'',append(...nodes){this.children.push(...nodes)},
+      replaceChildren(){this.children=[]},get childElementCount(){return this.children.length},
+      setAttribute(){},scrollIntoView(){},click(){this.onclick()}};
+  }
+  const controls=Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],element()]));
+  const modes=Object.fromEntries([...html.matchAll(/data-mode="([^"]+)"/g)].map(m=>[m[1],{...element(),dataset:{mode:m[1]}}]));
+  const doc={getElementById:id=>controls[id],createElement:element,querySelector:()=>modes.compare,querySelectorAll:()=>Object.values(modes)};
+  Function('Archive','document',html.split('<script>')[1].split('</script>')[0])(Archive,doc);
+  controls.date.value=day;
+  controls.source.value=JSON.stringify({tasks:[{id:'T',title:'梳理流程',plannedDate:'2032-03-11',done:false}],
+    experiences:[{date:day,taskId:'T',body:'需要返工 PRIVATE'}]});
+  controls.review.click();
+  check(modes.compare.textContent.includes('1 项待核对'),'missing suggestion indicator');
+  check(!controls.warn.textContent&&controls.candidates.hidden,'shortlist should be local to comparison');
+  modes.compare.click();
+  check(!controls.candidates.hidden&&!controls.out.textContent.includes('梳理流程'),'unconfirmed draft leaked');
+  const toggle=controls.choices.children[0].children[0];
+  toggle.checked=true;toggle.onchange();
+  check(controls.out.textContent.includes('梳理流程')&&!/PRIVATE|返工|原计划|分钟/.test(controls.out.textContent),'copy only approved stage without time estimate');
+  modes.json.click();
+  check(JSON.parse(controls.out.textContent).workLedger.length===1,'selection lost after changing views');
+  const roundTrip=review(controls.out.textContent,day);
+  check(Archive.workCandidates(roundTrip.data,day).length===0,'confirmed stage reappeared after reimport');
+  modes.compare.click();toggle.checked=false;toggle.onchange();
+  check(!controls.out.textContent.includes('梳理流程'),'unchecking did not remove suggestion');
+  controls.clear.click();toggle.checked=true;toggle.onchange();
+  check(controls.candidates.hidden&&controls.save.disabled&&controls.choices.childElementCount===0,'stale selection could be saved');
+  check(controls.choicesCount.textContent===''&&modes.compare.textContent==='对照单','stale checkbox changed cleared indicators');
+}
 console.log('ARCHIVE_OK');

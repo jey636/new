@@ -68,6 +68,13 @@ final class AiBridge {
         return out==null?new JSONObject():out;
     }
 
+    static String cleanForSharing(String text) {
+        if(text==null || text.isEmpty())return "";
+        try{
+            return new AiBridge().cleanBackupForAI(new JSONObject().put("content",text)).optString("content");
+        }catch(JSONException ex){return "";}
+    }
+
     String pack(JSONObject doc, int mode, String day) throws JSONException {
         JSONObject clean=cleanBackupForAI(doc), result=new JSONObject();
         String first=Store.shiftDate(day,mode==0?0:-6);

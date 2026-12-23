@@ -1473,6 +1473,49 @@ function DeleteWorkAuditItem([string]$id){
  if(!$id){return}
  WriteWorkAudit @(LoadWorkAudit|Where-Object {[string]$_.id -cne $id})
 }
+function WorkCandidates($tasks,$sessions,$journals,$ledger,[string]$day){
+ $culture=[Globalization.CultureInfo]::InvariantCulture
+ $end=[datetime]::ParseExact($day,'yyyy-MM-dd',$culture)
+ $days=@(0..6|ForEach-Object {$end.AddDays(-$_).ToString('yyyy-MM-dd',$culture)})
+ $byId=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+ foreach($t in $tasks){
+  if(!$t.id -or $t.done -or !$t.title){continue}
+  $late=if($t.plannedDate -in $days -and $t.plannedDate -ne $day){$t.plannedDate}else{''}
+  $byId[[string]$t.id]=@{stage=[string]$t.title;late=$late;days=@{};blocked=$false}
+ }
+ foreach($s in $sessions){
+  if($s.date -notin $days -or !$s.taskId -or ($s.durationSec -as [long]) -lt 1){continue}
+  $item=$byId[[string]$s.taskId]
+  if($item){$item.days[[string]$s.date]=$true}
+ }
+ foreach($j in $journals){
+  if($j.date -notin $days -or !$j.taskId -or $j.draft -or $j.isDraft -or $j.status -in @('draft','草稿') -or ($null -ne $j.saved -and !$j.saved)){continue}
+  $item=$byId[[string]$j.taskId]
+  if($item -and $j.body -match '卡住|卡壳|受阻|返工|反复核对'){$item.blocked=$true}
+ }
+ $known=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+ foreach($it in $ledger){if($it.date -in $days){[void]$known.Add((AssistText $it.stage 100))}}
+ $ranked=@(foreach($item in $byId.Values){
+  $why=@()
+  if($item.blocked){$why+='手记含卡点词'}
+  if($item.late){$why+='原计划 '+$item.late}
+  if($item.days.Count -ge 2){$why+=[string]$item.days.Count+' 天有专注'}
+  if(!$why.Count){continue}
+  [pscustomobject]@{stage=$item.stage;score=$why.Count;days=$item.days.Count;why=($why -join ' · ')}
+ })
+ $n=0
+ foreach($pick in ($ranked|Sort-Object @{Expression='score';Descending=$true},@{Expression='days';Descending=$true},stage)){
+  $title=AssistText $pick.stage 100
+  if(!$title -or !$known.Add($title)){continue}
+  $pick.stage=$title
+  $pick
+  $n++
+  if($n -eq 3){break}
+ }
+}
+function CleanColleagueText([string]$text){
+ return [string](CleanBackupForAI ([pscustomobject]@{content=$text})).data.content
+}
 function FormatColleagueComparisonText($items,[string]$todayYmd=(TodayKey),[bool]$includeNotes=$false){
  $c=[Globalization.CultureInfo]::InvariantCulture
  $endDt=[datetime]::Now.Date
@@ -1529,7 +1572,7 @@ function FormatColleagueComparisonText($items,[string]$todayYmd=(TodayKey),[bool
  $lines.Add('• 可直接互相复用的工具/脚本：')
  $lines.Add('• 下周最值得一起简化的 1 个耗神环节：')
  $lines.Add('（注：仅按字段白名单导出工作环节，不含任何个人手记、日程与照片）')
- return ($lines -join "`r`n")
+ return CleanColleagueText ($lines -join "`r`n")
 }
 function ReviewPortable($raw,[string]$section){
  if(!$raw -or $raw -isnot [pscustomobject]){throw '日结或建议格式无效'}
@@ -5714,10 +5757,10 @@ try{
   $btnSaveTxt=AddCtrl $sd Button '另存为 .txt' 332 482 106 36;StyleBtn $btnSaveTxt $C_REC $C_INK $null
   $btnSaveTxt.Add_Click({
    $sfd=New-Object Windows.Forms.SaveFileDialog;$sfd.Filter='文本文件 (*.txt)|*.txt';$sfd.FileName=('同事工作环节对照单-'+(TodayKey)+'.txt')
-   try{if($sfd.ShowDialog($sd) -eq [Windows.Forms.DialogResult]::OK){[IO.File]::WriteAllText($sfd.FileName,$tbOut.Text,[Text.UTF8Encoding]::new($true));SetStatus '已导出同事对照单文本。'}}finally{$sfd.Dispose()}
+   try{if($sfd.ShowDialog($sd) -eq [Windows.Forms.DialogResult]::OK){[IO.File]::WriteAllText($sfd.FileName,(CleanColleagueText $tbOut.Text),[Text.UTF8Encoding]::new($true));SetStatus '已导出同事对照单文本。'}}finally{$sfd.Dispose()}
   })
   $btnCopy=AddCtrl $sd Button '复制对照单文本' 446 482 132 36;StyleBtn $btnCopy $C_ACCENT $C_ON_ACCENT $null;$btnCopy.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
-  $btnCopy.Add_Click({if($tbOut.Text){[Windows.Forms.Clipboard]::SetText($tbOut.Text);SetStatus '已复制同事对照单到剪贴板。';$sd.Close()}})
+  $btnCopy.Add_Click({if($tbOut.Text){$safe=CleanColleagueText $tbOut.Text;if(!$safe){Message '清洗后没有可复制的文字';return};[Windows.Forms.Clipboard]::SetText($safe);SetStatus '已复制清洗后的对照单。';$sd.Close()}})
   $btnClose=AddCtrl $sd Button '关闭' 586 482 74 36;StyleBtn $btnClose $C_CARD $C_SUB $null;$btnClose.Add_Click({$sd.Close()})
   try{[void]$sd.ShowDialog($owner)}finally{$sd.Dispose()}
  }
@@ -5730,7 +5773,7 @@ try{
   $btnSheet.Add_Click({ShowColleagueSheetDialog $wd})
   $entryBox=New-Object Windows.Forms.Panel;$entryBox.SetBounds(22,54,776,150);$entryBox.BackColor=$C_CARD;$wd.Controls.Add($entryBox)
   $entryBox.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
-  $st=@{kind='draining';note='';items=@()}
+  $st=@{kind='draining';note='';items=@();picked=''}
   $bKindDrain=AddCtrl $entryBox Button '最耗神环节' 14 12 104 28
   $bKindRep=AddCtrl $entryBox Button '软件/机器替代' 124 12 118 28
   $lblPreset=AddCtrl $entryBox Label '快填：' 256 17 44 20;$lblPreset.ForeColor=$C_MUTED
@@ -5763,11 +5806,48 @@ try{
   $bKindRep.Add_Click({$st.kind='replaced';SyncKindUI})
   SyncKindUI
   $lbAudit=AddCtrl $wd ListBox '' 22 216 776 306;$lbAudit.BorderStyle='FixedSingle';$lbAudit.BackColor=$C_CARD;$lbAudit.ForeColor=$C_INK;$lbAudit.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
+  $picks=AddCtrl $wd Panel '' 22 216 776 0
+  $picks.BackColor=$C_CANVAS
+  function RefreshWorkPicks{
+   while($picks.Controls.Count){$picks.Controls[0].Dispose()}
+   $top=0
+   try{
+    $recentSessions=(ReadMobileCollections).sessions
+    $options=@(WorkCandidates -tasks @(Records -ReadOnly) -sessions $recentSessions -journals @(LoadExperiences) -ledger $st.items -day (TodayKey))
+    if($options.Count){
+     $hint=AddCtrl $picks Label '近 7 天 · 点击候选预填，确认后才记账。专注时长不计作耗时。' 0 0 772 22
+     $hint.ForeColor=$C_SUB
+     $top=24
+     foreach($opt in $options){
+      $pickButton=AddCtrl $picks Button ('  '+$opt.why+'    ›    '+$opt.stage) 0 $top 776 34
+      $pickButton.TextAlign='MiddleLeft';$pickButton.UseMnemonic=$false;$pickButton.AutoEllipsis=$true
+      $pickButton.Tag=$opt.stage
+      StyleBtn $pickButton $C_ACCENT_SOFT $C_ACCENT $null
+      $pickButton.Add_Click({
+       param($sender,$ev)
+       if($tbStage.Text.Trim() -or $tbCause.Text.Trim() -or $st.note){
+        Message '先保存或清空当前填写的内容，再选其他候选。';return
+       }
+       $st.kind='draining';SyncKindUI
+       $st.picked=[string]$sender.Tag;$tbStage.Text=$st.picked;$tbMins.Text='0'
+       [void]$tbStage.Focus();$tbStage.SelectAll()
+      })
+      $top+=38
+     }
+    }
+   }catch{
+    $hint=AddCtrl $picks Label '候选暂时不可用，仍可手动记账。' 0 0 772 22
+    $top=24
+   }
+   $picks.Height=$top;$picks.Visible=($top -gt 0)
+   $lbAudit.SetBounds(22,(216+$top),776,(306-$top))
+  }
   function RenderAuditList{
    $st.items=@(LoadWorkAudit)
+   RefreshWorkPicks
    $cut=(Get-Date).Date.AddDays(-6).ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
    $dCnt=0;$rCnt=0;$dM=0;$rM=0
-   foreach($it in $st.items){if([string]$it.date -ge $cut){if($it.kind -eq 'replaced'){$rCnt++;$rM+=[int]$it.weeklyMins}else{$dCnt++;$dM+=[int]$it.weeklyMins}}}
+   foreach($it in $st.items){if([string]$it.date -ge $cut -and [string]$it.date -le (TodayKey)){if($it.kind -eq 'replaced'){$rCnt++;$rM+=[int]$it.weeklyMins}else{$dCnt++;$dM+=[int]$it.weeklyMins}}}
    $lblKpi.Text="近 7 天：耗神环节 $dCnt 项（约 $dM 分） · 软件/机器替代 $rCnt 项（约省 $rM 分）"
    $lbAudit.Items.Clear()
    foreach($it in $st.items){
@@ -5779,9 +5859,16 @@ try{
   }
   $btnAdd.Add_Click({
    if(!$tbStage.Text.Trim()){Message '请先填写具体工作环节';return}
-   $mVal=45;[void][int]::TryParse($tbMins.Text.Trim(),[ref]$mVal);$mVal=[Math]::Max(5,[Math]::Min(2400,$mVal))
+   if($st.picked -and $tbStage.Text.Trim() -ceq $st.picked){
+    $cut=[datetime]::Today.AddDays(-6).ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+    if(@(LoadWorkAudit|Where-Object {$_.stage -ceq $st.picked -and $_.date -ge $cut -and $_.date -le (TodayKey)}).Count){Message '近 7 天已有这个环节';return}
+   }
+   $minsText=$tbMins.Text.Trim()
+   if($minsText -notmatch '^[0-9]{0,4}$' -or [int]$minsText -gt 2400){Message '请输入 0 至 2400 分钟';return}
+   $mVal=[int]$minsText
    $raw=[pscustomobject]@{id='';date=(TodayKey);kind=$st.kind;stage=$tbStage.Text.Trim();toolOrCause=$tbCause.Text.Trim();weeklyMins=$mVal;intensity=($cbLv.SelectedIndex+1);note=$st.note}
-   [void](SaveWorkAuditItem $raw)
+   try{if(!(SaveWorkAuditItem $raw)){throw 'save'}}catch{Message '未保存，填写内容已保留。';return}
+   $st.picked='';$tbMins.Text='45'
    $tbStage.Clear();$tbCause.Clear();$st.note='';$btnNote.Text='⤢ 补充备注（默认不入对外单）'
    RenderAuditList;SetStatus '已记入一周工作环节账本。'
   })
@@ -5789,8 +5876,12 @@ try{
   $btnToTodo.Add_Click({
    $idx=$lbAudit.SelectedIndex;if($idx -lt 0 -or $idx -ge $st.items.Count){return}
    $it=$st.items[$idx]
-   $todoTitle=if($it.kind -eq 'replaced'){"固化并复用流程：$($it.stage)"}else{"简化耗神环节：$($it.stage)"}
-   $updated=@(QuickTaskRows @(Records) $todoTitle $false (TodayKey) '')
+   $todoTitle=if($it.kind -eq 'replaced'){"复用固化：$($it.stage)"}else{"优化减负：$($it.stage)"}
+   if($todoTitle.Length -gt 100){$todoTitle=$todoTitle.Substring(0,100)}
+   $today=TodayKey
+   $existing=@(Records -PreserveFields)
+   if(@($existing|Where-Object {$_.plannedDate -eq $today -and $_.title -ceq $todoTitle}).Count){Message '今日已有这条改进待办';return}
+   $updated=@(QuickTaskRows $existing $todoTitle $false $today '')
    WriteRecords $updated;RefreshToday
    SetStatus "已加入今日待办：「$todoTitle」"
    Message "已转为今日待办：「$todoTitle」"

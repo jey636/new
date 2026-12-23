@@ -123,6 +123,21 @@ $taskProbe = @'
 $pattern='   $taskResult=$d.ShowDialog($form)'
 if(!$body.Contains($pattern)){throw 'Missing task editor'}
 $body=$body.Replace($pattern,$taskProbe)
+$journalProbe = @'
+   $d.Show($form)
+   if($script:journalCase -eq 'draft'){
+    $tbBody.AppendText('继续写')
+    $d.Close()
+    $result=[Windows.Forms.DialogResult]::Cancel
+   }else{
+    $tbBody.AppendText('已修改')
+    $btnSave.PerformClick()
+    $result=$d.DialogResult
+   }
+'@
+$pattern='   $result=$d.ShowDialog($form)'
+if(!$body.Contains($pattern)){throw 'Missing journal editor'}
+$body=$body.Replace($pattern,$journalProbe)
 $workspaceProbe = @'
   $editor.Show($form)
   [Windows.Forms.Application]::DoEvents()
@@ -485,6 +500,46 @@ $probe = @'
      if($want -cne $got){throw "Row $i expected $want got $got"}
    }
    if($reviewPrevious.Visible -or $script:shown.Count -ne 7){throw "Stale view previous=$script:previousCount today=$($script:shown.Count) filter=$script:taskFilter"}
+   $linked=[pscustomobject]@{id='another-done';title='已完成';topic='阅读';done=$true;plannedDate='';end=$oldEnd;leads=@()}
+   WriteRecords (@($actualRows)+@($linked))
+   $tFltBtns[3].PerformClick()
+   $taskList.SelectedIndex=[array]::IndexOf([object[]]$script:shown.id,$linked.id)
+   $actToExp.PerformClick()
+   if(!$capInput.Visible -or $script:capTaskId -cne $linked.id){throw 'No linked capture'}
+   $capSave.PerformClick()
+   $saved=@(LoadExperiences)[0]
+   if($saved.taskId -cne $linked.id -or $saved.createdAt -le 0 -or $script:capTaskId){throw 'Capture did not preserve or reset task ID'}
+   $navJournal.PerformClick()
+   ShowReading 0
+   if(!$readTask.Visible -or $readTask.Left -lt $readPhotos.Right -or $readTask.Right -gt $readNext.Left){throw 'Missing or obscured linked task'}
+   $script:journalCase='edit'
+   $readEdit.PerformClick()
+   $edited=@(LoadExperiences)[0]
+   if($edited.id -cne $saved.id -or $edited.body -notlike '*已修改' -or $edited.taskId -cne $linked.id -or $edited.createdAt -ne $saved.createdAt){throw 'Edit lost task or creation time'}
+   ShowReading 0
+   $readTask.PerformClick()
+   if(!$pnlToday.Visible -or $taskList.SelectedIndex -lt 0 -or $script:shown[$taskList.SelectedIndex].id -cne $linked.id){throw 'Wrong same-title task'}
+   $actToExp.PerformClick()
+   $script:journalCase='draft'
+   $capExpandBtn.PerformClick()
+   $draft=ReadJournalDraft (JournalDraftPath '')
+   if($draft.taskId -cne $linked.id -or $draft.body -notlike '*继续写'){throw 'Draft lost link'}
+   SetCaptureOpen $true
+   $capInput.Text='另一段尚未保存的快记'
+   $capExpandBtn.PerformClick()
+   if($capInput.Text -cne '另一段尚未保存的快记' -or (ReadJournalDraft (JournalDraftPath '')).body -cne $draft.body){throw 'Draft collision'}
+   $navJournal.PerformClick()
+   $script:journalCase='restore'
+   $jNewBtn.PerformClick()
+   $restoredNote=@(LoadExperiences)[0]
+   if($restoredNote.taskId -cne $linked.id -or $restoredNote.fromTask -cne $linked.title -or $restoredNote.body -notlike '*继续写已修改'){throw 'Restored note lost link'}
+   ShowReading 0
+   WriteRecords $actualRows
+   $readTask.PerformClick()
+   if(!$reader.Visible -or $statusLine.Text -notlike '未找到原待办*'){throw 'Missing task misdirected reader'}
+   ShowReading 2
+   if($readTask.Visible){throw 'Unlinked note inherited task'}
+   Write-Host 'JOURNAL_LINK_PASS quick edit draft same_title missing unlinked'
    Write-Host "WINFORMS_PASS workspace=ok review=ok task=3 deck=ok check=ok click=ok drag=ok themes=$($thBtns.Count) journal_chars=$($longBody.Length) planner=ok"
  } finally {
    $form.Dispose()

@@ -2,7 +2,7 @@
 [CmdletBinding(DefaultParameterSetName='Review')]
 param(
     [Parameter(ParameterSetName='Review')]
-    [ValidateSet('Android','Windows','Recovery','WorkLedger','UXSimplify','Workflow','All')]
+    [ValidateSet('Android','Windows','Recovery','WorkLedger','UXSimplify','Workflow','JournalLink','All')]
     [string] $Task = 'Android',
     [Parameter(ParameterSetName='Review')][switch] $Preview,
     [Parameter(ParameterSetName='Review')][switch] $SaveReport,
@@ -17,6 +17,7 @@ $queue = [ordered]@{
     Windows = 'Windows 侧栏点击日期打开计划，点击进度切换已完成与全部。单击标题预览，拖动排序，空格操作选中项，Esc 返回。检查高 DPI、键盘焦点、切换筛选后操作对象是否错位。'
     Recovery = '安卓与 Windows 离线运行。提前结束专注按秒统计，暂停和放弃不计。任务有多个提醒，JSON 备份可迁移。检查同名不同截止日期的任务、恢复后重复提醒和跨端时长单位。'
     WorkLedger = '工作对照单汇总近七天的耗神环节和工具替代。默认只显示环节、强度和时间，可额外包含原因、工具与备注。检查同名记录、跨端重复恢复、分享前的隐私边界。'
+    JournalLink = '同名待办各有独立编号。Windows 从已完成待办写手记，已有大窗草稿时保留快记和原草稿，重开编辑后应保留任务编号和创建时间。阅读手记可查看关联待办，原待办已删时留在手记。安卓从筛选后的旧手记打开待办，再点相关手记应回到原文，仍可翻阅同任务其他记录。请分别设计 Windows 和安卓的反例，尤其注意重复标题和历史筛选。'
     UXSimplify = '用户需要在三秒内记事、一眼看清今日重点，专注中能看到下一步。检查触控、键盘和窄屏下的误触、遮挡与焦点丢失。'
     Workflow = '本地评审先预览公开问题，再由用户核对服务条款和训练设置。双轮评审只传建议摘要。检查未确认、敏感输入、程序缺失和超时会不会被当成成功。'
 }

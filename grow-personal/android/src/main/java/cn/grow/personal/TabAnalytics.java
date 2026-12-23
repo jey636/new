@@ -1077,7 +1077,7 @@ public class TabAnalytics {
                     try {
                         JSONObject task = new JSONObject(Alarms.db(m).getString(taskId, "{}"));
                         if (taskId.equals(task.optString("id"))) {
-                            TabTodo.showTaskDetailModal(m, task, task.optInt("scene", 0));
+                            TabTodo.showTaskDetailModal(m, task, task.optInt("scene", 0), ex.optString("id"));
                             return;
                         }
                     } catch (org.json.JSONException ignored) {}

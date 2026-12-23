@@ -117,9 +117,11 @@ public class Main extends Activity {
     String followingTask = "";
     LinearLayout dockRow;
     View dockPill;
-    final LinearLayout[] dockItems = new LinearLayout[5];
+    private static final int[] DOCK_TABS = {0, 2, 7, 6};
+    private static final String[] DOCK_LABELS = {"今日", "专注", "复盘", "对照/我的"};
+    final LinearLayout[] dockItems = new LinearLayout[DOCK_TABS.length];
 
-    final TextView[] dockLabelsView = new TextView[5];
+    final TextView[] dockLabelsView = new TextView[DOCK_TABS.length];
     View scrim;
     TextView glassToast;
     int topSysInset = 0;
@@ -486,7 +488,7 @@ public class Main extends Activity {
             fontScale = Store.getFontScale(this);
             liquidGlass = Store.isLiquidGlass(this);
             predictiveBack = Store.isPredictiveBack(this);
-            tab = Math.max(0, Math.min(4, Store.getStartupTab(this)));
+            tab = Math.max(0, Math.min(7, Store.getStartupTab(this)));
             loadThemeColors(Store.getThemeKey(this), false);
             Store.ensureStarterTasks(this);
             Alarms.channel(this);
@@ -525,7 +527,7 @@ public class Main extends Activity {
 
     private final android.os.Handler dateHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable nextDay = () -> {
-        if (tab == 0 && !showingCrashReport) home();
+        if (!showingCrashReport && (tab == 0 || tab == 2 || tab == 7 || tab == 5 || tab == 8)) home();
         scheduleDayChange();
     };
 
@@ -546,9 +548,14 @@ public class Main extends Activity {
         scheduleDayChange();
         int missing = 0;
         try { missing = Alarms.restore(this); } catch (Throwable ignored) {}
+        Intent in = getIntent();
+        if (in != null && in.getBooleanExtra("openUsage",false)) {
+            in.removeExtra("openUsage");
+            tab = 5;
+            calSelectedDate = filterSetId = "";
+        }
         home();
         GrowWidget.refreshAll(this);
-        Intent in = getIntent();
         if (in != null && in.getBooleanExtra("openNewTask", false)) {
             in.removeExtra("openNewTask");
             if (page != null) page.post(this::captureTask);
@@ -615,14 +622,14 @@ public class Main extends Activity {
         startActivity(i);
     }
 
-    // ---- Main V2 5-Tab Shell (Aurora Background + Liquid Glass Floating Bottom Dock) ----
     void home() {
         try { homeInner(); } catch (Throwable t) { showFallbackError("home", t); }
     }
 
     void homeInner() {
         if (tab != 4) stopSoundPreview();
-        if (tab != 0) { returnScroll = -1; justCompleted = null; }
+        if (tab != 0 && tab != 2) returnScroll = -1;
+        if (tab != 0) justCompleted = null;
         int prevTab = lastScrollTab;
         boolean tabChanged = (prevTab != tab);
         lastScrollTab = tab;
@@ -665,19 +672,27 @@ public class Main extends Activity {
         completion.removeAllViews();
         completion.setVisibility(View.GONE);
         page.removeAllViews();
+        if (dockIndex() == 2) sectionTabs(new int[]{7,3,5,8}, new String[]{"时间轴","手记","用机","统计"});
+        if (dockIndex() == 3) sectionTabs(new int[]{6,4,1}, new String[]{"工作对照","我的","待办集"});
         if (tab == 0) TabTodo.renderTodoTab(this);
         else if (tab == 1) TabTodo.renderSetsTab(this);
-        else if (tab == 2) TabAnalytics.renderStatsTab(this);
+        else if (tab == 2) TabAnalytics.renderFocusTab(this);
+        else if (tab == 8) TabAnalytics.renderStatsTab(this);
+        else if (tab == 7) ReviewSurface.overview(this);
         else if (tab == 3) TabAnalytics.renderJournalTab(this);
         else if (tab == 5) PhoneUsage.render(this);
         else if (tab == 6) {
-            text(page, "工作对照", 24, INK, true);
+            LinearLayout top = new LinearLayout(this);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            page.addView(top,vParams(0,10));
+            text(top,"近 7 天对照",21,INK,true).setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+            Toolbox.button(this,top);
+            int count = ReviewBackup.queue(this).getAll().size();
+            if (count > 0) AssistPanel.button(this,page,"待确认建议  ·  "+count+"  ›",()->ReviewSurface.pending(this));
             text(page, WorkAiKit.workAuditSummary(this), 14, SUB, false).setLayoutParams(vParams(8,12));
             styledButton(page,"记录耗神与替代",ACCENT,ON_ACCENT,0,14,10,14,v->WorkAiKit.showWorkAuditSheet(this)).setLayoutParams(vParams(0,8));
             styledButton(page,"复制脱敏对照单",ACCENT_SOFT,ACCENT,0,14,10,14,v->PhoneUsage.output(this,2,Store.todayDate(),null)).setLayoutParams(vParams(0,8));
             styledButton(page,"数据导入与备份",RECESSED,INK,0,14,10,14,v->showBackupMenu()).setLayoutParams(vParams(0,8));
-            styledButton(page,"待办集",RECESSED,INK,0,14,10,14,v->{tab=1;home();}).setLayoutParams(vParams(0,8));
-            styledButton(page,"我的",RECESSED,INK,0,14,10,14,v->{tab=4;home();}).setLayoutParams(vParams(0,8));
         } else TabProfile.renderProfileTab(this);
 
         syncCompletionSpace();
@@ -686,8 +701,8 @@ public class Main extends Activity {
         page.setTranslationX(0f);
         page.setScaleX(1f);
         page.setScaleY(1f);
-        if (tabChanged && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            page.setTranslationX(dp(6) * (tab > prevTab ? 1 : -1));
+        if (tabChanged && groupFor(prevTab) != dockIndex() && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            page.setTranslationX(dp(6) * (dockIndex() > groupFor(prevTab) ? 1 : -1));
             page.animate().translationX(0f).setDuration(150)
                 .setInterpolator(CraftViews.CALM_EASE).start();
         }
@@ -715,15 +730,48 @@ public class Main extends Activity {
         return pill;
     }
 
-    private static final int[] DOCK_TABS = {0,2,3,5,6};
-    private int dockIndex() {
-        for (int i=0;i<DOCK_TABS.length;i++) if(tab==DOCK_TABS[i])return i;
-        return 0;
+    static int groupFor(int pageId) {
+        switch (pageId) {
+            case 2: return 1;
+            case 3: case 5: case 7: case 8: return 2;
+            case 1: case 4: case 6: return 3;
+            default: return 0;
+        }
+    }
+
+    private int dockIndex() { return groupFor(tab); }
+
+    void goToPage(int target) {
+        if (target == tab) {
+            if (activeScroll != null) activeScroll.smoothScrollTo(0,0);
+            return;
+        }
+        if(target!=2 && !(tab==2 && target==0)) filterSetId = "";
+        justCompleted = null;
+        if (target == 1) setsSubTab = 0;
+        tab = target;
+        home();
+    }
+
+    private void sectionTabs(int[] ids, String[] names) {
+        LinearLayout row = new LinearLayout(this);
+        row.setBackground(round(RECESSED,0,16));
+        row.setPadding(dp(3),dp(3),dp(3),dp(3));
+        page.addView(row,vParams(0,12));
+        for (int i=0; i<ids.length; i++) {
+            int id=ids[i];
+            boolean selected = tab == id;
+            Button button = styledButton(row,names[i],selected?ELEVATED:Color.TRANSPARENT,
+                    selected?ACCENT:SUB,0,13,2,7,v->goToPage(id));
+            button.setMinimumHeight(dp(44));
+            button.setSelected(selected);
+            button.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        }
     }
 
     private void syncDockSelection(boolean animate) {
         if (dockRow == null) return;
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < dockItems.length; i++) {
             boolean on = (dockIndex() == i);
             if (dockItems[i] != null) dockItems[i].setSelected(on);
 
@@ -735,7 +783,7 @@ public class Main extends Activity {
         if (dockPill != null && dockItems[dockIndex()] != null) {
             final LinearLayout target = dockItems[dockIndex()];
             Runnable placePill = () -> {
-                if (dockPill == null || target.getWidth() <= 0) return;
+                if (dockPill == null || target != dockItems[dockIndex()] || target.getWidth() <= 0) return;
                 FrameLayout.LayoutParams pLp = (FrameLayout.LayoutParams) dockPill.getLayoutParams();
                 if (pLp.width != target.getWidth() || pLp.height != target.getHeight()) {
                     pLp.width = target.getWidth();
@@ -775,7 +823,7 @@ public class Main extends Activity {
         dockRow=new LinearLayout(this);
         dockRow.setGravity(Gravity.CENTER_VERTICAL);
         dockWrap.addView(dockRow,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL));
-        String[] labels={"待办","专注","手记","用机","工作对照"};
+        String[] labels=DOCK_LABELS;
         for(int i=0;i<labels.length;i++){
             final int idx=i;
             boolean on=dockIndex()==idx;
@@ -787,15 +835,13 @@ public class Main extends Activity {
             TextView label=text(item,labels[i],13,on?ACCENT:MUTED,on);
             dockLabelsView[i]=label;
             label.setGravity(Gravity.CENTER);
-            item.setOnClickListener(v->{
-                if(tab!=DOCK_TABS[idx]){
-                    filterSetId="";justCompleted=null;
-                    tab=DOCK_TABS[idx];
-                    home();
-                }else if(activeScroll!=null)activeScroll.smoothScrollTo(0,0);
+            item.setOnClickListener(v->goToPage(DOCK_TABS[idx]));
+            item.setOnLongClickListener(v->{
+                if (idx==0) AssistPanel.quickVoice(this);
+                else Toolbox.open(this);
+                return true;
             });
-            item.setOnLongClickListener(v->{Toolbox.open(this);return true;});
-            dockRow.addView(item,new LinearLayout.LayoutParams(0,-2,idx==4?1.5f:1f));
+            dockRow.addView(item,new LinearLayout.LayoutParams(0,-2,idx==3?1.45f:1f));
         }
         if (dockPill != null) {
             dockRow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -2247,6 +2293,7 @@ public class Main extends Activity {
                 home();
                 return;
             }
+            if (tab == 2) { goToPage(0); return; }
             if (filterSetId != null && !filterSetId.isEmpty()) {
                 filterSetId = "";
                 tab = 1;
@@ -2259,7 +2306,7 @@ public class Main extends Activity {
                 return;
             }
             if (tab != 0) {
-                tab = 0;
+                tab = DOCK_TABS[dockIndex()] == tab ? 0 : DOCK_TABS[dockIndex()];
                 home();
                 return;
             }

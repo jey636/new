@@ -135,6 +135,21 @@ for (const f of javaFiles) {
   }
 }
 
+const shell = cleanSources['Main.java'];
+const dockPages = shell.match(/\bDOCK_TABS\s*=\s*\{([\d,\s]+)\}/)?.[1].split(',').map(Number) ?? [];
+const dockLabels = rawSources['Main.java'].match(/\bDOCK_LABELS\s*=\s*\{([^}]+)\}/)?.[1].match(/"[^"]+"/g) ?? [];
+check(dockPages.length === 4 && dockLabels.length === dockPages.length && new Set(dockPages).size === dockPages.length,
+      'Each of the four dock entries needs its own destination and label');
+const reachable = new Set(dockPages);
+for (const group of shell.matchAll(/sectionTabs\(new int\[\]\{([\d,\s]+)\}/g)) {
+  for (const id of group[1].split(',')) reachable.add(Number(id));
+}
+for (let id=0; id<=8; id++) check(reachable.has(id), 'Unreachable page ID ' + id);
+const widgetLayout = fs.readFileSync(path.join(androidMain,'res','layout','grow_widget.xml'),'utf8');
+for (const [,id] of cleanSources['GrowWidget.java'].matchAll(/\bR\.id\.(wg_\w+)/g)) {
+  check(widgetLayout.includes('@+id/' + id + '"'), 'Missing RemoteViews target ' + id);
+}
+
 // Check the actual text/surface pairs, including labels on inverted swatches.
 const themes = [...rawSources['Themes.java'].matchAll(/static final Themes (\w+) = new Themes\(([\s\S]+?)\);/g)];
 check(themes.length >= 4, 'Missing theme definitions');

@@ -70,6 +70,69 @@ final class ReviewSurface {
         pill.setOnClickListener(v->topApps(m,day,m::home));
     }
 
+    static String selectedDay(Main m){
+        return Store.validPlanDate(m.calSelectedDate)?m.calSelectedDate:Store.todayDate();
+    }
+    static void selectDay(Main m,String day){
+        if(!Store.validPlanDate(day))return;
+        m.calSelectedDate=day.equals(Store.todayDate())?"":day;
+        java.time.YearMonth target=java.time.YearMonth.from(java.time.LocalDate.parse(day));
+        m.calMonthOffset=(int)java.time.temporal.ChronoUnit.MONTHS.between(java.time.YearMonth.now(),target);
+        m.journalCalendar=m.journalSearch=false;
+        m.journalLimit=12;
+        m.home();
+        m.activeScroll.scrollTo(0,0);
+    }
+    static void overview(Main m){
+        String day=selectedDay(m),today=Store.todayDate();
+        LinearLayout header=new LinearLayout(m);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        m.page.addView(header,m.vParams(0,10));
+        Button prev=m.styledButton(header,"‹",m.RECESSED,m.INK,0,14,8,6,
+            v->selectDay(m,Store.shiftDate(day,-1)));
+        prev.setContentDescription("前一天");
+        Button date=m.styledButton(header,TabAnalytics.dateHeading(day)+"  ▾",0,m.INK,0,12,3,8,v->{
+            java.time.LocalDate cur=java.time.LocalDate.parse(day);
+            android.app.DatePickerDialog picker=new android.app.DatePickerDialog(m,(view,y,month,d)->
+                selectDay(m,java.time.LocalDate.of(y,month+1,d).toString()),
+                cur.getYear(),cur.getMonthValue()-1,cur.getDayOfMonth());
+            picker.getDatePicker().setMaxDate(System.currentTimeMillis());
+            m.registerDialog(picker);picker.show();
+        });
+        date.setContentDescription("复盘日期 "+day);
+        date.setMinimumHeight(m.dp(48));
+        date.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        Button next=m.styledButton(header,"›",m.RECESSED,m.INK,0,14,8,6,
+            v->selectDay(m,Store.shiftDate(day,1)));
+        next.setContentDescription("后一天");
+        next.setEnabled(day.compareTo(today)<0);
+        next.setAlpha(next.isEnabled()?1f:0.35f);
+        for(Button b:new Button[]{prev,next}){
+            b.setTextSize(22);
+            b.setLayoutParams(new LinearLayout.LayoutParams(m.dp(48),m.dp(48)));
+        }
+        LinearLayout paper=TabAnalytics.frostedCard(m);
+        m.text(paper,"专注 × 用机",19,m.INK,true).setLayoutParams(m.vParams(0,6));
+        timeline(m,paper,day);
+        LinearLayout actions=new LinearLayout(m);
+        paper.addView(actions,m.vParams(12,0));
+        Button edit=m.styledButton(actions,"记用机",m.RECESSED,m.INK,0,12,4,11,
+            v->PhoneUsage.edit(m,day,m::home));
+        Button write=m.styledButton(actions,"写复盘",m.ACCENT,m.ON_ACCENT,0,12,4,11,
+            v->TabAnalytics.openDailyReflection(m,day));
+        for(Button b:new Button[]{edit,write}){
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
+            if(b==edit)lp.setMarginEnd(m.dp(8));
+            b.setMinimumHeight(m.dp(46));b.setLayoutParams(lp);
+        }
+        LinearLayout summary=TabAnalytics.frostedCard(m);
+        if(day.compareTo(today)<=0)AssistPanel.digest(m,summary,day,m::home);
+        else m.text(summary,"未来日期仅显示计划",14,m.SUB,false);
+        AssistPanel.button(m,m.page,"最近 7 天复盘",()->AssistPanel.weekly(m));
+        AssistPanel.button(m,m.page,PhoneUsage.COPY,()->PhoneUsage.copy(m,day));
+        AssistPanel.button(m,m.page,PhoneUsage.EXPORT,()->PhoneUsage.export(m));
+        if(!day.equals(today))AssistPanel.button(m,m.page,"回到今天",()->selectDay(m,today));
+    }
     static void timeline(Main m,LinearLayout parent,String day){
         JSONObject usage=PhoneUsage.read(m,day);
         JSONArray hours=usage.optJSONArray("leisureByHour");
@@ -97,17 +160,30 @@ final class ReviewSurface {
         m.text(parent,"专注 "+Store.formatSeconds(total)+"    ·    用机 "+(usage.has("totalMinutes")?usage.optString("totalMinutes")+" 分钟":"未记录"),14,m.SUB,false);
         pair(m,parent,"计划与实际专注","娱乐 / 社交",true);
         if(lines.isEmpty())pair(m,parent,"暂无计划或专注",hours==null?"无分时数据":"暂无记录",false);
+        LinearLayout rest=new LinearLayout(m);
+        rest.setOrientation(LinearLayout.VERTICAL);
+        int count=0;
         for(Map.Entry<Integer,List<String>> e:lines.entrySet()){
             int h=e.getKey();
             String left=(h<0?"未分时":Store.formatMinOfDay(h*60))+"   "+TextUtils.join("\n",e.getValue());
             int value=hours==null||h<0?0:hours.optInt(h);
-            pair(m,parent,left,value>0?value+" 分钟":"—",false);
+            pair(m,++count>4?rest:parent,left,value>0?value+" 分钟":"—",false);
+        }
+        if(count>4){
+            rest.setVisibility(android.view.View.GONE);
+            parent.addView(rest,m.vParams(0,0));
+            String more="展开其余 "+(count-4)+" 个时段";
+            Button expand=m.styledButton(parent,more,0,m.ACCENT,0,10,2,8,v->{
+                boolean show=rest.getVisibility()!=android.view.View.VISIBLE;
+                rest.setVisibility(show?android.view.View.VISIBLE:android.view.View.GONE);
+                ((Button)v).setText(show?"收起时段":more);
+            });
+            expand.setMinimumHeight(m.dp(44));expand.setLayoutParams(m.vParams(0,0));
         }
         if(hours==null && !lines.isEmpty())m.text(parent,"当天没有分时用机记录",12,m.SUB,false);
         String tags=list(usage,"triggers");
         m.text(parent,"有效 "+pct(usage,"productivePct")+"    刷屏 "+pct(usage,"leisurePct")+(tags.isEmpty()?"":"\n触发点  "+tags),14,m.INK,false);
         if(!usage.optString("valuableNotes").isEmpty())m.text(parent,"收集  "+usage.optString("valuableNotes"),14,m.SUB,false);
-        m.text(parent,"AI 日结  ·  独立保存",16,m.INK,true).setLayoutParams(m.vParams(16,6));
     }
     static void pair(Main m,LinearLayout col,String left,String right,boolean heading){
         LinearLayout row=new LinearLayout(m);
@@ -161,7 +237,7 @@ final class ReviewSurface {
                     }catch(Exception e){m.note("待办已变化，请重新确认");}
                 });
             }else m.text(col,"请在原记录中核对，此项不会自动执行",13,m.SUB,false);
-            AssistPanel.button(m,col,"忽略这条建议",()->{queue.edit().remove(id).apply();d.dismiss();pending(m);});
+            AssistPanel.button(m,col,"忽略这条建议",()->{queue.edit().remove(id).apply();d.dismiss();if(m.tab==6)m.home();pending(m);});
         }catch(Exception ignored){}
         d.show();
     }

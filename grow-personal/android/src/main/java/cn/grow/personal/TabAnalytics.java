@@ -107,7 +107,74 @@ public class TabAnalytics {
     }
 
 
-    // ---- Tab 2: 统计数据 ----
+    // Focus follows the same filtered queue as the timer.
+    private static void focusStart(Main m) {
+        String day=Store.todayDate();
+        ArrayList<JSONObject> tasks=TaskQueue.load(m,false);
+        tasks.removeIf(t->!TaskQueue.matches(t,m.todoFilter,m.filterSetId,day));
+        if(tasks.isEmpty()){
+            LinearLayout empty=frostedCard(m);
+            m.text(empty,"当前清单没有待专注的任务",16,m.INK,true);
+            Button add=m.styledButton(empty,"新建待办",m.ACCENT,m.ON_ACCENT,0,14,8,12,v->{
+                m.goToPage(0);
+                m.captureTask();
+            });
+            add.setLayoutParams(m.vParams(10,0));
+            add.setMinimumHeight(m.dp(48));
+            empty.setOnClickListener(v->add.performClick());
+            return;
+        }
+        int current=0;
+        if(m.singleTaskMode())for(int i=0;i<tasks.size();i++)
+            if(m.deckTaskId.equals(tasks.get(i).optString("id"))){current=i;break;}
+        JSONObject task=tasks.get(current);
+        JSONObject next=tasks.size()>1?tasks.get((current+1)%tasks.size()):null;
+        int mins=Math.max(1,task.optInt("focusMins",Store.getDefaultFocusMins(m)));
+        LinearLayout card=frostedCard(m);
+        String end=Main.clockOnly(System.currentTimeMillis()+mins*60000L);
+        m.text(card,"当前重点   ·   "+mins+" 分钟   ·   预计 "+end+" 结束",12,m.SUB,true);
+        TextView title=m.text(card,task.optString("title"),20,m.INK,true);
+        title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setLayoutParams(m.vParams(6,6));
+        LinearLayout actions=new LinearLayout(m);
+        card.addView(actions,m.vParams(4,0));
+        Button start=m.styledButton(actions,"开始专注",m.ACCENT,m.ON_ACCENT,0,14,8,12,
+            v->m.launchFocus(task,task.optInt("scene")));
+        Button log=m.styledButton(actions,"补录专注",m.RECESSED,m.INK,0,12,6,12,
+            v->TabTodo.showQuickLogFocusDialog(m,task));
+        start.setMinimumHeight(m.dp(48));start.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1.5f));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
+        lp.setMarginStart(m.dp(8));log.setMinimumHeight(m.dp(48));log.setLayoutParams(lp);
+        card.setOnClickListener(v->start.performClick());
+        if(next!=null){
+            Button later=m.styledButton(card,"下一项   "+next.optString("title")+"   ›",0,m.ACCENT,0,10,2,10,
+                v->m.launchFocus(next,next.optInt("scene")));
+            later.setContentDescription("直接专注下一项 "+next.optString("title"));
+            later.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            later.setMaxLines(2);later.setEllipsize(TextUtils.TruncateAt.END);
+            later.setMinimumHeight(m.dp(46));later.setLayoutParams(m.vParams(4,0));
+        }
+    }
+
+    static void renderFocusTab(Main m) {
+        LinearLayout header=new LinearLayout(m);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        m.page.addView(header,m.vParams(2,12));
+        m.text(header,"专注概览",22,m.INK,true).setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        m.styledButton(header,"自由专注",m.ACCENT_SOFT,m.ACCENT,0,12,12,10,v->m.launchQuickFocus())
+            .setMinimumHeight(m.dp(48));
+        focusStart(m);
+        Store.GlobalStats today=Store.computeGlobalStats(m,0);
+        LinearLayout totals=frostedCard(m);
+        m.text(totals,"今日已专注   ·   "+today.todayCount+" 次",13,m.SUB,true);
+        m.text(totals,Store.formatSeconds(today.todaySec),24,m.INK,true).setLayoutParams(m.vParams(4,6));
+        if(today.todayCount>0){
+            totals.setOnClickListener(v->showDetail(m,today,null));
+            AssistPanel.button(m,totals,"查看今日明细  ›",()->showDetail(m,today,null));
+        }
+        AssistPanel.button(m,m.page,"查看专注统计和趋势  ›",()->m.goToPage(8));
+    }
+
     static void renderStatsTab(Main m) {
         Store.GlobalStats g = Store.computeGlobalStats(m, m.statsRangeMode);
 
@@ -115,9 +182,9 @@ public class TabAnalytics {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         m.page.addView(top, m.vParams(2, 12));
-        TextView h1 = m.text(top, "专注概览", 22, m.INK, true);
+        TextView h1 = m.text(top, "专注统计", 22, m.INK, true);
         h1.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        m.styledButton(top, "开始专注", m.ACCENT, m.ON_ACCENT, 0, 12, 12, 10, v->m.launchQuickFocus()).setMinimumHeight(m.dp(44));
+        m.styledButton(top, "自由专注", m.ACCENT_SOFT, m.ACCENT, 0, 12, 12, 10, v->m.launchQuickFocus()).setMinimumHeight(m.dp(44));
         Button calBtn = m.styledButton(top, "月历记录 ›", m.RECESSED, m.SUB, 0, 14, 12, 6, v -> {
             m.tab = 3;
             m.journalCalendar = true;
@@ -450,6 +517,15 @@ public class TabAnalytics {
         Button recall = m.styledButton(dateRow, today ? "今日回望" : "当日回望", m.RECESSED, m.INK,
             0, 12, 10, 8, v -> showReview(m, selected, sessions, exps));
         recall.setMinimumHeight(m.dp(44));
+        boolean saved=DigestMemory.saved(m).contains(selected);
+        if(saved || Store.usageDb(m).contains(selected)){
+            JSONObject usage=PhoneUsage.read(m,selected);
+            String info=usage.has("totalMinutes")?"用机 "+usage.optString("totalMinutes")+" 分钟":usage.has("date")?"用机已记录":"";
+            if(saved)info+=(info.isEmpty()?"":"  ·  ")+"已归档日结";
+            Button review=m.styledButton(paper,info+"  ›",m.ACCENT_SOFT,m.ACCENT,0,12,8,10,
+                v->AssistPanel.memory(m,selected));
+            review.setMinimumHeight(m.dp(44));review.setLayoutParams(m.vParams(6,0));
+        }
         day.setFontFeatureSettings("tnum");
         dateRow.setOnClickListener(v -> recall.performClick());
         if (!m.journalSessions && !m.journalCalendar && !m.journalSearch && m.journalQuery.isEmpty())
@@ -921,7 +997,7 @@ public class TabAnalytics {
         if (keyboard != null) keyboard.hideSoftInputFromWindow(field.getWindowToken(), 0);
     }
 
-    private static String dateHeading(String date) {
+    static String dateHeading(String date) {
         try {
             java.time.LocalDate d = java.time.LocalDate.parse(date);
             java.time.LocalDate now = java.time.LocalDate.now();
@@ -1226,6 +1302,7 @@ public class TabAnalytics {
             arrow.setGravity(Gravity.CENTER);
         }
 
+        m.text(card,"● 记录    ◆ 用机    ✓ 已归档日结",11,m.SUB,false).setLayoutParams(m.vParams(0,6));
         // Weekday headers
         LinearLayout wkRow = new LinearLayout(m);
         wkRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1280,11 +1357,16 @@ public class TabAnalytics {
                 }
                 cell.addView(num, new LinearLayout.LayoutParams(m.dp(28), m.dp(28)));
 
-                View dot = new View(m);
-                dot.setBackground(m.round(hasAct ? m.ACCENT : Color.TRANSPARENT, 0, 3));
-                LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(m.dp(4), m.dp(4));
-                dLp.setMargins(0, m.dp(2), 0, 0);
-                cell.addView(dot, dLp);
+                boolean used=Store.usageDb(m).contains(dateStr);
+                boolean saved=DigestMemory.saved(m).contains(dateStr);
+                LinearLayout marks=new LinearLayout(m);
+                marks.setGravity(Gravity.CENTER);
+                cell.addView(marks,new LinearLayout.LayoutParams(-1,m.dp(14)));
+                if(hasAct)m.text(marks,"●",9,m.ACCENT,true);
+                if(used)m.text(marks,"◆",9,m.AMBER_INK,true);
+                if(saved)m.text(marks,"✓",10,m.INK,true);
+                cell.setContentDescription(dateStr+(hasAct?"，有记录":"")+(used?"，有用机":"")+(saved?"，有日结":""));
+                cell.setSelected(isSel);
 
                 cell.setOnClickListener(v -> {
                     m.calSelectedDate = isSel ? "" : dateStr;

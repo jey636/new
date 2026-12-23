@@ -44,7 +44,7 @@ def wait_rows(check):
 
 def choose(name, menu="导入任务表格（CSV）"):
     # The preceding delivery check can leave a heads-up notification over the top toolbar.
-    ui.press(text="工作对照")
+    ui.press(text="对照/我的")
     ui.press(text="我的")
     ui.press(text="数据导入")
     ui.press(text=menu)
@@ -147,6 +147,7 @@ def save_backup():
 
 def export_android_backup():
     marker = "PrivateDraft" + uuid.uuid4().hex[:8]
+    ui.press(text="复盘")
     ui.press(text="手记")
     ui.press(text="＋ 写手记")
     ui.press(**ui.row("手记正文"))
@@ -155,7 +156,7 @@ def export_android_backup():
     ui.locate(text="本地草稿")
     ui.press(text="‹ 返回")
     ui.locate(text="继续草稿")
-    ui.press(text="工作对照")
+    ui.press(text="对照/我的")
     ui.press(text="我的")
     ui.press(text="数据导入")
     ui.press(text="导出完整备份（JSON）")

@@ -1667,10 +1667,11 @@ function ProposePlanChange($task,$target){
  if($task.plannedDate -eq $target){throw '已在该日计划中'}
  $queue=@(ReadAssist 'ai_action_queue')
  foreach($prev in $queue){
-  if($prev.kind -eq 'reschedule' -and $prev.taskId -ceq $task.id -and [string]$prev.fromDate -eq [string]$task.plannedDate -and $prev.newDate -eq $target){return}
+  if($prev.kind -eq 'reschedule' -and $prev.taskId -ceq $task.id -and [string]$prev.fromDate -eq [string]$task.plannedDate -and $prev.newDate -eq $target){return $prev.id}
  }
  $draft=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');kind='reschedule';taskId=$task.id;title=$task.title;date=$today;fromDate=[string]$task.plannedDate;newDate=$target;status='pending'}
  SaveAssist 'ai_action_queue' (@($draft)+$queue)
+ return $draft.id
 }
 function DecidePlanChange($draft,[bool]$approve){
  $queue=@(ReadAssist 'ai_action_queue')
@@ -2114,6 +2115,7 @@ try{
   }
  }
  function FocusQuickEntry([bool]$planning){
+  if($script:approvalOpen -and !$side.Visible){HidePlanApprovals}
   $script:quickPlanning=$planning
   SyncQuickEntry
   if($planning){[void]$quickPlanInput.Focus();$quickPlanInput.SelectionStart=$quickPlanInput.TextLength}
@@ -2154,7 +2156,7 @@ try{
  $form.Controls.Add($canvas)
 
  # Subtle bottom status line inside canvas
- $statusLine=AddCtrl $canvas Label '退出窗口后由 Windows 任务计划程序准点提醒。' 32 638 664 20;$statusLine.ForeColor=$C_MUTED;$statusLine.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $statusLine=AddCtrl $canvas Label '退出窗口后由 Windows 任务计划程序准点提醒。' 32 639 504 22;$statusLine.AutoEllipsis=$true;$statusLine.ForeColor=$C_MUTED;$statusLine.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  function SetStatus([string]$s){$statusLine.Text=$s}
 
  # ======== VIEW 1: TODAY FOCUS ========
@@ -3137,6 +3139,7 @@ try{
    $script:rows=@(OrderedTasks @(Records))
    $script:briefCache=@{}
    UpdateUsagePill
+   RefreshApprovals
   }
   $query=$findTask.Text.Trim()
   $doneCnt=@($script:rows|Where-Object {$_.done}).Count
@@ -3268,6 +3271,7 @@ try{
  }
  function ApplyTheme([string]$k){
   SetPalette $k;SaveThemeKey $k
+  StyleApprovals
   $form.BackColor=$C_REC;$form.ForeColor=$C_INK
   $side.BackColor=$C_REC;$brandMark.BackColor=$C_REC;$brandLbl.ForeColor=$C_INK;$brandSub.ForeColor=$C_MUTED;$navRail.BackColor=$C_ACCENT
   $workspaceLabel.ForeColor=$C_INK
@@ -3360,45 +3364,129 @@ try{
    try{[void]$peek.ShowDialog($form)}finally{$peek.Dispose()}
   }catch{Message '用机记录暂时无法读取。'}
  }
- function ShowPlanApprovals{
-  $box=New-Object Windows.Forms.Form
-  $box.Text='待确认建议  ·  只改计划日，截止提醒不变';$box.StartPosition='CenterParent'
-  $box.ClientSize=New-Object Drawing.Size(536,342);$box.BackColor=$C_CANVAS;$box.ForeColor=$C_INK;$box.Font=$form.Font
-  $list=AddCtrl $box ListBox '' 16 16 504 214;$list.BackColor=$C_CARD;$list.ForeColor=$C_INK
-  $list.HorizontalScrollbar=$true
-  $explain=AddCtrl $box Label '' 16 236 504 35
-  $reject=AddCtrl $box Button '忽略此条' 16 283 158 42
-  $approve=AddCtrl $box Button '确认改期' 346 283 174 42
-  StyleBtn $approve $C_ACCENT $C_ON_ACCENT $null
-  function RefreshQueue{
-   $list.Items.Clear()
-   $list.Tag=@(ReadAssist 'ai_action_queue')
-   foreach($row in $list.Tag){
-    $t=$script:rows|Where-Object {$_.id -ceq $row.taskId}|Select-Object -First 1
-    $label=if($t){$t.title}else{$row.title}
-    $source=if($row.fromDate){$row.fromDate}else{'未排期'}
-    $diff=if($row.kind -eq 'reschedule'){$source+' → '+$row.newDate}else{'请在原记录核对'}
-    [void]$list.Items.Add(($label+'    ·    '+$diff))
-   }
-   $approve.Enabled=$false;$reject.Enabled=$list.Items.Count -gt 0
-   if($list.Items.Count){$list.SelectedIndex=0}else{$explain.Text='没有待确认建议'}
+ $script:approvalOpen=$false
+ $approvalPanel=AddCtrl $form Panel '' 0 0 192 668
+ $approvalPanel.Visible=$false
+ SetDoubleBuffered $approvalPanel
+ $approvalTitle=AddCtrl $approvalPanel Label '待确认建议' 14 20 116 28
+ $approvalTitle.Font=New-Object Drawing.Font('Microsoft YaHei UI',11,[Drawing.FontStyle]::Bold)
+ $approvalClose=AddCtrl $approvalPanel Button '收起' 124 15 58 34
+ $approvalList=AddCtrl $approvalPanel ListBox '' 12 62 168 224
+ $approvalList.HorizontalScrollbar=$true;$approvalList.IntegralHeight=$false
+ $approvalList.AccessibleName='待审批的建议'
+ $approvalTask=AddCtrl $approvalPanel Label '' 14 304 164 62
+ $approvalTask.AutoEllipsis=$true;$approvalTask.UseMnemonic=$false
+ $approvalTask.Font=New-Object Drawing.Font('Microsoft YaHei UI',10,[Drawing.FontStyle]::Bold)
+ $approvalBefore=AddCtrl $approvalPanel Label '' 14 372 164 36
+ $approvalAfter=AddCtrl $approvalPanel Label '' 14 414 164 36
+ foreach($label in @($approvalBefore,$approvalAfter)){
+  $label.TextAlign='MiddleLeft';$label.AutoEllipsis=$true;$label.UseMnemonic=$false
+ }
+ $approvalNote=AddCtrl $approvalPanel Label '' 14 464 164 78
+ $approvalApply=AddCtrl $approvalPanel Button '确认改期' 14 550 164 44
+ $approvalIgnore=AddCtrl $approvalPanel Button '忽略此条' 14 604 164 40
+ $approvalToggle=AddCtrl $canvas Button '待确认建议' 544 634 152 30
+ $approvalToggle.Anchor='Bottom,Right'
+ $approvalToggle.AccessibleName='展开或收起待确认建议'
+ function ArrangeApprovals{
+  if($form.WindowState -eq 'Minimized' -or $form.ClientSize.Width -lt 920){return}
+  $width=$form.ClientSize.Width
+  $wide=$width -ge 1224
+  $dw=if($wide){304}else{192}
+  $reserve=if($script:approvalOpen -and $wide){$dw}else{0}
+  $form.SuspendLayout()
+  try{
+   $canvas.SetBounds(192,0,($width-192-$reserve),$form.ClientSize.Height)
+   $side.Visible=(!$script:approvalOpen -or $wide)
+   $approvalPanel.Visible=$script:approvalOpen
+   if(!$script:approvalOpen){return}
+   $x=if($wide){$width-$dw}else{0}
+   $approvalPanel.SetBounds($x,0,$dw,$form.ClientSize.Height)
+   $approvalClose.Left=$dw-68
+   $approvalList.Width=$dw-24
+   foreach($c in @($approvalTask,$approvalBefore,$approvalAfter,$approvalNote,$approvalApply,$approvalIgnore)){$c.Width=$dw-28}
+   $approvalPanel.BringToFront()
+  }finally{$form.ResumeLayout($true)}
+ }
+ function StyleApprovals{
+  $approvalPanel.BackColor=$C_REC;$approvalTitle.ForeColor=$C_INK
+  $approvalList.BackColor=$C_CARD;$approvalList.ForeColor=$C_INK
+  $approvalTask.ForeColor=$C_INK;$approvalNote.ForeColor=$C_SUB
+  $approvalBefore.BackColor=$C_CARD;$approvalBefore.ForeColor=$C_SUB
+  $approvalAfter.BackColor=$C_ACCENT_SOFT;$approvalAfter.ForeColor=$C_ACCENT
+  StyleBtn $approvalClose $C_CARD $C_SUB $null
+  StyleBtn $approvalApply $C_ACCENT $C_ON_ACCENT $null
+  StyleBtn $approvalIgnore $C_CARD $C_SUB $null
+  StyleBtn $approvalToggle $C_ACCENT_SOFT $C_ACCENT $null
+ }
+ function ShowApprovalDiff{
+  $i=$approvalList.SelectedIndex
+  $approvalApply.Enabled=$false;$approvalIgnore.Enabled=($i -ge 0)
+  $approvalBefore.Text='';$approvalAfter.Text='';$approvalNote.Text=''
+  if($i -lt 0){$tips.SetToolTip($approvalTask,'');$approvalTask.Text='没有待确认建议';return}
+  $row=$approvalList.Tag[$i]
+  $t=$script:rows|Where-Object {$_.id -ceq $row.taskId}|Select-Object -First 1
+  $approvalTask.Text=if($t){$t.title}elseif($row.title){$row.title}else{$row.kind}
+  $tips.SetToolTip($approvalTask,$approvalTask.Text)
+  if($row.kind -cne 'reschedule'){$approvalNote.Text='请在原记录核对，此类建议不能直接应用。';return}
+  $from=if($row.fromDate){[string]$row.fromDate}else{'未排期'}
+  $approvalBefore.Text='  原计划    '+$from
+  $approvalAfter.Text='  改为       '+$row.newDate
+  $approvalApply.Enabled=($t -and !$t.done -and $row.PSObject.Properties['fromDate'] -and [string]$row.fromDate -eq [string]$t.plannedDate -and $row.newDate -ne $from -and $row.newDate -in @((TodayKey),(NextPlanDay (TodayKey))))
+  $approvalNote.Text=if($approvalApply.Enabled){'只改计划日期。截止时间和原有提醒保持不变。'}else{'任务或日期已变化，请重新核对。'}
+ }
+ function RefreshApprovals([string]$preferred=''){
+  try{
+   $rows=@(ReadAssist 'ai_action_queue')
+   $approvalToggle.Text=if($rows.Count){'待确认建议  '+$rows.Count+'  ›'}else{'待确认建议  ›'}
+   if(!$script:approvalOpen){return}
+   if(!$preferred -and $approvalList.SelectedIndex -ge 0){$preferred=$approvalList.Tag[$approvalList.SelectedIndex].id}
+   $index=0
+   $approvalList.BeginUpdate()
+   try{
+    $approvalList.Items.Clear()
+    $approvalList.Tag=$rows
+    foreach($row in $rows){
+     $t=$script:rows|Where-Object {$_.id -ceq $row.taskId}|Select-Object -First 1
+     $label=if($t){$t.title}elseif($row.title){$row.title}else{$row.kind}
+     if($row.id -ceq $preferred){$index=$approvalList.Items.Count}
+     [void]$approvalList.Items.Add([string]$label)
+    }
+    if($rows.Count){$approvalList.SelectedIndex=$index}
+   }finally{$approvalList.EndUpdate()}
+   ShowApprovalDiff
+  }catch{
+   $approvalToggle.Text='建议读取异常'
+   $approvalList.Items.Clear();$approvalTask.Text='建议读取失败'
+   $approvalApply.Enabled=$false;$approvalIgnore.Enabled=$false
   }
-  $list.Add_SelectedIndexChanged({
-   if($list.SelectedIndex -lt 0){return}
-   $row=$list.Tag[$list.SelectedIndex]
-   $task=$script:rows|Where-Object {$_.id -ceq $row.taskId}|Select-Object -First 1
-   $approve.Enabled=($row.kind -ceq 'reschedule' -and $task -and !$task.done -and $row.PSObject.Properties['fromDate'] -and [string]$row.fromDate -eq [string]$task.plannedDate -and $row.newDate -in @((TodayKey),(NextPlanDay (TodayKey))))
-   $explain.Text=if($approve.Enabled){'确认前会再次核对任务状态和原计划日期。'}else{'不支持或已过期的建议不会自动执行。'}
+ }
+ function HidePlanApprovals{
+  $script:approvalOpen=$false
+  ArrangeApprovals
+  [void]$approvalToggle.Focus()
+ }
+ function ShowPlanApprovals([string]$preferred=''){
+  $script:approvalOpen=$true
+  ArrangeApprovals
+  RefreshApprovals $preferred
+  [void]$approvalList.Focus()
+ }
+ $approvalToggle.Add_Click({if($script:approvalOpen){HidePlanApprovals}else{ShowPlanApprovals}})
+ $approvalClose.Add_Click({HidePlanApprovals})
+ $approvalList.Add_SelectedIndexChanged({ShowApprovalDiff})
+ foreach($b in @($approvalApply,$approvalIgnore)){
+  $b.Add_Click({
+   param($sender,$ev)
+   if($approvalList.SelectedIndex -lt 0){return}
+   $row=$approvalList.Tag[$approvalList.SelectedIndex]
+   try{
+    DecidePlanChange $row ($sender -eq $approvalApply)
+    RefreshToday
+    if(!$approvalList.Items.Count){HidePlanApprovals}
+    SetStatus $(if($sender -eq $approvalApply){'已调整计划日，原截止提醒保持不变。'}else{'已忽略，未修改任务。'})
+   }catch{RefreshToday;Message '建议或任务已变化，请核对当前计划。'}
   })
-  foreach($b in @($approve,$reject)){
-   $b.Add_Click({
-    param($sender,$ev)
-    if($list.SelectedIndex -lt 0){return}
-    try{DecidePlanChange $list.Tag[$list.SelectedIndex] ($sender -eq $approve);RefreshToday;RefreshQueue}
-    catch{Message '任务或建议已变化，未应用此建议。'}
-   })
-  }
-  try{RefreshQueue;[void]$box.ShowDialog($form)}catch{Message '建议读取失败。'}finally{$box.Dispose()}
  }
  function ShowReviewTracks($owner,[string]$day){
   try{$data=ReviewTracks $day}catch{Message '请检查日期与本机数据。';return}
@@ -4025,6 +4113,7 @@ try{
  # ---- Wire Core Interactions ----
  $tips=New-Object Windows.Forms.ToolTip
  $tips.InitialDelay=400
+ $tips.SetToolTip($approvalToggle,'查看改期前后  Ctrl+Shift+A  ·  Esc 收起')
  $tips.SetToolTip($quickLabel,'记待办  Ctrl+J')
  $tips.SetToolTip($quickPlan,'追加每日计划  Ctrl+Shift+J')
  foreach($pair in @(@($tDate,'打开每日计划与长期目标  Ctrl+G'),@($tPie,'切换全部与已完成待办'),@($tStats,'切换全部与已完成待办'),@($navToday,'待办  Ctrl+1'),@($navPool,'待领池  Ctrl+2'),@($navJournal,'经历手记  Ctrl+3'),@($focusRing,'开始或暂停计时'))){
@@ -4763,7 +4852,7 @@ try{
   }
   $commands+=@(
    @{label='双轨复盘与 AI 日结';keys='时间轴 用机';run={ShowReviewTracks $form (TodayKey)}}
-   @{label='待确认建议';keys='审批 改期';run={ShowPlanApprovals}}
+   @{label='待确认建议';keys='审批 改期';shortcut='Ctrl+Shift+A';run={ShowPlanApprovals}}
    @{label='AI 与用机中心';keys='本机模型 云端 设置 提醒';run={ShowAssist}}
    @{label='复制 AI 复盘包';keys='日更 周报 对照';run={ShowAIPack $form (TodayKey)}}
    @{label='导出清洗轻量数据';keys='脱敏';run={ExportLightAI $form}}
@@ -4844,8 +4933,11 @@ try{
     switch([string]$choice.command){
      'journal'{$script:jTopic='全部';SwitchTab 'journal';$jSearchBox.Text=$choice.query}
      'week'{ShowAssist -Week}
-     'reschedule'{ProposePlanChange $choice.task $choice.target;ShowPlanApprovals}
-     default{& $choice.run}
+     'reschedule'{$proposalId=ProposePlanChange $choice.task $choice.target;ShowPlanApprovals $proposalId}
+     default{
+      if($script:approvalOpen -and !$side.Visible -and $choice.id -in @('export','import')){HidePlanApprovals}
+      & $choice.run
+     }
     }
    }catch{Message ('操作未完成。'+$_.Exception.Message)}
   }
@@ -4882,7 +4974,16 @@ try{
  $quickNext.Add_Click({SaveQuickEntry $true})
  $form.Add_KeyDown({
   param($s,$e)
+  if($script:approvalOpen -and $e.KeyCode -eq 'Escape' -and !$script:taskDrag -and !$script:checkPressed){
+   $e.SuppressKeyPress=$true;HidePlanApprovals;return
+  }
+  if($e.Control -and $e.Shift -and $e.KeyCode -eq 'A'){
+   $e.SuppressKeyPress=$true
+   if(!$script:taskDrag){$approvalToggle.PerformClick()}
+   return
+  }
   if($e.Alt -and !$e.Control -and !$e.Shift -and $e.KeyCode -in @('D1','D2','D3')){
+   if($script:approvalOpen -and !$side.Visible -and !$script:taskDrag){HidePlanApprovals}
    $target=$workspaceButtons[([int]$e.KeyCode-[int][Windows.Forms.Keys]::D1)]
    if(!$script:taskDrag -and $target.Visible){$e.SuppressKeyPress=$true;$target.PerformClick()}
    return
@@ -5740,7 +5841,8 @@ try{
 
  $side.Anchor='Top,Bottom,Left'
  foreach($ctrl in @($thLbl,$btnExportBk,$btnImportBk,$navPool,$btnOpenDir,$sideStatus)+$thBtns){$ctrl.Anchor='Bottom,Left'}
- foreach($ctrl in @($canvas,$pnlToday,$pnlPool,$pnlJournal,$taskList,$deckPanel,$poolList,$expList)){
+ $form.Add_ClientSizeChanged({ArrangeApprovals})
+ foreach($ctrl in @($pnlToday,$pnlPool,$pnlJournal,$taskList,$deckPanel,$poolList,$expList)){
   $ctrl.Anchor='Top,Bottom,Left,Right'
  }
  foreach($ctrl in @($statusLine,$actBar,$pActBar,$jActBar,$doneBanner)){$ctrl.Anchor='Bottom,Left,Right'}
@@ -6128,6 +6230,7 @@ try{
    $answer=[Windows.Forms.MessageBox]::Show($sender,'还有内容没保存，确定要放弃并退出吗？','未保存的内容','YesNo','Question','Button2')
    if($answer -ne [Windows.Forms.DialogResult]::Yes){
     $eventArgs.Cancel=$true
+    if($script:approvalOpen -and !$side.Visible){HidePlanApprovals}
     if($quickPlanInput.Text.Trim()){FocusQuickEntry $true}
     elseif($quickTitle.Text.Trim()){FocusQuickEntry $false}
     else{SwitchTab 'today';SetCaptureOpen $true}

@@ -98,18 +98,19 @@ final class PhoneUsage {
     }
 
     static void render(Main m){
-        m.text(m.page,"用机",24,m.INK,true);
+        String selected=ReviewSurface.selectedDay(m);
+        m.text(m.page,TabAnalytics.dateHeading(selected),18,m.INK,true);
         AssistPanel.button(m,m.page,AssistReceiver.enabled(m)?"主动助手  ·  已开启":"主动助手  ·  设置提醒",()->AssistPanel.options(m));
-        AssistPanel.button(m,m.page,"日结草稿与近况",()->AssistPanel.memory(m,Store.todayDate()));
+        AssistPanel.button(m,m.page,"日结草稿与近况",()->AssistPanel.memory(m,selected));
         String today=Store.todayDate();
-        m.styledButton(m.page,"记录今天  ·  "+today,m.ACCENT,m.ON_ACCENT,0,14,12,14,v->edit(m,today,m::home))
+        m.styledButton(m.page,"记录用机  ·  "+selected,m.ACCENT,m.ON_ACCENT,0,14,12,14,v->edit(m,selected,m::home))
             .setLayoutParams(m.vParams(14,10));
         m.styledButton(m.page,"补录其他日期",m.RECESSED,m.INK,0,12,10,12,v->{
             Calendar now=Calendar.getInstance();
             new android.app.DatePickerDialog(m,(picker,y,month,d)->edit(m,String.format(Locale.US,"%04d-%02d-%02d",y,month+1,d),m::home),
                 now.get(Calendar.YEAR),now.get(Calendar.MONTH),now.get(Calendar.DAY_OF_MONTH)).show();
         }).setLayoutParams(m.vParams(0,12));
-        m.styledButton(m.page,"写今日复盘",m.ACCENT_SOFT,m.ACCENT,0,12,10,12,v->TabAnalytics.openDailyReflection(m,today))
+        m.styledButton(m.page,"写当日复盘",m.ACCENT_SOFT,m.ACCENT,0,12,10,12,v->TabAnalytics.openDailyReflection(m,selected))
             .setLayoutParams(m.vParams(0,12));
         m.text(m.page,"近 7 天",16,m.INK,true);
         for(int i=0;i<7;i++){
@@ -192,7 +193,7 @@ final class PhoneUsage {
                     if(!before.toString().equals(read(m,date).toString())){toast(m,"记录已变化，请重新打开");return;}
                     if(!Store.usageDb(m).edit().putString(date,saved).commit())throw new IOException();
                 }
-                dlg.dismiss();done.run();
+                GrowWidget.refreshAll(m);dlg.dismiss();done.run();
             }catch(Exception e){toast(m,"未保存。分钟应为 0–1440，占比之和不超过 100%");}
         }).setLayoutParams(m.vParams(0,0));
         m.registerDialog(dlg);dlg.show();

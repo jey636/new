@@ -89,16 +89,7 @@ final class AssistPanel {
         AlertDialog d=sheet(m,col);
         m.text(col,day+"   双轨复盘",19,m.INK,true);
         ReviewSurface.timeline(m,col,day);
-        String draft=DigestMemory.drafts(m).getString(day,null),saved=DigestMemory.saved(m).getString(day,null);
-        String text=draft==null?saved:draft;
-        if(text!=null)try{
-            m.text(col,(draft==null?"已确认":"待确认 · 本机生成")+"\n"+DigestMemory.show(new JSONObject(text)),15,m.INK,false);
-        }catch(Exception e){m.note("日结读取失败，可重新生成");}
-        if(draft!=null)button(m,col,saved==null?"确认归档":"确认替换已归档的这一天",()->{
-            if(!DigestMemory.confirm(m,day,draft)){m.note("记录已变化，请重新查看");return;}
-            d.dismiss();memory(m,day);
-        });
-        button(m,col,text==null?"生成日结草稿":"重新生成草稿",()->{d.dismiss();generate(m,day);});
+        digest(m,col,day,()->{d.dismiss();memory(m,day);});
         m.text(col,"仅统计已确认日结",14,m.SUB,true).setLayoutParams(m.vParams(14,6));
         for(int days:new int[]{7,30})m.text(col,DigestMemory.rollup(m,days),14,m.INK,false).setLayoutParams(m.vParams(4,6));
         button(m,col,"上一天",()->{d.dismiss();memory(m,Store.shiftDate(day,-1));});
@@ -114,11 +105,25 @@ final class AssistPanel {
         }
         d.show();
     }
-    static void generate(Main m,String day){
+    static void digest(Main m,LinearLayout col,String day,Runnable refresh){
+        m.text(col,"AI 日结  ·  独立保存",16,m.INK,true).setLayoutParams(m.vParams(0,6));
+        String draft=DigestMemory.drafts(m).getString(day,null),saved=DigestMemory.saved(m).getString(day,null);
+        String text=draft==null?saved:draft;
+        if(text==null)m.text(col,"根据已保存的记录生成草稿，确认后归档。",13,m.SUB,false);
+        if(text!=null)try{
+            m.text(col,(draft==null?"已确认":"待确认 · 本机生成")+"\n"+DigestMemory.show(new JSONObject(text)),15,m.INK,false);
+        }catch(Exception e){m.note("日结读取失败，可重新生成");}
+        if(draft!=null)button(m,col,saved==null?"确认归档":"确认替换已归档的这一天",()->{
+            if(!DigestMemory.confirm(m,day,draft)){m.note("记录已变化，请重新查看");return;}
+            refresh.run();
+        });
+        button(m,col,text==null?"生成日结草稿":"重新生成草稿",()->generate(m,day,()->{if(col.isAttachedToWindow())refresh.run();}));
+    }
+    static void generate(Main m,String day,Runnable refresh){
         AssistReceiver.WORK.execute(()->{
             try{
                 DigestMemory.generate(m,day,true);
-                m.runOnUiThread(()->{if(!m.isDestroyed()&&!m.isFinishing())memory(m,day);});
+                m.runOnUiThread(()->{if(!m.isDestroyed()&&!m.isFinishing())refresh.run();});
             }catch(Exception e){m.runOnUiThread(()->m.note("无法整理日结，原记录未修改"));}
         });
     }
@@ -188,7 +193,7 @@ final class AssistPanel {
                 case "focus":m.launchFocus(new JSONObject(task.toString()).put("focusMins",15),0);break;
                 case "move":m.suggestTomorrow(task);break;
                 case "plan":PlanCenter.open(m,0);break;
-                case "digest":generate(m,day);break;
+                case "digest":generate(m,day,()->memory(m,day));break;
                 case "mute":
                     Calendar t=Calendar.getInstance();t.add(Calendar.DATE,1);
                     int end=AssistReceiver.prefs(m).getInt("until",420);
@@ -221,6 +226,10 @@ final class AssistPanel {
         d.show();
     }
 
+    static void quickVoice(Main m){
+        if(Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(m))voice(m);
+        else{m.note("设备不支持离线语音，可直接输入");capture(m,"");}
+    }
     static void voice(Main m){
         if(Build.VERSION.SDK_INT<31 || m.recorder!=null)return;
         if(m.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=0){

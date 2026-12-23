@@ -77,7 +77,7 @@ public class TabTodo {
                 : active.size() + " 项待做  ·  今日完成 " + todayDone + " 项", 12, m.SUB, false);
             summary.setMaxLines(1);
             summary.setEllipsize(TextUtils.TruncateAt.END);
-            titleBox.setOnClickListener(v -> { m.tab = 2; m.home(); });
+            titleBox.setOnClickListener(v -> { m.tab = 8; m.home(); });
             titleBox.setContentDescription("查看今日统计，完成 " + todayDone + " 项，专注 " + Store.formatSeconds(gs.todaySec));
         }
 
@@ -491,7 +491,7 @@ public class TabTodo {
         LinearLayout tInfo = new LinearLayout(m);
         tInfo.setOrientation(LinearLayout.VERTICAL);
         tInfo.setPadding(0, 0, m.dp(8), 0);
-        tInfo.setOnClickListener(v -> { m.tab = 2; m.home(); });
+        tInfo.setOnClickListener(v -> { m.tab = 8; m.home(); });
         todayStrip.addView(tInfo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView progress = m.text(tInfo, totalPlan > 0 ? "今日计划  " + plannedDone + " / " + totalPlan : "今日完成 " + todayDone + "  ·  待办 " + cntAll, 14.5f, m.INK, true);
@@ -501,7 +501,7 @@ public class TabTodo {
             .setPadding(0, m.dp(4), 0, 0);
         tInfo.setContentDescription("查看今日统计，完成 " + todayDone + " 项，已专注 " + minutes);
         m.text(todayStrip, "统计  ›", 13, m.ACCENT, true);
-        todayStrip.setOnClickListener(v -> { m.tab = 2; m.home(); });
+        todayStrip.setOnClickListener(v -> { m.tab = 8; m.home(); });
     }
 
     private static void addCountdown(Main m) {
@@ -1275,7 +1275,7 @@ public class TabTodo {
 
         LinearLayout bStat = m.iconPillButton(r2, "pie", "数据统计", m.RECESSED, m.INK, 0, 16, 12, 12, 13f, v -> {
             if (holder[0] != null) holder[0].dismiss();
-            m.tab = 2;
+            m.tab = 8;
             m.home();
         });
         bStat.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

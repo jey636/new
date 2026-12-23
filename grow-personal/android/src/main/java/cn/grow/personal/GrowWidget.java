@@ -106,12 +106,24 @@ public class GrowWidget extends AppWidgetProvider {
             .putExtra("scene", topTask != null ? topTask.optInt("scene", 0) : 0);
         PendingIntent piFocus = PendingIntent.getActivity(c, 12, openFocus, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
+        JSONObject usage = new JSONObject();
+        try { usage = new JSONObject(Store.usageDb(c).getString(Store.todayDate(),"{}")); }
+        catch (Exception ignored) {}
+        String share = usage.has("productivePct") || usage.has("leisurePct")
+            ? "有效 "+ReviewSurface.pct(usage,"productivePct")+" · 刷屏 "+ReviewSurface.pct(usage,"leisurePct")
+            : usage.has("totalMinutes") ? "用机 "+usage.optString("totalMinutes")+" 分" : "记用机";
+        Intent openUsage = new Intent(c,Main.class).setData(Uri.parse("grow://widget/usage"))
+            .putExtra("openUsage",true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent piUsage=PendingIntent.getActivity(c,13,openUsage,PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         for (int appWidgetId : ids) {
             RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.grow_widget);
             rv.setTextViewText(R.id.wg_today_mins, titleTxt);
             rv.setContentDescription(R.id.wg_today_mins, "今日已专注 " + Store.formatSeconds(gs.todaySec));
             rv.setTextViewText(R.id.wg_sub_meta, metaTxt);
             rv.setTextViewText(R.id.wg_top_task, taskTxt);
+            rv.setTextViewText(R.id.wg_usage,share);
+            rv.setOnClickPendingIntent(R.id.wg_usage,piUsage);
             rv.setOnClickPendingIntent(R.id.wg_root, piMain);
             rv.setOnClickPendingIntent(R.id.wg_btn_add, piAdd);
             rv.setOnClickPendingIntent(R.id.wg_btn_focus, piFocus);

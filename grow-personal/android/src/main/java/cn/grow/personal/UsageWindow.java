@@ -115,7 +115,7 @@ final class UsageWindow {
             JSONArray hours=new JSONArray();
             for(int h=0;h<24;h++)hours.put(Math.min(60,Math.round(hourly[h]/60000.0)));
             if(!row.has("leisureByHour"))row.put("leisureByHour",hours);
-            if(AssistReceiver.collects(c))db.edit().putString(day,Store.phoneRecord(row).toString()).commit();
+            if(AssistReceiver.collects(c) && db.edit().putString(day,Store.phoneRecord(row).toString()).commit())GrowWidget.refreshAll(c);
         }
     }
     static synchronized boolean append(Context c,String day,String value) throws Exception {

@@ -88,9 +88,15 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
     <TextView
         android:id="@+id/wg_top_task"
-        android:layout_width="match_parent"
+        android:layout_weight="1"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:drawableStart="@drawable/bg_widget_sun"
@@ -101,4 +107,25 @@
         android:includeFontPadding="false"
         android:maxLines="1"
         android:ellipsize="end" />
+        <TextView
+            android:id="@+id/wg_usage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_marginTop="4dp"
+            android:paddingHorizontal="6dp"
+            android:gravity="center"
+            android:background="@drawable/bg_widget_pill_soft"
+            android:minHeight="32dp"
+            android:maxWidth="130dp"
+            android:maxLines="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="10sp"
+            android:autoSizeMaxTextSize="12sp"
+            android:autoSizeStepGranularity="1sp"
+            android:ellipsize="end"
+            android:text="记用机"
+            android:textSize="12sp"
+            android:textColor="#155538" />
+    </LinearLayout>
 </LinearLayout>

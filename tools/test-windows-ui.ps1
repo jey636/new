@@ -319,6 +319,26 @@ $probe = @'
    $ids = ($script:shown.id -join ',')
    $firstId=$script:shown[0].id
    $beforeCheck=[IO.File]::ReadAllText($db)
+   $priorSize=$form.ClientSize
+   $candidate=$script:shown[0]
+   $planTarget=if($candidate.plannedDate -eq (TodayKey)){NextPlanDay (TodayKey)}else{TodayKey}
+   $proposalId=ProposePlanChange $candidate $planTarget
+   if((ProposePlanChange $candidate $planTarget) -cne $proposalId){throw 'Repeated proposal was not deduplicated'}
+   $form.ClientSize=[Drawing.Size]::new(920,668)
+   ShowPlanApprovals $proposalId
+   if(!$approvalPanel.Visible -or $side.Visible -or $approvalPanel.Right -gt $canvas.Left -or $statusLine.Right -gt $approvalToggle.Left){throw 'Compact approvals overlap the workspace'}
+   if(!$approvalApply.Enabled -or $approvalTask.Text -cne $candidate.title -or $approvalAfter.Text -notlike "*$planTarget"){throw 'Missing approval preview'}
+   $form.ClientSize=[Drawing.Size]::new(1280,700)
+   if(!$side.Visible -or $approvalPanel.Left -lt $canvas.Right -or $approvalPanel.Right -gt $form.ClientSize.Width){throw 'Wide approvals overlap the workspace'}
+   $approvalToggle.PerformClick()
+   if($approvalPanel.Visible -or !$side.Visible -or $canvas.Right -ne $form.ClientSize.Width){throw 'Closing approvals did not restore the workspace'}
+   $form.ClientSize=$priorSize
+   $approvalToggle.PerformClick()
+   if($approvalList.Items.Count -ne 1){throw 'Pending suggestion not retained on close'}
+   $approvalIgnore.PerformClick()
+   if($approvalPanel.Visible -or !$side.Visible -or @(ReadAssist 'ai_action_queue').Count -or [IO.File]::ReadAllText($db) -cne $beforeCheck){throw 'Ignoring a proposal changed task data or left it queued'}
+   Write-Host 'APPROVAL_DRAWER_PASS compact=ok wide=ok ignore=ok'
+   $taskList.SelectedIndex=0
    $focusToggle.PerformClick()
    if($focusTitle.Text -cne '周五整理读书笔记' -or $focusNext.Text -notlike '*会议 & 复盘' -or $focusNext.Right -gt $focusMusic.Left -or $focusEnd.Right -gt $focusDrop.Left){throw 'Current or next focus obscured'}
    Start-Sleep -Milliseconds 1100

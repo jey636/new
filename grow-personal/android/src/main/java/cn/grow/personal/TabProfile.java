@@ -204,8 +204,8 @@ public class TabProfile {
         addSettingRow(m, grpFocus, m.ACCENT, "clock", "定时工作与截止提醒", WorkSchedule.summaryForProfile(m), true, v -> WorkSchedule.showCenterSheet(m));
 
         addSettingRow(m, grpFocus, m.ACCENT, "home", "自定义工作台", "调整待办页卡片和顺序", true, v -> HomeLayout.edit(m));
-        int stTab = Math.max(0, Math.min(3, Store.getStartupTab(m)));
-        String[] stTabLabels = {"待办", "待办集", "专注", "手记"};
+        String[] stTabLabels = {"今日", "待办集", "专注", "手记", "我的", "用机", "工作对照", "复盘"};
+        int stTab = Math.max(0, Math.min(stTabLabels.length - 1, Store.getStartupTab(m)));
         addSettingRow(m, grpFocus, m.ACCENT, "home", "启动首屏", "默认进入「" + stTabLabels[stTab] + "」", true, v -> {
             AlertDialog menu = CraftViews.createGlassMenu(m, m.th, m.liquidGlass, "启动首屏", stTabLabels, stTab, which -> {
                 Store.setStartupTab(m, which);

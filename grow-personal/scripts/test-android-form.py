@@ -201,7 +201,7 @@ def test_music():
 
 
 def test_experience():
-    press(text="工作对照")
+    press(text="对照/我的")
     press(text="我的")
     for theme in ("宣纸松烟", "暖阳亚麻", "静夜炭松", "流光白昼"):
         press(**row("主题 " + theme))
@@ -232,6 +232,7 @@ def test_experience():
     locate(**row("打开专注曲库"))
     print("MUSIC_LIBRARY_OK preview switch explicit_save", flush=True)
 
+    press(text="复盘")
     press(text="手记")
     press(text="＋ 写手记")
     press(**row("手记正文"))
@@ -263,6 +264,7 @@ def test_experience():
     locate(text="继续草稿")
     device("am", "force-stop", PACKAGE)
     device("am", "start", "-W", "-n", PACKAGE + "/cn.grow.personal.Main")
+    press(text="复盘")
     press(text="手记")
     press(text="继续草稿")
     locate(text="已恢复草稿")
@@ -311,7 +313,7 @@ def test_experience():
     screenshot("journal-feed.png")
     print("UX_CHECK draft=restart_ok journal=multiline_ok expand=ok search=ok calendar=ok", flush=True)
 
-    press(text="工作对照")
+    press(text="对照/我的")
     press(text="待办集")
     press(text="＋ 新建待办集")
     press(**{"class": "android.widget.EditText"})
@@ -357,12 +359,12 @@ def test_experience():
     press(**row("标记完成 ExtraChapter"))
     locate(text="撤销")
     undo = locate(text="撤销")
-    nav = locate(text="工作对照")
+    nav = locate(text="对照/我的")
     assert int(re.findall(r"\d+", undo.get("bounds"))[3]) < int(re.findall(r"\d+", nav.get("bounds"))[1])
     screenshot("achievement.png")
     press(text="撤销")
     press(**row("标记完成 ExtraChapter"))
-    press(text="工作对照")
+    press(text="对照/我的")
     press(text="待办集")
     locate(**row("完成进度 1/2"))
     screenshot("sets.png")
@@ -383,6 +385,7 @@ def test_experience():
     locate(text="＋ 新建待办集")
     assert find(screen(), **row("管理待办集 ReadingPlan")) is None
     assert task_snapshot() == expected, "Deleting a set must only detach its members"
+    press(text="复盘")
     press(text="手记")
     press(text="今日回望")
     press(**row("回顾任务 ExtraChapter"))
@@ -391,7 +394,7 @@ def test_experience():
     press(text="‹ 返回")
     print("UX_CHECK membership=ok create_in_set=ok complete_undo=ok review=ok", flush=True)
 
-    press(text="待办")
+    press(text="今日")
     press(text="自由专注")
     press(text="结束")
     press(text="提前完成计时（记入本次专注）")
@@ -401,6 +404,23 @@ def test_experience():
     assert 0 < saved["durationSec"] < 60, saved
     press(text="结束")
     press(text="专注")
+    locate(text="专注概览")
+    press(text="复盘")
+    locate(text="专注 × 用机")
+    assert locate(**row("后一天")).get("enabled") == "false"
+    press(**row("前一天"))
+    selected = next(n.get("content-desc").split()[-1] for n in screen().iter("node")
+                    if n.get("content-desc", "").startswith("复盘日期 "))
+    press(text="用机")
+    locate(text="记录用机  ·  " + selected)
+    press(text="手记")
+    locate(text="当日回望")
+    press(text="时间轴")
+    locate(**row("复盘日期 " + selected))
+    press(**row("后一天"))
+    locate(text="AI 日结  ·  独立保存")
+    screenshot("review-timeline.png")
+    press(text="统计")
     for label in ("近 7 天", "近 30 天", "今天"):
         press(text=label)
         assert locate(text=label).get("selected") == "true"
@@ -413,7 +433,7 @@ def test_experience():
     locate(text="专注明细")
     assert any(f'{saved["durationSec"]} 秒' in n.get("text", "") for n in screen().iter("node"))
     press(text="关闭")
-    press(text="待办")
+    press(text="今日")
     locate(**row("快捷菜单"))
     print("UX_CHECK focus_complete=ok stats_ranges=ok drilldown=ok", flush=True)
 

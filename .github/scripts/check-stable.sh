@@ -38,7 +38,7 @@ else
   test "$(printf '%s\n' "${previous_tag#v}" "$name" | sort -Vu | tail -1)" = "$name"
   test "$previous_tag" != "v$name"
 fi
-notes="1.10.0 精简待办和设置页面，修复手记打开关联任务时的崩溃。新增一周工作对照，支持预览分享。恢复备份保留同名的不同工作记录。1.5 至 1.8 正式版可覆盖升级。1.3 或预览版请先保存草稿，导出完整 JSON 备份，在新应用「我的 → 从旧版迁移」导入。1.3 定时工作需手动重建。"
+notes="$name 新增专注与用机双轨复盘、待确认改期建议、近七天工作对照候选。支持离线整理和脱敏导出。1.5.0 至 1.10.0 正式版可覆盖升级，请先备份。1.3 或预览版需导出完整 JSON 后从「对照/我的 → 我的 → 从旧版迁移」导入。"
 jq -n --arg name "$name" --argjson code "$code" --arg package "$stable" \
   --arg notes "$notes" --argjson size "$(stat -c %s "$current")" \
   --arg hash "$(sha256sum "$current" | cut -d' ' -f1)" --arg cert "$(cat "$tmp/new.sha")" \

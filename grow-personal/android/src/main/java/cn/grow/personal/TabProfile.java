@@ -16,10 +16,10 @@ public class TabProfile {
         title.setGravity(Gravity.CENTER_VERTICAL);
         m.page.addView(title, m.vParams(0, 10));
         m.text(title, "我的", 24, m.INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        Button library = m.styledButton(title, "♫ 曲库", m.RECESSED, m.INK, 0, 14, 14, 9, v -> showMusicLibrarySheet(m));
-        library.setContentDescription("打开专注曲库");
-        library.setMinimumHeight(m.dp(44));
-        Toolbox.space(m, library);
+        Button localMusic = m.styledButton(title, "本地音乐", m.RECESSED, m.INK, 0, 14, 12, 10, v -> showMusicLibrarySheet(m));
+        localMusic.setContentDescription("打开专注曲库");
+        localMusic.setMinimumHeight(m.dp(44));
+
         Toolbox.button(m, title);
 
         LinearLayout hero = new LinearLayout(m);
@@ -78,16 +78,7 @@ public class TabProfile {
         boolean followSys = Store.isFollowSystemTheme(m);
         String themeSub = (followSys ? "跟随系统 · " : "") + m.th.name
             + (Store.getCustomAccent(m) != 0 ? " · 自定义强调色" : "");
-        LinearLayout themeHead = addInlineHeader(m, grpAppear, 0xFF3B74EB, "palette", "主题与调色", themeSub);
-        TextView btnStudio = m.text(themeHead, "调色台 ›", 11.5f, m.ACCENT, true);
-        btnStudio.setBackground(m.round(m.ACCENT_SOFT, 0, 11));
-        btnStudio.setPadding(m.dp(10), m.dp(5), m.dp(10), m.dp(5));
-        btnStudio.setOnClickListener(v -> showThemeStudioSheet(m));
-        CraftViews.attachPressScale(btnStudio);
-
-        themeHead.setOnClickListener(v -> showThemeStudioSheet(m));
-        btnStudio.setMinHeight(m.dp(44));
-        btnStudio.setGravity(Gravity.CENTER);
+        addInlineHeader(m, grpAppear, 0xFF3B74EB, "palette", "主题", themeSub);
         LinearLayout swRow = new LinearLayout(m);
         swRow.setGravity(Gravity.CENTER_VERTICAL);
         grpAppear.addView(swRow, m.vParams(2, 10));
@@ -152,8 +143,7 @@ public class TabProfile {
         });
         addIndentedDivider(m, grpAppear);
 
-        // 1.4 底部导航与图标 (Clean single-line row)
-        addSettingRow(m, grpAppear, m.ACCENT, "dock", "底部导航与图标", Store.dockSummaryLabel(m), true, v -> showDockCustomizerSheet(m));
+
 
         // 1.5 桌面小组件 & 1.6 液态玻璃 & 1.7 预测性返回
         boolean wgAdded = GrowWidget.isAdded(m);
@@ -215,7 +205,7 @@ public class TabProfile {
 
         addSettingRow(m, grpFocus, m.ACCENT, "home", "自定义工作台", "调整待办页卡片和顺序", true, v -> HomeLayout.edit(m));
         int stTab = Math.max(0, Math.min(3, Store.getStartupTab(m)));
-        String[] stTabLabels = {"待办", "待办集", "统计", "手记"};
+        String[] stTabLabels = {"待办", "待办集", "专注", "手记"};
         addSettingRow(m, grpFocus, m.ACCENT, "home", "启动首屏", "默认进入「" + stTabLabels[stTab] + "」", true, v -> {
             AlertDialog menu = CraftViews.createGlassMenu(m, m.th, m.liquidGlass, "启动首屏", stTabLabels, stTab, which -> {
                 Store.setStartupTab(m, which);
@@ -321,9 +311,7 @@ public class TabProfile {
         m.text(box, "离线专注推荐 · " + AmbientAudio.RECORDINGS.length + " 首", 12.5f, m.SUB, true).setPadding(0, 0, 0, m.dp(8));
         addMusicGrid(m, box, AmbientAudio.SOUNDS, 0, AmbientAudio.RECORDINGS.length, false, tracks, preview);
 
-        // Section 2: 5 Curated Online Focus Tracks
-        m.text(box, "网络精选纯音乐 · 5 首（在线直连 · 断网自动回退）", 12.5f, m.SUB, true).setPadding(0, m.dp(10), 0, m.dp(8));
-        addMusicGrid(m, box, AmbientAudio.ONLINE_TRACKS, 0, AmbientAudio.ONLINE_TRACKS.length, true, tracks, preview);
+
 
         // Section 3: Local Phone Audio Import
         m.text(box, "手机本地音乐（MP3 / M4A / FLAC）", 12.5f, m.SUB, true).setPadding(0, m.dp(10), 0, m.dp(8));
@@ -559,375 +547,6 @@ public class TabProfile {
         return "标准 · 100%";
     }
 
-    static void showThemePicker(Main m) {
-        showThemeStudioSheet(m);
-    }
-
-    /** Full Interactive Appearance & Theme Studio Sheet (Live Preview + System Mode + Base Palette + Accent Ink + Glass Opacity Slider) */
-    static void showThemeStudioSheet(Main m) {
-        if (m.isFinishing() || m.isDestroyed()) return;
-        ScrollView sv = new ScrollView(m);
-        LinearLayout box = new LinearLayout(m);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(18));
-        sv.addView(box);
-
-        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
-        fillThemeStudio(m, box, d);
-        d.setOnDismissListener(dialog -> {
-            if (!m.isFinishing() && !m.isDestroyed()) m.home();
-        });
-        m.trackDialog(d);
-        d.show();
-    }
-
-    private static void fillThemeStudio(Main m, LinearLayout box, AlertDialog d) {
-        m.text(box, "外观主题工作台", 18, m.INK, true);
-        m.text(box, "轻点色卡即刻预览，设置自动保存。", 12, m.MUTED, false)
-            .setPadding(0, m.dp(4), 0, m.dp(12));
-
-        // Live Preview Card inside Studio
-        final LinearLayout previewCard = new LinearLayout(m);
-        previewCard.setOrientation(LinearLayout.HORIZONTAL);
-        previewCard.setGravity(Gravity.CENTER_VERTICAL);
-        previewCard.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
-        previewCard.setPadding(m.dp(16), m.dp(14), m.dp(16), m.dp(14));
-        box.addView(previewCard, m.vParams(0, 14));
-
-        LinearLayout pLeft = new LinearLayout(m);
-        pLeft.setOrientation(LinearLayout.VERTICAL);
-        previewCard.addView(pLeft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        m.text(pLeft, m.th.name, 14.5f, m.INK, true);
-        final TextView pSub = m.text(pLeft, m.liquidGlass ? "毛玻璃浓度 " + Store.getGlassOpacityPct(m) + "%" : "已关闭毛玻璃", 11.5f, m.MUTED, false);
-        pSub.setPadding(0, m.dp(3), 0, 0);
-
-        TextView pBadge = m.text(previewCard, "强调色", 12, m.ON_ACCENT, true);
-        pBadge.setBackground(m.round(m.ACCENT, 0, 12));
-        pBadge.setPadding(m.dp(12), m.dp(7), m.dp(12), m.dp(7));
-
-        Runnable reopenStudio = () -> {
-            m.home();
-            CraftViews.refreshGlassSheetSurface(d, m, m.th, m.liquidGlass);
-            box.removeAllViews();
-            fillThemeStudio(m, box, d);
-        };
-
-        // 1. 深浅跟随模式
-        m.text(box, "深浅色模式", 13, m.SUB, true).setPadding(0, 0, 0, m.dp(6));
-        LinearLayout modeRow = new LinearLayout(m);
-        modeRow.setOrientation(LinearLayout.HORIZONTAL);
-        box.addView(modeRow, m.vParams(0, 12));
-        boolean followSys = Store.isFollowSystemTheme(m);
-        String[] modeLabels = {"跟随系统", "手动浅色", "深色静夜"};
-        int curMode = followSys ? 0 : (m.th.dark ? 2 : 1);
-        for (int i = 0; i < 3; i++) {
-            final int mi = i;
-            boolean on = curMode == mi;
-            Button mb = m.styledButton(modeRow, modeLabels[i], on ? m.ACCENT : m.RECESSED, on ? m.ON_ACCENT : m.SUB, 0, 12, 10, 8, v -> {
-                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                if (mi == 0) {
-                    Store.setFollowSystemTheme(m, true);
-                    m.applyTheme(Store.getThemeKey(m), false);
-                } else if (mi == 1) {
-                    String k = "night".equals(Store.getThemeKey(m)) ? "aurora" : Store.getThemeKey(m);
-                    m.applyTheme(k, true);
-                } else {
-                    m.applyTheme("night", true);
-                }
-                reopenStudio.run();
-            });
-            mb.setTextSize(12);
-            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 2) mlp.setMargins(0, 0, m.dp(7), 0);
-            mb.setLayoutParams(mlp);
-            CraftViews.attachPressScale(mb);
-        }
-
-        // 2. 四套基底材质
-        m.text(box, "基底色彩材质", 13, m.SUB, true).setPadding(0, 0, 0, m.dp(6));
-        LinearLayout baseRow = new LinearLayout(m);
-        baseRow.setOrientation(LinearLayout.HORIZONTAL);
-        box.addView(baseRow, m.vParams(0, 12));
-        for (int i = 0; i < Themes.ALL.length; i++) {
-            final Themes item = Themes.ALL[i];
-            boolean on = !followSys && item.key.equals(m.th.key);
-            Button tb = m.styledButton(baseRow, item.name, on ? item.accent : item.swatch, on ? item.onAccent : item.ink,
-                on ? 0 : m.HAIRLINE, 12, 6, 9, v -> {
-                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    m.applyTheme(item.key, true);
-                    reopenStudio.run();
-                });
-            tb.setTextSize(11.5f);
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < Themes.ALL.length - 1) tlp.setMargins(0, 0, m.dp(6), 0);
-            tb.setLayoutParams(tlp);
-            CraftViews.attachPressScale(tb);
-        }
-
-        // 3. 全局强调色盘
-        m.text(box, "全局强调色", 13, m.SUB, true).setPadding(0, 0, 0, m.dp(6));
-        HorizontalScrollView acHsv = new HorizontalScrollView(m);
-        acHsv.setHorizontalScrollBarEnabled(false);
-        LinearLayout acRow = new LinearLayout(m);
-        acRow.setOrientation(LinearLayout.HORIZONTAL);
-        acHsv.addView(acRow);
-        box.addView(acHsv, m.vParams(0, 14));
-        int curAcc = Store.getCustomAccent(m);
-        for (int i = 0; i < Themes.ACCENT_COLORS.length; i++) {
-            final int col = Themes.ACCENT_COLORS[i];
-            boolean sel = curAcc == col;
-            int bgCol = i == 0 ? (sel ? m.th.accent : m.RECESSED)
-                : m.th.readableAccent(col, CraftViews.blend(m.ELEVATED, col, m.th.dark ? .22f : .12f));
-            int fgCol = (i == 0 && !sel) ? m.SUB : m.th.onAccent;
-            Button ab = m.styledButton(acRow, (sel ? "✓ " : "") + Themes.ACCENT_NAMES[i], bgCol, fgCol, 0, 12, 11, 7, v -> {
-                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                Store.setCustomAccent(m, col);
-                m.applyTheme(Store.getThemeKey(m), false);
-                reopenStudio.run();
-            });
-            ab.setTextSize(11.5f);
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            alp.setMargins(0, 0, m.dp(6), 0);
-            ab.setLayoutParams(alp);
-            CraftViews.attachPressScale(ab);
-        }
-
-        // 4. 毛玻璃通透度实时滑块
-        LinearLayout glHead = new LinearLayout(m);
-        glHead.setOrientation(LinearLayout.HORIZONTAL);
-        box.addView(glHead, m.vParams(0, 4));
-        TextView glTitle = m.text(glHead, "卡片毛玻璃浓度", 13, m.SUB, true);
-        glTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final TextView glVal = m.text(glHead, Store.getGlassOpacityPct(m) + "%", 12.5f, m.ACCENT, true);
-        glVal.setFontFeatureSettings("tnum");
-
-        SeekBar sbGlass = new SeekBar(m);
-        sbGlass.setProgressTintList(android.content.res.ColorStateList.valueOf(m.ACCENT));
-        sbGlass.setThumbTintList(android.content.res.ColorStateList.valueOf(m.ACCENT));
-        sbGlass.setMax(33); // 65..98
-        sbGlass.setProgress(Store.getGlassOpacityPct(m) - 65);
-        sbGlass.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
-                int pct = 65 + progress;
-                glVal.setText(pct + "%");
-                pSub.setText(m.liquidGlass ? "毛玻璃浓度 " + pct + "%" : "已关闭毛玻璃");
-                if (fromUser) {
-                    Store.setGlassOpacityPct(m, pct);
-                    previewCard.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 18));
-                }
-            }
-            @Override public void onStartTrackingTouch(SeekBar s) {}
-            @Override public void onStopTrackingTouch(SeekBar s) {}
-        });
-        box.addView(sbGlass, m.vParams(0, 14));
-
-        LinearLayout foot = new LinearLayout(m);
-        foot.setOrientation(LinearLayout.HORIZONTAL);
-        box.addView(foot);
-
-        Button resetBtn = m.styledButton(foot, "恢复默认外观", m.RECESSED, m.SUB, 0, 14, 12, 10, v -> {
-            Store.setFollowSystemTheme(m, false);
-            Store.setCustomAccent(m, 0);
-            Store.setGlassOpacityPct(m, 91);
-            m.bgStyle = "aurora";
-            Store.setBgStyle(m, "aurora");
-            m.liquidGlass = true;
-            Store.setLiquidGlass(m, true);
-            m.applyTheme("aurora", true);
-            d.dismiss();
-            m.note("已恢复流光默认外观");
-        });
-        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        rLp.setMargins(0, 0, m.dp(10), 0);
-        resetBtn.setLayoutParams(rLp);
-
-        Button okBtn = m.styledButton(foot, "完成", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 10, v -> d.dismiss());
-        okBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
-        CraftViews.attachPressScale(okBtn);
-
-    }
-
-    static int detectActiveDockPack(Main m) {
-        int v0 = Store.getDockIconVariant(m, 0);
-        for (int i = 1; i < 5; i++) {
-            if (Store.getDockIconVariant(m, i) != v0) return -1;
-        }
-        return v0;
-    }
-
-    /** Interactive 26dp Frosted Glass Sheet to customize Bottom Navigation Layout, Render Style, and Per-Tab Icons */
-    static void showDockCustomizerSheet(Main m) {
-        if (m.isFinishing() || m.isDestroyed()) return;
-        ScrollView sv = new ScrollView(m);
-        LinearLayout box = new LinearLayout(m);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(m.dp(20), m.dp(10), m.dp(20), m.dp(18));
-        sv.addView(box);
-
-        AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, sv, true, true);
-        fillDockCustomizer(m, box, d);
-        d.setOnDismissListener(dialog -> {
-            if (!m.isFinishing() && !m.isDestroyed()) m.home();
-        });
-        m.trackDialog(d);
-        d.show();
-    }
-
-    private static void fillDockCustomizer(Main m, LinearLayout box, AlertDialog d) {
-        m.text(box, "底部导航与图标定制", 18, m.INK, true);
-        m.text(box, "自由更换底栏 5 个标签的图标造型、质感与排列方式", 12, m.MUTED, false)
-            .setPadding(0, m.dp(4), 0, m.dp(12));
-
-        int curStyle = Store.getDockRenderStyle(m);
-        int curLayout = Store.getDockLayoutMode(m);
-        String[] tabNames = {"待办", "待办集", "统计", "手记", "我的"};
-
-        // Live Mini Dock Preview Bar
-        LinearLayout previewDock = new LinearLayout(m);
-        previewDock.setOrientation(LinearLayout.HORIZONTAL);
-        previewDock.setGravity(Gravity.CENTER_VERTICAL);
-        previewDock.setBackground(CraftViews.glassCardBg(m, m.th, m.liquidGlass, 26));
-        previewDock.setPadding(m.dp(6), m.dp(6), m.dp(6), m.dp(6));
-        box.addView(previewDock, m.vParams(0, 14));
-
-        for (int i = 0; i < 5; i++) {
-            boolean on = (i == m.tab);
-            boolean horiz = (curLayout == 1 && on);
-            LinearLayout pi = new LinearLayout(m);
-            pi.setOrientation(horiz ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-            pi.setGravity(Gravity.CENTER);
-            pi.setPadding(m.dp(4), m.dp(7), m.dp(4), m.dp(7));
-            if (on) pi.setBackground(m.round(m.ACCENT_SOFT, 0, 20));
-            CraftViews.DockIconView dic = new CraftViews.DockIconView(
-                m, i, Store.getDockIconVariant(m, i), curStyle, on, on ? m.ACCENT : m.MUTED);
-            LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(m.dp(20), m.dp(20));
-            if (horiz) icLp.setMargins(0, 0, m.dp(5), 0);
-            pi.addView(dic, icLp);
-            if (curLayout == 0 || horiz) {
-                TextView pl = m.text(pi, tabNames[i], horiz ? 11.5f : 10f, on ? m.ACCENT : m.MUTED, on);
-                pl.setGravity(Gravity.CENTER);
-                if (!horiz) pl.setPadding(0, m.dp(2), 0, 0);
-            }
-            previewDock.addView(pi, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT,
-                curLayout == 1 ? (on ? 1.45f : 0.88f) : 1f));
-        }
-
-        Runnable reopen = () -> {
-            m.home();
-            CraftViews.refreshGlassSheetSurface(d, m, m.th, m.liquidGlass);
-            box.removeAllViews();
-            fillDockCustomizer(m, box, d);
-        };
-
-        // 1. Icon Render Texture (极简线性 | 饱满实心 | 双色琉璃)
-        m.text(box, "图标渲染质感", 13, m.SUB, true).setPadding(0, 0, 0, m.dp(6));
-        LinearLayout styleRow = new LinearLayout(m);
-        styleRow.setOrientation(LinearLayout.HORIZONTAL);
-        box.addView(styleRow, m.vParams(0, 12));
-        for (int i = 0; i < Store.DOCK_STYLE_NAMES.length; i++) {
-            final int si = i;
-            boolean on = curStyle == si;
-            Button b = m.styledButton(styleRow, Store.DOCK_STYLE_NAMES[i], on ? m.ACCENT : m.RECESSED,
-                on ? m.ON_ACCENT : m.SUB, 0, 12, 8, 8, v -> {
-                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    Store.setDockRenderStyle(m, si);
-                    reopen.run();
-                });
-            b.setTextSize(12);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 2) lp.setMargins(0, 0, m.dp(7), 0);
-            b.setLayoutParams(lp);
-            CraftViews.attachPressScale(b);
-        }
-
-        // 2. Dock Layout Style (经典上下 | 灵动横排 | 极简纯图标)
-        m.text(box, "底栏排版方式", 13, m.SUB, true).setPadding(0, 0, 0, m.dp(6));
-        LinearLayout layoutRow = new LinearLayout(m);
-        layoutRow.setOrientation(LinearLayout.HORIZONTAL);
-        box.addView(layoutRow, m.vParams(0, 14));
-        for (int i = 0; i < Store.DOCK_LAYOUT_NAMES.length; i++) {
-            final int li = i;
-            boolean on = curLayout == li;
-            Button b = m.styledButton(layoutRow, Store.DOCK_LAYOUT_NAMES[i], on ? m.ACCENT : m.RECESSED,
-                on ? m.ON_ACCENT : m.SUB, 0, 12, 8, 8, v -> {
-                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    Store.setDockLayoutMode(m, li);
-                    reopen.run();
-                });
-            b.setTextSize(12);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 2) lp.setMargins(0, 0, m.dp(7), 0);
-            b.setLayoutParams(lp);
-            CraftViews.attachPressScale(b);
-        }
-
-        // 3. Per-Tab Individual Icon Picker (5 Tabs x 4 Live Vector Preview Tiles!)
-        m.text(box, "单独更换各栏图标（轻点即换）", 13, m.SUB, true).setPadding(0, 0, 0, m.dp(8));
-        for (int tIdx = 0; tIdx < 5; tIdx++) {
-            final int tabIdx = tIdx;
-            int curVar = Store.getDockIconVariant(m, tabIdx);
-
-            LinearLayout tGroup = new LinearLayout(m);
-            tGroup.setOrientation(LinearLayout.VERTICAL);
-            tGroup.setBackground(m.round(m.RECESSED, 0, 15));
-            tGroup.setPadding(m.dp(12), m.dp(10), m.dp(12), m.dp(10));
-            box.addView(tGroup, m.vParams(0, 8));
-
-            m.text(tGroup, "「" + tabNames[tabIdx] + "」图标", 12.5f, m.INK, true).setPadding(m.dp(2), 0, 0, m.dp(7));
-
-            LinearLayout optRow = new LinearLayout(m);
-            optRow.setOrientation(LinearLayout.HORIZONTAL);
-            tGroup.addView(optRow);
-
-            for (int vIdx = 0; vIdx < 4; vIdx++) {
-                final int var = vIdx;
-                boolean sel = (curVar == var);
-                LinearLayout tile = new LinearLayout(m);
-                tile.setOrientation(LinearLayout.VERTICAL);
-                tile.setGravity(Gravity.CENTER);
-                tile.setBackground(m.round(sel ? m.ACCENT_SOFT : m.ELEVATED, sel ? m.ACCENT : m.HAIRLINE, 12));
-                tile.setPadding(m.dp(4), m.dp(8), m.dp(4), m.dp(7));
-                tile.setOnClickListener(v -> {
-                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    Store.setDockIconVariant(m, tabIdx, var);
-                    reopen.run();
-                });
-                CraftViews.attachPressScale(tile);
-
-                CraftViews.DockIconView prevIc = new CraftViews.DockIconView(
-                    m, tabIdx, var, curStyle, sel, sel ? m.ACCENT : m.SUB);
-                tile.addView(prevIc, new LinearLayout.LayoutParams(m.dp(21), m.dp(21)));
-
-                TextView vLbl = m.text(tile, Store.DOCK_VARIANT_NAMES[tabIdx][var], 10.5f, sel ? m.ACCENT : m.SUB, sel);
-                vLbl.setGravity(Gravity.CENTER);
-                vLbl.setPadding(0, m.dp(4), 0, 0);
-
-                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (vIdx < 3) tLp.setMargins(0, 0, m.dp(6), 0);
-                optRow.addView(tile, tLp);
-            }
-        }
-
-        LinearLayout foot = new LinearLayout(m);
-        foot.setOrientation(LinearLayout.HORIZONTAL);
-        box.addView(foot, m.vParams(6, 0));
-
-        Button resetBtn = m.styledButton(foot, "恢复默认底栏", m.RECESSED, m.SUB, 0, 14, 12, 10, v -> {
-            Store.setDockRenderStyle(m, 2);
-            Store.setDockLayoutMode(m, 0);
-            Store.applyDockPresetPack(m, 0);
-            reopen.run();
-            m.note("已恢复默认底部图标");
-        });
-        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        rLp.setMargins(0, 0, m.dp(10), 0);
-        resetBtn.setLayoutParams(rLp);
-
-        Button okBtn = m.styledButton(foot, "完成", m.ACCENT, m.ON_ACCENT, 0, 14, 14, 10, v -> d.dismiss());
-        okBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
-        CraftViews.attachPressScale(okBtn);
-
-    }
 
     static void showMottoDialog(Main m) {
         if (m.isFinishing() || m.isDestroyed()) return;
@@ -953,7 +572,7 @@ public class TabProfile {
 
         String ver = Updater.currentVersionName(m);
         m.text(box, "关于向内生长 v" + ver, 17.5f, m.INK, true);
-        m.text(box, "本地优先的个人专注、定时工作与任务截止提醒工具。\n\n• 专注、任务、手记与定时工作计划 100% 存储在手机本地，无需注册登录\n• 支持每日/工作日定时工作闹钟，以及任务临近截止的多次提前预警\n• 支持跨设备导出/导入 JSON 备份（与 Windows 桌面端完全互通）\n• 6 首离线曲目来自 craftonautJP 与 Open Lo-Fi（CC0），5 首网络精选曲目来自 Incompetech（CC-BY 4.0），支持导入手机本地音频与 8 种自然环境音\n• 联网仅在手动「检查更新」或播放网络精选曲目时按需发起", 13.5f, m.SUB, false)
+        m.text(box, "本地优先的个人专注、定时工作与任务截止提醒工具。\n\n• 专注、任务、手记与定时工作计划 100% 存储在手机本地，无需注册登录\n• 支持每日/工作日定时工作闹钟，以及任务临近截止的多次提前预警\n• 支持跨设备导出/导入 JSON 备份（与 Windows 桌面端完全互通）\n• 6 首离线曲目来自 craftonautJP 与 Open Lo-Fi（CC0），支持导入手机本地音频与 8 种自然环境音\n• 联网仅在手动「检查更新」时按需发起", 13.5f, m.SUB, false)
             .setPadding(0, m.dp(10), 0, m.dp(16));
 
         final AlertDialog d = CraftViews.createGlassSheet(m, m.th, m.liquidGlass, box, true, true);

@@ -44,7 +44,7 @@ def wait_rows(check):
 
 def choose(name, menu="导入任务表格（CSV）"):
     # The preceding delivery check can leave a heads-up notification over the top toolbar.
-    # Use the regular profile entry, which remains reachable through the bottom navigation.
+    ui.press(text="工作对照")
     ui.press(text="我的")
     ui.press(text="数据导入")
     ui.press(text=menu)
@@ -90,6 +90,8 @@ def check_backup_restore(folder, suffix):
                "longGoals": [{"id": gid, "title": "阅读", "horizon": "year",
                               "milestones": [{"id": "ms", "t": "第一章", "d": True}]}
                              for gid in ("g-first", "g-second")],
+               "phoneUsage": [{"date": "2039-06-05", "totalMinutes": 75, "productivePct": 0,
+                               "leisurePct": 35, "topApps": ["读书"], "valuableNotes": "摘录", "triggers": ["睡前"]}],
                "workAudit": [{"id": f"wa-{n}", "date": "2039-06-05", "kind": "draining",
                               "stage": "跨表核对", "weeklyMins": n, "note": f"记录{n}"}
                              for n in (15, 35)],
@@ -147,6 +149,7 @@ def export_android_backup():
     ui.locate(text="本地草稿")
     ui.press(text="‹ 返回")
     ui.locate(text="继续草稿")
+    ui.press(text="工作对照")
     ui.press(text="我的")
     ui.press(text="数据导入")
     ui.press(text="导出完整备份（JSON）")
@@ -154,6 +157,8 @@ def export_android_backup():
     drafts = ui.command("exec-out", "run-as", ui.PACKAGE, "cat", "shared_prefs/journal_drafts.xml")
     assert marker.encode() in drafts, "Missing local draft fixture"
     backup = json.loads(raw)
+    assert backup["phoneUsage"] == [{"date": "2039-06-05", "totalMinutes": 75, "productivePct": 0,
+                                      "leisurePct": 35, "topApps": ["读书"], "valuableNotes": "摘录", "triggers": ["睡前"]}]
     assert sorted((w["id"], w["weeklyMins"], w["note"]) for w in backup["workAudit"]) == [
         ("wa-15", 15, "记录15"), ("wa-35", 35, "记录35")]
     assert marker not in json.dumps(backup), "Private journal draft leaked into backup"

@@ -134,7 +134,7 @@ public class Store {
                 case "bamboo_moon": return "clear_air";
                 case "deep_space": return "dream_culture";
                 case "sunset_beats": return "deliberate_thought";
-                default: return key;
+                default: return AmbientAudio.isOnline(key) ? AmbientAudio.DEFAULT_KEY : key;
             } } catch (Exception e) { return AmbientAudio.DEFAULT_KEY; }
     }
     static boolean saveDefaultSound(Context c, String key) {
@@ -1234,7 +1234,44 @@ public class Store {
     }
 
     // ---- Cross-Device Compatible Backup (grow-personal-backup-v1 + V2/V3 extensions) ----
+    static SharedPreferences usageDb(Context c) { return c.getSharedPreferences("phone_usage", 0); }
+
+    static JSONObject phoneRecord(JSONObject raw) throws Exception {
+        if (raw == null || !validPlanDate(raw.optString("date"))) throw new IOException("用机记录日期无效");
+        JSONObject o = new JSONObject().put("date", raw.getString("date"));
+        for (String key : new String[]{"totalMinutes","productivePct","leisurePct"}) {
+            if (raw.isNull(key) || raw.optString(key).trim().isEmpty()) continue;
+            double n = raw.getDouble(key);
+            if (!Double.isFinite(n) || n < 0 || n > (key.equals("totalMinutes") ? 1440 : 100))
+                throw new IOException("请检查用机分钟与百分比");
+            o.put(key, n);
+        }
+        if (o.optDouble("productivePct", 0) + o.optDouble("leisurePct", 0) > 100)
+            throw new IOException("有效和刷屏占比之和不能超过 100%");
+        for (String key : new String[]{"topApps","triggers"}) {
+            JSONArray a = raw.optJSONArray(key);
+            if (a == null && !raw.isNull(key)) throw new IOException("用机标签格式无效");
+            if (a == null) a = new JSONArray();
+            for (int i = 0; i < a.length(); i++)
+                if (!(a.get(i) instanceof String)) throw new IOException("请填写应用名称或触发点");
+            o.put(key, a);
+        }
+        if (!raw.isNull("valuableNotes") && !(raw.get("valuableNotes") instanceof String))
+            throw new IOException("用机笔记格式无效");
+        return o.put("valuableNotes", raw.optString("valuableNotes", ""));
+    }
+
+    static JSONArray phoneUsage(Context c) throws Exception {
+        JSONArray out = new JSONArray();
+        SharedPreferences db = usageDb(c);
+        for (String date : new TreeSet<>(db.getAll().keySet()))
+            out.put(phoneRecord(new JSONObject(db.getString(date, ""))));
+        return out;
+    }
+
     static class BackupPlan {
+        final ArrayList<JSONObject> newUsage = new ArrayList<>();
+        int skippedUsage;
         final ArrayList<JSONObject> newTasks = new ArrayList<>();
         final ArrayList<JSONObject> newExps = new ArrayList<>();
         final ArrayList<JSONObject> newPool = new ArrayList<>();
@@ -1266,6 +1303,10 @@ public class Store {
     }
 
     static String buildBackupJson(Context c, Set<String> missingPhotos) throws Exception {
+        return backupData(c, missingPhotos).toString(2);
+    }
+
+    static JSONObject backupData(Context c, Set<String> missingPhotos) throws Exception {
         JSONArray tasksArr = new JSONArray();
         for (Object raw : Alarms.db(c).getAll().values()) {
             if (raw == null) continue;
@@ -1302,9 +1343,10 @@ public class Store {
         ArrayList<JSONObject> exps = loadExperiences(c);
         JSONArray expsArr = new JSONArray();
         JSONObject photoData = new JSONObject();
-        File dir = attDir(c);
+        File dir = missingPhotos == null ? null : attDir(c);
         for (JSONObject ex : exps) {
             expsArr.put(ex);
+            if (missingPhotos == null) continue;
             JSONArray ph = ex.optJSONArray("photos");
             if (ph != null) {
                 for (int i = 0; i < ph.length(); i++) {
@@ -1414,8 +1456,9 @@ public class Store {
             .put("dailyPlans", dailyArr)
             .put("longGoals", goalsArr)
             .put("workAudit", workAuditArr)
+            .put("phoneUsage", phoneUsage(c))
             .put("photoData", photoData);
-        return bundle.toString(2);
+        return bundle;
     }
 
     static BackupPlan inspectBackupJson(Context c, String raw) throws Exception {
@@ -1425,7 +1468,7 @@ public class Store {
             throw new Exception("备份文件 JSON 格式损坏，无法解析；现有记录保持不变。");
         }
         for (String section : new String[] {"tasks", "experiences", "pool", "sessions", "sets",
-                "countdowns", "workAlarms", "dailyPlans", "longGoals", "workAudit"}) {
+                "countdowns", "workAlarms", "dailyPlans", "longGoals", "workAudit", "phoneUsage"}) {
             if (!doc.isNull(section) && doc.optJSONArray(section) == null) {
                 throw new IOException("备份中的 " + section + " 格式无效，未修改任何记录。");
             }
@@ -1442,7 +1485,7 @@ public class Store {
         JSONArray inWorkAudit = doc.optJSONArray("workAudit");
         if (inTasks == null && inExps == null && inPool == null && inSessions == null && inSets == null
                 && inCds == null && inWork == null && inDaily == null && inGoals == null
-                && inWorkAudit == null) {
+                && inWorkAudit == null && doc.optJSONArray("phoneUsage") == null) {
             throw new Exception("未在文件中识别到有效数据，现有记录保持不变。");
         }
 
@@ -1467,6 +1510,15 @@ public class Store {
         }
 
         BackupPlan plan = new BackupPlan();
+        JSONArray usage = doc.optJSONArray("phoneUsage");
+        if (usage != null) {
+            Set<String> dates = new HashSet<>(usageDb(c).getAll().keySet());
+            for (int i = 0; i < usage.length(); i++) {
+                JSONObject item = phoneRecord(usage.optJSONObject(i));
+                if (dates.add(item.getString("date"))) plan.newUsage.add(item);
+                else plan.skippedUsage++;
+            }
+        }
         if (inTasks != null) {
             for (int i = 0; i < inTasks.length(); i++) {
                 JSONObject it = inTasks.optJSONObject(i);
@@ -1772,6 +1824,8 @@ public class Store {
             sb.append("• 一周工作环节对照账本：新增 ").append(plan.newWorkAudit.size())
                 .append(" 条（跳过 ").append(plan.skipWorkAudit).append(" 条）\n");
         }
+        if (usage != null) sb.append("• 用机记录：新增 ").append(plan.newUsage.size())
+            .append(" 天（跳过 ").append(plan.skippedUsage).append(" 天）\n");
         sb.append("• 照片附件：恢复 ").append(plan.photoBytes.size()).append(" 张");
         int missingPhotos = needPhotos.size() - photoNames.size();
         if (missingPhotos > 0) sb.append("（备份未包含 ").append(missingPhotos).append(" 张，请从原设备另存）");
@@ -1829,6 +1883,15 @@ public class Store {
             requireSaved(writeDailyPlans(c, plan.newDailyPlans.toArray(new JSONObject[0]), false), "每日计划");
         }
         for (JSONObject g : plan.newLongGoals) requireSaved(saveLongGoal(c, g), "长期规划");
+        if (!plan.newUsage.isEmpty()) {
+            SharedPreferences db = usageDb(c);
+            SharedPreferences.Editor usageEditor = db.edit();
+            for (JSONObject row : plan.newUsage) {
+                String date = row.optString("date");
+                if (!db.contains(date)) usageEditor.putString(date, row.toString());
+            }
+            requireSaved(usageEditor.commit(), "用机记录");
+        }
         for (JSONObject w : plan.newWorkAudit) requireSaved(saveWorkAuditItem(c, w), "工作环节记录");
         if (!plan.newPool.isEmpty()) {
             ArrayList<JSONObject> merged = new ArrayList<>(plan.newPool);

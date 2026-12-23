@@ -77,6 +77,7 @@ def migrate():
     exported = next(t for t in json.loads(raw)["tasks"] if t["title"] == "FromStable130")
     start()
     before = backup.rows()
+    ui.press(text="工作对照")
     ui.press(text="我的")
     ui.press(text="从旧版迁移")
     ui.press(text="选择 JSON 备份")
@@ -167,7 +168,7 @@ def review_plans():
     ui.locate(text="NextChapter")
     ui.press(text="取消")
     assert snapshot() == original
-    ui.press(text="统计")
+    ui.press(text="专注")
     ui.press(text="待办")
     assert ui.locate(**ui.row("首页快记")).get("text") == "NextChapter"
     ui.press(**ui.row("添加待办"))
@@ -275,7 +276,7 @@ def workspace():
     ui.press(text="手记")
     ui.press(**ui.row("查看关联任务 " + task))
     ui.locate(**ui.row("查看本任务专注记录"))
-    assert sum(n.get("text", "").startswith("画卷 · ") for n in ui.screen().iter("node")) == 1
+    assert not any(n.get("text", "").startswith("画卷 · ") for n in ui.screen().iter("node"))
     ui.screenshot("task-detail.png")
     ui.press(**ui.row("查看本任务专注记录"))
     ui.locate(text="这项任务还没有专注记录")
@@ -308,13 +309,7 @@ def deck():
     ui.press(**ui.row("开始专注 " + first))
     ui.locate(text="接下来  ·  " + second)
     ui.press(text="暂停")
-    ui.press(**ui.row("选择专注画卷"))
-    scenes = ("海上帆", "水乡桥", "风车田", "落日城", "雪中屋", "极光林")
-    grid = ui.screen()
-    assert all(ui.find(grid, **ui.row("画卷 " + name)) is not None for name in scenes)
-    ui.screenshot("scene-picker.png")
-    ui.press(**ui.row("画卷 极光林"))
-    ui.locate(text="画卷 · 极光林")
+    assert ui.find(ui.screen(), **ui.row("选择专注画卷")) is None
     ui.locate(text="继续")
     ui.screenshot("focus-next.png")
     ui.press(text="倒计时")
@@ -424,7 +419,7 @@ def deck():
     assert after != month
     swipe_title(after, 300, 815)
     ui.locate(text=month)
-    ui.press(text="统计")
+    ui.press(text="专注")
     node = next(n for n in ui.screen().iter("node") if "连续 " in n.get("text", "") and "投入 " in n.get("text", ""))
     swipe_title(node.get("text"), 720, 200)
     assert ui.locate(text="近 7 天").get("selected") == "true"
@@ -447,6 +442,7 @@ def toolbox():
     ui.press(**ui.row("快捷打开数据导入与备份"))
     ui.locate(text="导入任务表格（CSV）")
     ui.device("input", "keyevent", "KEYCODE_BACK")
+    ui.press(text="工作对照")
     ui.press(text="我的")
     ui.press(**ui.row("快捷菜单"))
     ui.locate(text="已置顶")
@@ -588,6 +584,7 @@ def pick_slot():
 
 def claim():
     before = records("tasks")
+    ui.press(text="工作对照")
     ui.press(text="待办集")
     ui.press(text="灵感待领池")
     pick_slot()
@@ -597,6 +594,7 @@ def claim():
     pick_slot()
     tap(scroll_to("✓ 确认领取到计划"))
     ui.locate(**ui.row("新建待办"))
+    ui.press(text="工作对照")
     ui.press(text="待办集")
     ui.press(text="灵感待领池")
     pick_slot()

@@ -847,43 +847,9 @@ public class TabTodo {
         }
     }
 
-    static android.graphics.drawable.Drawable contrastScene(Main m, Themes.Scene scene, int radius) {
-        GradientDrawable veil = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            new int[]{0xE512273D, 0xC2132E44, 0x8C122C40});
-        veil.setCornerRadius(m.dp(radius));
-        return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
-            new CraftViews.ScenicCardDrawable(scene, m.dp(radius)), veil
-        });
-    }
 
-    static void pickScene(Main m, int selected, java.util.function.IntConsumer choose) {
-        if (m.isFinishing() || m.isDestroyed()) return;
-        CraftViews.scenePicker(m, m.th, m.liquidGlass, selected, choose).show();
-    }
 
-    private static boolean saveScene(Main m, JSONObject task, int selected) {
-        try {
-            String id = task.getString("id");
-            SharedPreferences db = Alarms.db(m);
-            String raw = db.getString(id, null);
-            if (raw == null) {
-                m.note("待办已不存在");
-                return false;
-            }
-            JSONObject current = new JSONObject(raw).put("scene", selected);
-            if (!db.edit().putString(id, current.toString()).commit()) {
-                db.edit().putString(id, raw).apply();
-                m.note("未能保存画卷，请检查存储空间");
-                return false;
-            }
-            task.put("scene", selected);
-            m.home();
-            return true;
-        } catch (JSONException e) {
-            m.note("未能更换画卷，请重新打开待办");
-            return false;
-        }
-    }
+
 
     static JSONObject findTodayClaimedTask(Main m, List<JSONObject> records, String poolId, String title) {
         String today = Store.todayDate();
@@ -971,8 +937,7 @@ public class TabTodo {
         category.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         category.setGravity(Gravity.CENTER_VERTICAL);
         category.setMinHeight(m.dp(40));
-        category.setContentDescription("更换画卷 " + scene.name);
-        category.setOnClickListener(v -> pickScene(m, sceneIdx, selected -> saveScene(m, t, selected)));
+
 
         if (!single) {
             String scheduled = t.optString("plannedDate");
@@ -1214,21 +1179,7 @@ public class TabTodo {
         alLp.setMargins(0, 0, m.dp(6), 0);
         btnAlarm.setLayoutParams(alLp);
 
-        Button btnScene = m.styledButton(hRow, "画卷 · " + Themes.sceneAt(curScene[0]).name, m.RECESSED, m.SUB, 0, 10, 10, 5, null);
-        btnScene.setTextSize(12 * m.fontScale);
-        btnScene.setMinimumHeight(m.dp(48));
-        btnScene.setOnClickListener(v -> {
-            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            pickScene(m, curScene[0], selected -> {
-                if (!saveScene(m, t, selected)) return;
-                curScene[0] = selected;
-                Themes.Scene chosen = Themes.sceneAt(selected);
-                btnScene.setText("画卷 · " + chosen.name);
-            });
-        });
-        btnScene.setMaxLines(1);
-        btnScene.setEllipsize(TextUtils.TruncateAt.END);
-        btnScene.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+
 
         Button btnDone = m.styledButton(hRow, t.optBoolean("done") ? "恢复待办" : "完成", m.ACCENT_SOFT, m.ACCENT, 0, 10, 12, 5, v -> {
             v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -1887,7 +1838,7 @@ public class TabTodo {
         });
         actions.put("编辑任务", () -> m.editTask(t));
         actions.put("补录专注", () -> showQuickLogFocusDialog(m, t));
-        actions.put("选择画卷", () -> pickScene(m, sceneIdx, selected -> saveScene(m, t, selected)));
+
         actions.put("标记完成", () -> m.toggleTaskDone(t));
         actions.put("删除任务", () -> m.confirmDelete(t));
         String[] labels = actions.keySet().toArray(new String[0]);
@@ -2323,7 +2274,7 @@ public class TabTodo {
                 LinearLayout card = new LinearLayout(m);
                 card.setOrientation(LinearLayout.HORIZONTAL);
                 card.setGravity(Gravity.CENTER_VERTICAL);
-                card.setBackground(contrastScene(m, Themes.sceneAt(i + 2), 14));
+                card.setBackground(m.round(0xFF203D42, 0, 14));
                 card.setPadding(m.dp(16), m.dp(14), m.dp(16), m.dp(14));
                 box.addView(card, m.vParams(0, 10));
 

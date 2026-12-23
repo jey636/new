@@ -43,7 +43,7 @@ public class Main extends Activity {
     // App State
     boolean showingCrashReport = false;
     LinearLayout page;
-    int tab = 0; // 0=待办, 1=待办集, 2=统计, 3=手记, 4=我的
+    int tab = 0; // Keep legacy tab IDs for shortcuts and startup preferences.
     int todoFilter = 0;
     String previewDay = "";
     String deckTaskId = "";
@@ -118,7 +118,7 @@ public class Main extends Activity {
     LinearLayout dockRow;
     View dockPill;
     final LinearLayout[] dockItems = new LinearLayout[5];
-    final CraftViews.DockIconView[] dockIcons = new CraftViews.DockIconView[5];
+
     final TextView[] dockLabelsView = new TextView[5];
     View scrim;
     TextView glassToast;
@@ -650,9 +650,7 @@ public class Main extends Activity {
         }
         String style = th.key + ":" + ACCENT + ":" + bgStyle + ":" + liquidGlass + ":" + fontScale
             + ":" + Store.getGlassOpacityPct(this) + ":" + Store.dockSummaryLabel(this);
-        for (int i = 0; i < 5; i++) style += ":" + Store.getDockIconVariant(this, i);
-        int dockLayout = Store.getDockLayoutMode(this);
-        if (!style.equals(shellStyle) || (tabChanged && dockLayout == 1)) {
+        if (!style.equals(shellStyle)) {
             shellStyle = style;
             updateChrome(shell, activeScroll);
         } else if (tabChanged) {
@@ -666,7 +664,16 @@ public class Main extends Activity {
         else if (tab == 1) TabTodo.renderSetsTab(this);
         else if (tab == 2) TabAnalytics.renderStatsTab(this);
         else if (tab == 3) TabAnalytics.renderJournalTab(this);
-        else TabProfile.renderProfileTab(this);
+        else if (tab == 5) PhoneUsage.render(this);
+        else if (tab == 6) {
+            text(page, "工作对照", 24, INK, true);
+            text(page, WorkAiKit.workAuditSummary(this), 14, SUB, false).setLayoutParams(vParams(8,12));
+            styledButton(page,"记录耗神与替代",ACCENT,ON_ACCENT,0,14,10,14,v->WorkAiKit.showWorkAuditSheet(this)).setLayoutParams(vParams(0,8));
+            styledButton(page,"复制脱敏对照单",ACCENT_SOFT,ACCENT,0,14,10,14,v->PhoneUsage.output(this,2,Store.todayDate(),null)).setLayoutParams(vParams(0,8));
+            styledButton(page,"数据导入与备份",RECESSED,INK,0,14,10,14,v->showBackupMenu()).setLayoutParams(vParams(0,8));
+            styledButton(page,"待办集",RECESSED,INK,0,14,10,14,v->{tab=1;home();}).setLayoutParams(vParams(0,8));
+            styledButton(page,"我的",RECESSED,INK,0,14,10,14,v->{tab=4;home();}).setLayoutParams(vParams(0,8));
+        } else TabProfile.renderProfileTab(this);
 
         syncCompletionSpace();
         page.animate().cancel();
@@ -703,27 +710,25 @@ public class Main extends Activity {
         return pill;
     }
 
+    private static final int[] DOCK_TABS = {0,2,3,5,6};
+    private int dockIndex() {
+        for (int i=0;i<DOCK_TABS.length;i++) if(tab==DOCK_TABS[i])return i;
+        return 0;
+    }
+
     private void syncDockSelection(boolean animate) {
         if (dockRow == null) return;
         for (int i = 0; i < 5; i++) {
-            boolean on = (tab == i);
+            boolean on = (dockIndex() == i);
             if (dockItems[i] != null) dockItems[i].setSelected(on);
-            if (dockIcons[i] != null) {
-                dockIcons[i].updateState(on, on ? ACCENT : MUTED);
-                if (on && animate && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                    dockIcons[i].setScaleX(0.85f);
-                    dockIcons[i].setScaleY(0.85f);
-                    dockIcons[i].animate().scaleX(1f).scaleY(1f).setDuration(220)
-                        .setInterpolator(CraftViews.CALM_SPRING).start();
-                }
-            }
+
             if (dockLabelsView[i] != null) {
                 dockLabelsView[i].setTextColor(on ? ACCENT : MUTED);
                 dockLabelsView[i].setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             }
         }
-        if (dockPill != null && dockItems[tab] != null) {
-            final LinearLayout target = dockItems[tab];
+        if (dockPill != null && dockItems[dockIndex()] != null) {
+            final LinearLayout target = dockItems[dockIndex()];
             Runnable placePill = () -> {
                 if (dockPill == null || target.getWidth() <= 0) return;
                 FrameLayout.LayoutParams pLp = (FrameLayout.LayoutParams) dockPill.getLayoutParams();
@@ -755,96 +760,47 @@ public class Main extends Activity {
         CraftViews.applyTintedShadow(dockWrap, th, 12);
         dockWrap.setPadding(dp(6), dp(5), dp(6), dp(5));
 
-        int dockStyle = Store.getDockRenderStyle(this);
-        int dockLayout = Store.getDockLayoutMode(this); // 0=经典上下, 1=灵动横排, 2=极简纯图标
-
-        FrameLayout.LayoutParams dockLp = new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        dockLp.setMargins(dp(16), 0, dp(16), dp(14));
-        dockWrap.setMinimumHeight(dp(dockLayout == 2 ? 56 : 62));
+        FrameLayout.LayoutParams dockLp = new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
+        dockLp.setMargins(dp(12),0,dp(12),dp(10));
         bottomStack.setLayoutParams(dockLp);
-
-        dockPill = null;
-        if (dockLayout != 1) {
-            dockPill = new View(this);
-            dockPill.setBackground(createDockActivePill());
-            dockPill.setVisibility(View.INVISIBLE);
-            dockWrap.addView(dockPill, new FrameLayout.LayoutParams(0, 0, Gravity.START | Gravity.CENTER_VERTICAL));
-        }
-
-        dockRow = new LinearLayout(this);
-        dockRow.setOrientation(LinearLayout.HORIZONTAL);
+        dockPill=new View(this);
+        dockPill.setBackground(createDockActivePill());
+        dockPill.setVisibility(View.INVISIBLE);
+        dockWrap.addView(dockPill,new FrameLayout.LayoutParams(0,0,Gravity.START|Gravity.CENTER_VERTICAL));
+        dockRow=new LinearLayout(this);
         dockRow.setGravity(Gravity.CENTER_VERTICAL);
-        dockWrap.addView(dockRow, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
-
-        String[] dockLabels = {"待办", "待办集", "统计", "手记", "我的"};
-        for (int i = 0; i < 5; i++) {
-            final int idx = i;
-            boolean on = (tab == idx);
-            boolean horizActive = (dockLayout == 1 && on);
-            LinearLayout item = new LinearLayout(this);
-            dockItems[i] = item;
-            dockLabelsView[i] = null;
-            if (dockLayout == 2 || (dockLayout == 1 && !on)) item.setContentDescription(dockLabels[idx]);
+        dockWrap.addView(dockRow,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL));
+        String[] labels={"待办","专注","手记","用机","工作对照"};
+        for(int i=0;i<labels.length;i++){
+            final int idx=i;
+            boolean on=dockIndex()==idx;
+            LinearLayout item=new LinearLayout(this);
+            dockItems[i]=item;
             item.setSelected(on);
-            item.setMinimumHeight(dp(48));
-            item.setOrientation(horizActive ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            if (dockLayout == 2) item.setPadding(dp(4), dp(11), dp(4), dp(11));
-            else if (horizActive) item.setPadding(dp(10), dp(10), dp(10), dp(10));
-            else if (dockLayout == 1) item.setPadding(dp(4), dp(10), dp(4), dp(10));
-            else item.setPadding(dp(2), dp(6), dp(2), dp(6));
-
-            if (dockLayout == 1 && on) {
-                item.setBackground(createDockActivePill());
-            }
-            item.setOnClickListener(v -> {
-                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                if (tab != idx) {
-                    if (idx != 0) { filterSetId = ""; justCompleted = null; }
-                    tab = idx;
+            item.setMinimumHeight(dp(48));
+            TextView label=text(item,labels[i],13,on?ACCENT:MUTED,on);
+            dockLabelsView[i]=label;
+            label.setGravity(Gravity.CENTER);
+            item.setOnClickListener(v->{
+                if(tab!=DOCK_TABS[idx]){
+                    filterSetId="";justCompleted=null;
+                    tab=DOCK_TABS[idx];
                     home();
-                } else if (activeScroll != null) activeScroll.smoothScrollTo(0, 0);
+                }else if(activeScroll!=null)activeScroll.smoothScrollTo(0,0);
             });
-            item.setOnLongClickListener(v -> { Toolbox.open(this); return true; });
-            CraftViews.attachPressScale(item);
-            float weight = (dockLayout == 1) ? (on ? 1.52f : 0.87f) : 1f;
-            dockRow.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight));
-
-            int iconDp = dockLayout == 2 ? 23 : (horizActive ? 20 : 23);
-            CraftViews.DockIconView ic = new CraftViews.DockIconView(
-                this, idx, Store.getDockIconVariant(this, idx), dockStyle, on, on ? ACCENT : MUTED);
-            dockIcons[i] = ic;
-            LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(iconDp), dp(iconDp));
-            if (horizActive) icLp.setMargins(0, 0, dp(6), 0);
-            item.addView(ic, icLp);
-
-            if (dockLayout == 0 || horizActive) {
-                TextView lbl = new TextView(this);
-                dockLabelsView[i] = lbl;
-                lbl.setText(dockLabels[idx]);
-                lbl.setTextSize(horizActive ? 12f : 11f);
-                lbl.setTextColor(on ? ACCENT : MUTED);
-                lbl.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-                lbl.setIncludeFontPadding(false);
-                lbl.setGravity(Gravity.CENTER);
-                lbl.setSingleLine(true);
-                LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                if (!horizActive) lblLp.setMargins(0, dp(3), 0, 0);
-                item.addView(lbl, lblLp);
-            }
+            item.setOnLongClickListener(v->{Toolbox.open(this);return true;});
+            dockRow.addView(item,new LinearLayout.LayoutParams(0,-2,idx==4?1.5f:1f));
         }
         if (dockPill != null) {
             dockRow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                if (dockPill != null && dockItems[tab] != null && dockItems[tab].getWidth() > 0) {
+                if (dockPill != null && dockItems[dockIndex()] != null && dockItems[dockIndex()].getWidth() > 0) {
                     FrameLayout.LayoutParams pLp = (FrameLayout.LayoutParams) dockPill.getLayoutParams();
-                    if (pLp.width != dockItems[tab].getWidth() || pLp.height != dockItems[tab].getHeight()) {
-                        pLp.width = dockItems[tab].getWidth();
-                        pLp.height = dockItems[tab].getHeight();
+                    if (pLp.width != dockItems[dockIndex()].getWidth() || pLp.height != dockItems[dockIndex()].getHeight()) {
+                        pLp.width = dockItems[dockIndex()].getWidth();
+                        pLp.height = dockItems[dockIndex()].getHeight();
                         dockPill.setLayoutParams(pLp);
-                        dockPill.setTranslationX(dockItems[tab].getLeft());
+                        dockPill.setTranslationX(dockItems[dockIndex()].getLeft());
                         dockPill.setVisibility(View.VISIBLE);
                     }
                 }
@@ -1368,29 +1324,7 @@ public class Main extends Activity {
             }, null);
         });
 
-        // Scenic Card Art Selector
-        text(more, "风景画卷背景", 13, SUB, true);
-        final int[] selScene = {old != null ? old.optInt("scene", 0) : new Random().nextInt(Themes.SCENES.length)};
-        TextView scenery = new TextView(this);
-        scenery.setTextColor(Color.WHITE);
-        scenery.setShadowLayer(dp(4), 0, dp(1), 0xCC000000);
-        scenery.setTextSize(15);
-        scenery.setGravity(Gravity.CENTER_VERTICAL);
-        scenery.setPadding(dp(18), 0, dp(18), 0);
-        scenery.setMinimumHeight(dp(84));
-        scenery.setTypeface(Typeface.DEFAULT_BOLD);
-        more.addView(scenery, vParams(6, 12));
-        Runnable syncSc = () -> {
-            Themes.Scene scene = Themes.sceneAt(selScene[0]);
-            scenery.setBackground(new CraftViews.ScenicCardDrawable(scene, dp(16)));
-            scenery.setText(scene.name + "   ·   更换画卷  ›");
-        };
-        scenery.setOnClickListener(v -> TabTodo.pickScene(this, selScene[0], index -> {
-            selScene[0] = index;
-            syncSc.run();
-        }));
-        syncSc.run();
-
+        final int[] selScene = {old == null ? 0 : old.optInt("scene",0)};
         // Optional Todo Set Selector
         ArrayList<JSONObject> sets = Store.loadSets(this);
         final String[] selSetId = {old != null ? old.optString("setId", filterSetId) : filterSetId};
@@ -1685,6 +1619,8 @@ public class Main extends Activity {
         etRange.setPadding(dp(10), dp(9), dp(10), dp(9));
         dtRow.addView(etRange, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        if (original!=null && (original.optString("taskId").startsWith("daily_") ||
+                original.optString("title").startsWith("今日复盘"))) PhoneUsage.reviewCard(this,form,etDate);
         text(form, "主题与心境", 13, SUB, true);
         HorizontalScrollView tScroll = new HorizontalScrollView(this);
         tScroll.setHorizontalScrollBarEnabled(false);
@@ -1954,9 +1890,11 @@ public class Main extends Activity {
 
     void showBackupMenu() {
         if (isFinishing() || isDestroyed()) return;
-        String[] opts = {"导入任务表格（CSV）", "导入完整备份（JSON）", "导出完整备份（JSON）"};
+        String[] opts = {"导入任务表格（CSV）", "导入完整备份（JSON）", "导出完整备份（JSON）", PhoneUsage.COPY, PhoneUsage.EXPORT};
         AlertDialog d = CraftViews.createGlassMenu(this, th, liquidGlass, "数据导入与备份", opts, -1, which -> {
-            if (which == 2) startExportBackup();
+            if (which == 4) PhoneUsage.export(this);
+            else if (which == 3) PhoneUsage.copy(this, Store.todayDate());
+            else if (which == 2) startExportBackup();
             else startImport(which == 0 ? REQ_IMPORT_CSV : REQ_IMPORT_BACKUP);
         });
         trackDialog(d);
@@ -2068,6 +2006,10 @@ public class Main extends Activity {
         super.onActivityResult(reqCode, resCode, data);
         if (resCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        if (reqCode == PhoneUsage.REQUEST) {
+            PhoneUsage.output(this,0,Store.todayDate(),uri);
+            return;
+        }
         if (reqCode == REQ_PICK_MUSIC) {
             try {
                 getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -2114,6 +2056,7 @@ public class Main extends Activity {
                         Store.settingsDb(this).edit().putBoolean("migrated150", true).apply();
                         note("已导入 " + plan.newTasks.size() + " 项待办、" + plan.newExps.size() + " 篇手记、"
                             + plan.newDailyPlans.size() + " 天计划、" + plan.newLongGoals.size() + " 项目标"
+                            + (plan.newUsage.isEmpty() ? "" : "、" + plan.newUsage.size() + " 天用机")
                             + (plan.newWorkAudit.isEmpty() ? "" : "、" + plan.newWorkAudit.size() + " 条工作对照")
                             + "，登记 " + count + " 次提醒");
                         home();

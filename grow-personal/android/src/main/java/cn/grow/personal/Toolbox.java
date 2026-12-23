@@ -158,7 +158,8 @@ final class Toolbox {
         out.add(focus, "music", "音乐库", "声音 白噪音 背景音乐", () -> TabProfile.showMusicLibrarySheet(m));
         out.add(settings, "data", "数据导入与备份", "恢复 还原 表格 导出 csv json", m::showBackupMenu);
         out.add(settings, "alarm", "提醒权限", "通知 闹钟 alarm", () -> TabTodo.showPermissionSheet(m));
-        out.add(settings, "theme", "外观调色", "主题 颜色 深色", () -> TabProfile.showThemePicker(m));
+        out.add(settings, "profile", "我的", "设置 主题 导入", () -> {m.tab=4;m.home();});
+        out.add(plan, "sets", "待办集", "待领池", () -> {m.tab=1;m.home();});
         out.add(settings, "update", "检查更新", "版本 升级", () -> Updater.showUpdateSheet(m));
     }
 

@@ -96,4 +96,37 @@ const web='https://example.invalid/public/page';
 check(ingest({journals:[{content:web}]}).data.journals[0].content===web,'preserve ordinary web links');
 check(!JSON.stringify(ingest({journals:[{content:'普通 C:\\Program Files (x86)\\App\\'+marker+' 继续'}]})).includes(marker),'Windows path with multiple spaces');
 
+const {cleanBackupForAI,pack}=Archive.aiBridge;
+const phone={date:day,totalMinutes:60,productivePct:0,leisurePct:25,topApps:['书架','时钟'],valuableNotes:'书目',triggers:['睡前','通知']};
+const privateBackup={
+  tasks:[{id:'a',completed:false,attachments:[marker],token:marker},{photos:[marker]},{}],
+  sessions:[{duration:0}],phoneUsage:[phone],androidSchedule:{title:marker},
+  experiences:[{body:'阅读 /sdcard/'+marker+' 继续 C:\\Temp\\'+marker+' 笔记 '+marker+'@example.invalid'},
+    {content:'data:image/png;base64,'+stash},{id:'empty',base64:stash},{drafts:marker}],
+  drafts:[{body:marker}],workAudit:[{date:day,stage:'查找',kind:'draining',note:marker,toolOrCause:marker}]
+};
+const untouched=JSON.stringify(privateBackup);
+const clean=cleanBackupForAI(privateBackup);
+check(JSON.stringify(privateBackup)===untouched,'AI cleaning mutated source');
+check(clean.stripped>0&&clean.data.tasks.length===1&&clean.data.tasks[0].completed===false&&clean.data.sessions[0].duration===0,'false, zero and empty shells');
+check(clean.data.experiences.length===1&&clean.data.experiences[0].body.includes('继续')&&!JSON.stringify(clean.data.experiences).includes(marker),'local path and mail redaction');
+check(!JSON.stringify(clean).includes(stash)&&!clean.data.androidSchedule&&!clean.data.drafts,'base64, schedule and draft');
+check(clean.data.phoneUsage[0].productivePct===0,'zero phone use');
+const sampleUsage=ingest(privateBackup);
+const view=report(sampleUsage.data,day);
+check(view.includes('有效0%/刷屏25%')&&view.includes('书架')&&view.includes('睡前')&&view.includes('书目'),'native phone usage mapping');
+check(!pack(sampleUsage,day,'compare').includes(marker),'private ledger detail in external prompt');
+const java=readFileSync(new URL('../grow-personal/android/src/main/java/cn/grow/personal/AiBridge.java',import.meta.url),'utf8').replaceAll('\r\n','\n');
+const ps=readFileSync(new URL('../grow-personal/windows/Grow.cmd',import.meta.url),'utf8').replaceAll('\r\n','\n');
+// Check the shared regex subset independently of platform builds.
+const javaRules=Array.from(java.matchAll(/Pattern\.compile\(("[^\n]+")\)/g),m=>JSON.parse(m[1]));
+const psRules=ps.split(' $patterns=@(\n')[1].split('\n )')[0].trim().split('\n').map(line=>line.trim().slice(1,-1).replaceAll("''","'").replace(/\\u201([89cd])/g,(_,h)=>String.fromCharCode(parseInt('201'+h,16))));
+check(javaRules.length>=11&&JSON.stringify(javaRules)===JSON.stringify(psRules),'native redaction rules diverged');
+const patterns=javaRules.map(p=>new RegExp(p.replace(/^\(\?im?\)/,''),p.startsWith('(?i')?'gimu':'gmu'));
+const redact=s=>patterns.reduce((a,p)=>a.replace(p,'[已剥离]'),s);
+for(const input of ['C:\\Program Files\\App\\PRIVATE.txt','/sdcard/PRIVATE','content://media/PRIVATE','file:///home/PRIVATE','PRIVATE@example.org','sk-PRIVATE','data:image/png;base64,PRIVATE','PRIVATE'.repeat(50),'token=PRIVATE']){
+  const result=redact('前文 '+input+'，尾句');
+  check(result.includes('前文')&&result.includes('尾句')&&!result.includes('PRIVATE')&&result.includes('[已剥离]'),'native inline redaction');
+}
+check(redact('task_12345678')==='task_12345678','lost task links');
 console.log('ARCHIVE_OK');

@@ -410,6 +410,7 @@ if (`$env:GROW_ANDROID_BACKUP) {
   }
   Write-Host 'ANDROID_PLAN_WINDOWS_PASS midnight=OK goals=2 links=OK'
   `$repeat = InspectBackupFile `$env:GROW_ANDROID_BACKUP
+  if (`$source.phoneUsage.Count -and (`$repeat.skipUsage -ne 1 -or `$export.phoneUsage[0].productivePct -ne 0 -or `$export.phoneUsage[0].triggers[0] -ne '睡前')) { throw 'Android phone usage changed' }
   if (`$export.workAudit.Count -ne 2 -or `$repeat.newWorkAudit.Count -ne 0 -or `$repeat.skipWorkAudit -ne 2) { throw 'Android work ledger roundtrip failed' }
   if ((GetById `$export.workAudit 'wa-35').note -cne '记录35' -or (GetById `$export.workAudit 'wa-15').weeklyMins -ne 15) { throw 'Android work ledger details changed' }
   if (`$repeat.newPlans.Count -or `$repeat.newGoals.Count) { throw 'Repeated Android plans' }
@@ -570,6 +571,36 @@ if(@(LoadWorkAudit).Count -ne 3 -or `$waAgain.newWorkAudit.Count -ne 0 -or `$waA
 `$waNoId=InspectBackupFile `$waBk
 if(`$waNoId.newWorkAudit.Count -ne 1 -or `$waNoId.skipWorkAudit -ne 2){throw 'ID-less work audit dedup failed'}
 Write-Host 'WORK_LEDGER_PASS same_stage=3 legacy=OK private_fields=hidden'
+`$phone=[pscustomobject]@{date='2032-03-12';totalMinutes=0;productivePct=0;leisurePct=15;topApps=@('阅读');triggers=@('睡前');valuableNotes='目录'}
+WriteJsonAtomic (PhoneUsagePath) @()
+SavePhoneUsage `$phone
+`$native=Join-Path `$dir 'phone-backup.json'
+[void](ExportBackupToFile `$native)
+`$check=(Get-Content -Raw -Encoding UTF8 `$native|ConvertFrom-Json)
+if(`$check.schema -ne 'grow-personal-backup-v1' -or `$check.phoneUsage[0].totalMinutes -ne 0){throw 'Missing usage in v1'}
+WriteJsonAtomic (PhoneUsagePath) @()
+`$preview=InspectBackupFile `$native
+if(`$preview.newUsage.Count -ne 1 -or @(LoadPhoneUsage).Count){throw 'Phone preview changed storage'}
+[void](CommitBackupImport `$preview)
+if((InspectBackupFile `$native).skipUsage -ne 1 -or (LoadPhoneUsage).triggers[0] -ne '睡前'){throw 'Phone restore duplicate'}
+`$phone.productivePct=99
+`$blocked=`$false
+try{SavePhoneUsage `$phone}catch{`$blocked=`$true}
+if(!`$blocked -or (LoadPhoneUsage).productivePct -ne 0){throw 'Invalid percentage updated storage'}
+`$fixture=[pscustomobject]@{
+ tasks=@([pscustomobject]@{completed=`$false;token='REMOVE_ME'},[pscustomobject]@{photos=@('REMOVE_ME')})
+ sessions=@([pscustomobject]@{duration=0})
+ experiences=@([pscustomobject]@{body='保留 C:\Temp\REMOVE_ME.txt 以及 /sdcard/REMOVE_ME 文字'},[pscustomobject]@{body=('data:image/png;base64,'+('B'*240))})
+ drafts=@('REMOVE_ME')
+}
+`$before=ConvertTo-Json -InputObject `$fixture -Depth 8
+`$clean=CleanBackupForAI `$fixture
+`$outJson=ConvertTo-Json -InputObject `$clean.data -Depth 8
+if(`$outJson -match 'REMOVE_ME|BBBBBB' -or `$outJson -notmatch '已剥离' -or `$clean.data.tasks.Count -ne 1 -or `$clean.data.experiences.Count -ne 1 -or `$clean.data.tasks[0].completed -ne `$false -or `$clean.data.sessions[0].duration -ne 0){throw 'AI cleanup lost false/0 or retained a secret'}
+if(`$before -cne (ConvertTo-Json -InputObject `$fixture -Depth 8)){throw 'AI cleanup mutated original'}
+`$audit=[pscustomobject]@{workAudit=@([pscustomobject]@{date='2032-03-12';stage='对账';toolOrCause='REMOVE_ME';note='REMOVE_ME'},[pscustomobject]@{date='2032-03-05';stage='REMOVE_ME'})}
+`$external=GetReviewPackage (CleanBackupForAI `$audit).data '2032-03-12' 2
+if(`$external -match 'REMOVE_ME' -or `$external -notmatch '对账'){throw 'Comparison not scoped to seven days and public fields'}
 Write-Host 'WIN_UNIT_INNER_OK'
 "@
 

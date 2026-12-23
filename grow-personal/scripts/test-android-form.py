@@ -201,6 +201,7 @@ def test_music():
 
 
 def test_experience():
+    press(text="工作对照")
     press(text="我的")
     for theme in ("宣纸松烟", "暖阳亚麻", "静夜炭松", "流光白昼"):
         press(**row("主题 " + theme))
@@ -211,15 +212,7 @@ def test_experience():
     screenshot("profile.png")
     press(text="纸本")
     locate(text="素雅极简纸本")
-    press(text="调色台 ›")
-    locate(text="外观主题工作台")
-    press(text="深色静夜")
-    locate(text="外观主题工作台")
-    locate(text="静夜炭松")
-    screenshot("night.png")
-    press(text="手动浅色")
-    press(text="完成")
-    locate(text="素雅极简纸本")
+    assert find(screen(), text="调色台 ›") is None
     print("UX_CHECK settings=ok", flush=True)
 
     press(**row("打开专注曲库"))
@@ -318,6 +311,7 @@ def test_experience():
     screenshot("journal-feed.png")
     print("UX_CHECK draft=restart_ok journal=multiline_ok expand=ok search=ok calendar=ok", flush=True)
 
+    press(text="工作对照")
     press(text="待办集")
     press(text="＋ 新建待办集")
     press(**{"class": "android.widget.EditText"})
@@ -363,11 +357,12 @@ def test_experience():
     press(**row("标记完成 ExtraChapter"))
     locate(text="撤销")
     undo = locate(text="撤销")
-    nav = locate(text="待办集")
+    nav = locate(text="工作对照")
     assert int(re.findall(r"\d+", undo.get("bounds"))[3]) < int(re.findall(r"\d+", nav.get("bounds"))[1])
     screenshot("achievement.png")
     press(text="撤销")
     press(**row("标记完成 ExtraChapter"))
+    press(text="工作对照")
     press(text="待办集")
     locate(**row("完成进度 1/2"))
     screenshot("sets.png")
@@ -405,7 +400,7 @@ def test_experience():
               if json.loads(x.text).get("taskId") == "quick_focus"]
     assert 0 < saved["durationSec"] < 60, saved
     press(text="结束")
-    press(text="统计")
+    press(text="专注")
     for label in ("近 7 天", "近 30 天", "今天"):
         press(text=label)
         assert locate(text=label).get("selected") == "true"

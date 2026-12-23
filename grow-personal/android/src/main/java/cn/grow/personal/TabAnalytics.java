@@ -115,8 +115,9 @@ public class TabAnalytics {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         m.page.addView(top, m.vParams(2, 12));
-        TextView h1 = m.text(top, "统计数据", 24, m.INK, true);
+        TextView h1 = m.text(top, "专注概览", 22, m.INK, true);
         h1.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        m.styledButton(top, "开始专注", m.ACCENT, m.ON_ACCENT, 0, 12, 12, 10, v->m.launchQuickFocus()).setMinimumHeight(m.dp(44));
         Button calBtn = m.styledButton(top, "月历记录 ›", m.RECESSED, m.SUB, 0, 14, 12, 6, v -> {
             m.tab = 3;
             m.journalCalendar = true;
@@ -881,7 +882,7 @@ public class TabAnalytics {
         for (String line : sessionLines) sb.append(line).append("\n");
         sb.append("\n二、今日完成清单\n");
         if (doneTasks.isEmpty()) {
-            sb.append("• 今天慢一点也没关系，先记下最想推进的一件小事。\n");
+            sb.append("• 暂无完成记录。\n");
         } else {
             for (JSONObject t : doneTasks) {
                 sb.append("• ").append(t.optString("title")).append("\n");

@@ -14,18 +14,12 @@ import java.util.*;
 /** Scenic timer with an itinerary for the current task and the next queued stop. */
 public class FocusActivity extends Activity {
     static final int REQ_PICK_MUSIC = 201;
-    static final String[] QUOTES = {
-        "千里之行，始于足下。",
-        "把注意力轻轻放回此刻的呼吸与手头这一件事。",
-        "不必一次做完，只需安静地走完这一段专注。",
-        "慢一点，反而更容易听见内心的节律。",
-        "专注，是给自己时间最温柔的尊重。"
-    };
+
 
     String taskId, taskTitle, taskTopic;
     int focusMins = 25;
     int sceneIdx = 0;
-    int quoteIdx = 0;
+
     int totalSec, remainSec;
     int elapsedCountUpSec = 0;
     long sessionStartMs = 0L;
@@ -159,7 +153,7 @@ public class FocusActivity extends Activity {
             syncUI();
             if (refreshSoundSheet != null) refreshSoundSheet.run();
         });
-        quoteIdx = Math.abs((int) (System.currentTimeMillis() / 60000L)) % QUOTES.length;
+
 
         if (keepOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT < 35) {
@@ -182,7 +176,8 @@ public class FocusActivity extends Activity {
 
     void buildUI() {
         root = new FrameLayout(this);
-        root.setBackground(new CraftViews.FullSceneDrawable(Themes.sceneAt(sceneIdx)));
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0xFF153E3C,0xFF11262E,0xFF101E27}));
 
         LinearLayout frame = new LinearLayout(this);
         frame.setOrientation(LinearLayout.VERTICAL);
@@ -241,38 +236,10 @@ public class FocusActivity extends Activity {
         modeLp.setMargins(0, 0, dp(8), 0);
         top.addView(btnMode, modeLp);
 
-        TextView sceneBtn = glassChip("画卷 · " + Themes.sceneAt(sceneIdx).name);
-        sceneBtn.setContentDescription("选择专注画卷");
-        sceneBtn.setOnClickListener(v -> {
-            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            AlertDialog picker = CraftViews.scenePicker(this, Themes.byKey(Store.getThemeKey(this)),
-                    Store.isLiquidGlass(this), sceneIdx, selected -> {
-                sceneIdx = selected;
-                sceneBtn.setText("画卷 · " + Themes.sceneAt(sceneIdx).name);
-                if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                    View veil = new View(this);
-                    veil.setBackground(root.getBackground());
-                    veil.setClickable(false);
-                    veil.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                    root.setBackground(new CraftViews.FullSceneDrawable(Themes.sceneAt(sceneIdx)));
-                    root.addView(veil, 0, new FrameLayout.LayoutParams(-1, -1));
-                    veil.animate().alpha(0f).setDuration(320).setInterpolator(CraftViews.CALM_EASE)
-                        .withEndAction(() -> root.removeView(veil)).start();
-                } else {
-                    root.setBackground(new CraftViews.FullSceneDrawable(Themes.sceneAt(sceneIdx)));
-                }
-            });
-            trackDialog(picker);
-            picker.show();
-        });
-        CraftViews.attachPressScale(sceneBtn);
-        sceneBtn.setSingleLine(true);
-        sceneBtn.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        top.addView(sceneBtn);
 
-        // Keep the upper right of the landscape clear.
+
         tvQuote = new TextView(this);
-        tvQuote.setText(QUOTES[quoteIdx]);
+        tvQuote.setVisibility(View.GONE);
         tvQuote.setTextSize(14);
         tvQuote.setTextColor(CREAM);
         tvQuote.setTypeface(Typeface.SERIF);
@@ -283,10 +250,7 @@ public class FocusActivity extends Activity {
         tvQuote.setPadding(dp(10), 0, dp(6), 0);
         tvQuote.setGravity(Gravity.CENTER_VERTICAL);
         tvQuote.setMinHeight(dp(44));
-        tvQuote.setOnClickListener(v -> {
-            quoteIdx = (quoteIdx + 1) % QUOTES.length;
-            tvQuote.setText(QUOTES[quoteIdx]);
-        });
+
         LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(-2, -2);
         qLp.gravity = Gravity.START;
         qLp.setMargins(0, dp(20), 0, dp(6));
@@ -456,7 +420,7 @@ public class FocusActivity extends Activity {
         viewport.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             int height = b - t;
             boolean spacious = height >= dp(690);
-            tvQuote.setVisibility(spacious ? View.VISIBLE : View.GONE);
+            tvQuote.setVisibility(spacious && finished && savedSession != null ? View.VISIBLE : View.GONE);
             tvQuote.setMaxWidth((r - l) * 3 / 5);
             int size = Math.min(r - l, Math.max(dp(134), Math.min(dp(242), height - dp(spacious ? 434 : 350))));
             if (rLp.height != size) {
@@ -717,7 +681,7 @@ public class FocusActivity extends Activity {
         pauseTimer();
         finished = restMode = false;
         savedSession = null;
-        tvQuote.setText(QUOTES[quoteIdx]);
+        tvQuote.setVisibility(View.GONE);
         ring.setContentDescription(null);
         sessionStartMs = activeMs = 0L;
         totalSec = remainSec = focusMins * 60;
@@ -926,7 +890,8 @@ public class FocusActivity extends Activity {
         GrowWidget.refreshAll(this);
         syncUI();
         if (saved != null) {
-            tvQuote.setText("完成了一段专注。今天已累计 " + Store.formatSeconds(stats.todaySec) + "。");
+            tvQuote.setText("今日累计 " + Store.formatSeconds(stats.todaySec));
+            tvQuote.setVisibility(View.VISIBLE);
             if (!away) tvStatus.announceForAccessibility("专注完成。" + completionSummary);
             if (!away && android.animation.ValueAnimator.areAnimatorsEnabled()) {
                 journey.setTranslationY(dp(7));
@@ -1046,52 +1011,9 @@ public class FocusActivity extends Activity {
         expandExt.setOnClickListener(v -> {
             extBox.setVisibility(extBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
             boolean visible = extBox.getVisibility() == View.VISIBLE;
-            expandExt.setText(visible ? "收起网络与本地音乐  −" : "网络精选 & 本地音乐  ＋");
-            expandExt.setContentDescription(visible ? "收起网络与本地音乐" : "展开网络与本地音乐");
+            expandExt.setText(visible ? "收起本地音乐  −" : "本地音乐  ＋");
+            expandExt.setContentDescription(visible ? "收起本地音乐" : "展开本地音乐");
         });
-        TextView extSub = new TextView(this);
-        extSub.setText("5 首网络器乐作品（断网自动切回离线圆舞曲）");
-        extSub.setTextSize(11.5f);
-        extSub.setTextColor(th.muted);
-        extSub.setPadding(0, 0, 0, dp(8));
-        extBox.addView(extSub);
-
-        TextView[] onlineTiles = new TextView[AmbientAudio.ONLINE_TRACKS.length];
-        for (int i = 0; i < onlineTiles.length; i += 2) {
-            LinearLayout row = new LinearLayout(this);
-            LinearLayout.LayoutParams rowLayout = new LinearLayout.LayoutParams(-1, -2);
-            rowLayout.bottomMargin = dp(8);
-            extBox.addView(row, rowLayout);
-            for (int column = 0; column < 2 && i + column < onlineTiles.length; column++) {
-                String[] track = AmbientAudio.ONLINE_TRACKS[i + column];
-                TextView tile = new TextView(this);
-                onlineTiles[i + column] = tile;
-                String detail = track[2] + "   " + track[3] + " · 在线";
-                android.text.SpannableString title = new android.text.SpannableString(track[1] + "\n" + detail);
-                int start = track[1].length() + 1;
-                title.setSpan(new android.text.style.RelativeSizeSpan(0.78f), start, title.length(), 0);
-                title.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, start - 1, 0);
-                tile.setText(title);
-                tile.setContentDescription(track[1]);
-                tile.setTextSize(13.5f);
-                tile.setGravity(Gravity.CENTER);
-                tile.setMinHeight(dp(46));
-                tile.setLineSpacing(dp(4), 1f);
-                tile.setPadding(dp(8), dp(10), dp(8), dp(10));
-                tile.setOnClickListener(v -> {
-                    if (finished) return;
-                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    boolean turnOff = soundOn && soundKey.equals(track[0]);
-                    soundKey = track[0];
-                    Store.setAmbientSound(this, soundKey);
-                    setSoundEnabled(!turnOff);
-                });
-                CraftViews.attachPressScale(tile);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
-                if (column == 0) lp.rightMargin = dp(8);
-                row.addView(tile, lp);
-            }
-        }
 
         final TextView localTile = new TextView(this);
         localTile.setTextSize(13.5f);
@@ -1136,8 +1058,8 @@ public class FocusActivity extends Activity {
         box.addView(extBox);
         boolean isExt = AmbientAudio.isExtended(soundKey);
         extBox.setVisibility(isExt ? View.VISIBLE : View.GONE);
-        expandExt.setText(isExt ? "收起网络与本地音乐  −" : "网络精选 & 本地音乐  ＋");
-        expandExt.setContentDescription(isExt ? "收起网络与本地音乐" : "展开网络与本地音乐");
+        expandExt.setText(isExt ? "收起本地音乐  −" : "本地音乐  ＋");
+        expandExt.setContentDescription(isExt ? "收起本地音乐" : "展开本地音乐");
 
         sw.setOnClickListener(v -> setSoundEnabled(!soundOn));
         refreshSoundSheet = () -> {
@@ -1158,18 +1080,7 @@ public class FocusActivity extends Activity {
                 tile.setBackground(bg);
                 tile.setTextColor(selected ? th.accent : th.ink);
             }
-            for (int i = 0; i < onlineTiles.length; i++) {
-                boolean selected = soundOn && soundKey.equals(AmbientAudio.ONLINE_TRACKS[i][0]);
-                TextView tile = onlineTiles[i];
-                if (tile.getBackground() != null && tile.isSelected() == selected) continue;
-                tile.setSelected(selected);
-                GradientDrawable bg = new GradientDrawable();
-                bg.setCornerRadius(dp(14));
-                bg.setColor(selected ? th.accentSoft : th.recessed);
-                if (selected) bg.setStroke(dp(1.5f), th.accent);
-                tile.setBackground(bg);
-                tile.setTextColor(selected ? th.accent : th.ink);
-            }
+
             String localUri = Store.getCustomAudioUri(this);
             String localName = Store.getCustomAudioName(this);
             boolean hasLocal = !localUri.isEmpty();

@@ -101,8 +101,9 @@ const Archive = (() => {
       drop(/[a-z\d+/_-]{40,}={0,2}/ig,'danger');
       drop(/(?:[a-z\d+/]{4}){1,}[a-z\d+/]{2,3}={1,2}(?!\w)/ig,'redacted');
       if(s.includes('@'))drop(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu,'redacted');
+      drop(/["'“‘「](?:(?:file|content):\/+|[a-z]:[\\/]|\\\\|%[\w]+%\\|~?\/|\.\.?\/)[^"'”’」\r\n]+["'”’」]/ig,'redacted');
       drop(/(?:file|content):\s*\/+[^\s,;，；。！？!?、"'<>()]+/ig,'redacted');
-      drop(/(?:[a-z]:[\\/]|\\\\|%[\w]+%\\)[^\n,;，；。!?、"'<>|]*[\\/][^\s,;，；。!?、"'<>|]+|(?:[a-z]:[\\/]|\\\\|%[\w]+%\\)[^\s,;，；。!?、"'<>|]+/ig,'redacted');
+      drop(/(?:(?<![a-z\d])[a-z]:[\\/]|\\\\|%[\w]+%\\)[^\n,;，；。!?、"'<>|:]*[\\/][^\s,;，；。!?、"'<>|]+|(?:(?<![a-z\d])[a-z]:[\\/]|\\\\|%[\w]+%\\)[^\s,;，；。!?、"'<>|]+/ig,'redacted');
       drop(/(?<![\w:/])(?:~?\/|\.\.?\/)(?!\/)[^\s,;，；。！？!?、"'<>()|]+/g,'redacted');
       if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffd]/.test(s)) {stats.removed++;return ''}
       return cleanLabel(s) && !(s.includes(mark)&&!/[\p{L}\p{N}]/u.test(cleanLabel(s))) ? s.trim() : '';
@@ -166,12 +167,14 @@ const Archive = (() => {
   }
   const two=x=>String(x).padStart(2,'0');
   const dateStr=d=>d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate());
-  function stamp(x) {
+  function stamp(x, precise=false) {
     if(!present(x))return;
     if(/^\d{10}$|^\d{13}$|^\d{18}$/.test(String(x))){
       const ms=String(x).length===18 ? x/10000-62135596800000 : String(x).length===10 ? x*1000 : +x;
       const d=new Date(ms);
-      return dateStr(d)+' '+two(d.getHours())+':'+two(d.getMinutes())+':'+two(d.getSeconds());
+      if(!Number.isFinite(d.getTime()))return;
+      const fraction=precise && d.getMilliseconds()?'.'+String(d.getMilliseconds()).padStart(3,'0'):'';
+      return dateStr(d)+' '+two(d.getHours())+':'+two(d.getMinutes())+':'+two(d.getSeconds())+fraction;
     }
     return String(x).replace(/^(\d{4})[/.](\d{1,2})[/.](\d{1,2})/,(_,y,m,d)=>y+'-'+two(m)+'-'+two(d)).replace(/(\d)T(\d)/,'$1 $2');
   }
@@ -193,7 +196,8 @@ const Archive = (() => {
     switch(type){
     case 'tasks': {
       const leads=f('reminders leads 提前分钟 提前提醒 提前提醒（分钟）');
-      const dueDate=yes(f('hasDeadline'))===false?undefined:stamp(f('dueDate deadline due end 截止时间 截止日期 结束时间 日期 date'));
+      const due=f('dueDate deadline due endMs end 截止时间 截止日期 结束时间 日期 date');
+      const dueDate=yes(f('hasDeadline'))===false || String(due)==='0'?undefined:stamp(due,true);
       row={id,title,topic,planDate:dateOf(f('planDate plannedDate 计划日期 原计划日期')),dueDate,
         reminders:list(leads).flatMap(x=>String(x).split(/[,，;；、\s]+/)).map(number).filter(present),
         completed,completedAt:dateOf(f('completedAt 完成日期')),blocker:t('blocker 卡点'),note};

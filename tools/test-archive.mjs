@@ -68,4 +68,32 @@ check(!JSON.stringify(review('草稿：未完成\n'+marker,day)).includes(marker
 check(ingest({journals:[{content:'核对 /tmp/'+marker+'，继续记录。'}]}).data.journals[0].content==='核对 [已剥离]，继续记录。','punctuation after path');
 check(!JSON.stringify(ingest({journals:[{content:'附注 password="'+marker+' '+marker+'" 继续。'}]})).includes(marker),'quoted credentials');
 
+// Native backups use endMs even when a reminder-free task has no real deadline.
+const noon=new Date(2032,2,12,12,30,0).getTime();
+const later=new Date(2032,2,13,12,30,0).getTime();
+const nativeRow={title:'复习',topic:'学习',leads:[15],done:false,hasDeadline:true,endMs:noon};
+const backup={tasks:[nativeRow,{...nativeRow,endMs:String(later)},nativeRow]};
+const checked=ingest(backup);
+check(checked.stats.added===2&&checked.stats.skipped===1,'distinct mobile and Windows deadline values');
+check(checked.data.tasks[0].dueDate==='2032-03-12 12:30:00','local deadline');
+check(ingest(backup,checked.data).stats.skipped===3,'reimport native backup');
+const exported=report(checked.data,day,'csv');
+check(exported.includes('复习,学习,2032-03-13 12:30,15')&&review(exported,day,JSON.stringify(checked.data)).stats.added===0,'native to CSV to clean backup');
+const none=ingest({tasks:[{...nativeRow,hasDeadline:false},{title:'待定',endMs:0},{title:'待定二',endMs:'0'}]});
+check(none.data.tasks.every(x=>!x.dueDate),'no fake epoch or placeholder deadline');
+const precise=ingest({tasks:[{...nativeRow,endMs:noon+10},{...nativeRow,endMs:noon+20}]});
+check(precise.stats.added===2,'distinct subsecond deadlines');
+const old=ingest({tasks:[{...nativeRow,id:'a'}]},{tasks:[{id:'a',title:'复习',completed:false}]});
+check(old.stats.merged===1&&old.data.tasks[0].dueDate==='2032-03-12 12:30:00','recover lost deadline by ID');
+
+const privateNames=ingest({journals:[
+  {content:'正文 "/tmp/test '+marker+'.txt" 保留'},
+  {content:'正文二 “C:\\Example\\text '+marker+'.txt” 保留'},
+  {content:'正文三 「content://local/file '+marker+'」 保留'}
+]});
+check(privateNames.data.journals.length===3&&privateNames.data.journals.every(x=>x.content.includes('保留')&&!x.content.includes(marker)),'full quoted local paths with spaces');
+const web='https://example.invalid/public/page';
+check(ingest({journals:[{content:web}]}).data.journals[0].content===web,'preserve ordinary web links');
+check(!JSON.stringify(ingest({journals:[{content:'普通 C:\\Program Files (x86)\\App\\'+marker+' 继续'}]})).includes(marker),'Windows path with multiple spaces');
+
 console.log('ARCHIVE_OK');

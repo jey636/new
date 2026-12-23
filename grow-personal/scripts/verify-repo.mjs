@@ -230,7 +230,7 @@ if (idx > 0) {
   const request=deep.indexOf("StartAssistRequest 'gpt-4.1-mini'");
   check(deep.indexOf("$preview.ShowDialog($panel) -ne 'OK'")>=0 && request>deep.indexOf('$preview.ShowDialog(') &&
         (body.match(/StartAssistRequest [^\n]*\$true/g)||[]).length===1, 'Require an explicit per-request cloud preview');
-  check(deep.includes('Select-Object day,completed,pending,focusSeconds,minutes,productive,leisure') &&
+  check(deep.includes('PublicDigestMetrics @(') && deep.includes('Select-Object day,completed,pending,focusSeconds,minutes,productive,leisure') &&
         !/GetCleanReview|ReadReviewRows|valuableNotes|triggers/.test(deep), 'Deep review accepts aggregates only');
   const tick=body.slice(body.indexOf('function CheckAssistTick{'),body.indexOf('function ShowAssist{'));
   check(tick.includes('if(!$cfg.enabled') && tick.indexOf('if(!$candidate){return}')>=0 &&

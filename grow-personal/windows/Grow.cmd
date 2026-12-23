@@ -1611,6 +1611,21 @@ function DigestWindow([int]$days){
   [pscustomobject]@{day=$row.day;completed=$row.completed;pending=$row.pending;focusSeconds=$row.seconds;minutes=$row.usage.totalMinutes;productive=$row.usage.productivePct;leisure=$row.usage.leisurePct;triggers=@($row.usage.triggers|Where-Object {$_}|Select-Object -First 5|ForEach-Object {AssistText $_ 32})}
  }
 }
+function PublicDigestMetrics($rows){
+ foreach($row in $rows){
+  if($row.day -isnot [string] -or $row.day -cnotmatch '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'){throw '日期无效'}
+  $null=[datetime]::ParseExact($row.day,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+  $out=[ordered]@{day=$row.day}
+  foreach($key in @('completed','pending','focusSeconds','minutes','productive','leisure')){
+   $value=$row.$key
+   if($null -eq $value){continue}
+   if($value -isnot [int] -and $value -isnot [long] -and $value -isnot [double] -and $value -isnot [decimal]){throw '仅允许数字统计'}
+   if([double]::IsNaN($value) -or [double]::IsInfinity($value) -or $value -lt 0){throw '统计格式无效'}
+   $out[$key]=$value
+  }
+  [pscustomobject]$out
+ }
+}
 function ShowDigestText($draft){
  $body=$draft.day+'   完成 '+$draft.completed+' 项 · 待办 '+$draft.pending+' 项 · 专注 '+(FocusDuration $draft.seconds)
  if($null -ne $draft.usage.totalMinutes){$body+=' · 用机 '+$draft.usage.totalMinutes+' 分'}
@@ -3651,6 +3666,10 @@ try{
     elseif($script:tab -eq 'today' -and $script:taskFilter -eq 5){$r|Add-Member -NotePropertyName plannedDate -NotePropertyValue (TodayKey)}
     $r|Add-Member -NotePropertyName focusMins -NotePropertyValue $fm -Force
     if($stepsChanged){$r|Add-Member -NotePropertyName subtasks -NotePropertyValue $editedSteps -Force}
+    if($TomorrowSuggestion){
+     $latest=LoadTasks $db -PreserveFields|Where-Object {$_.id -ceq $old.id}|Select-Object -First 1
+     if(!$latest -or $latest.done -or $latest.end -ne $old.end -or [string]$latest.plannedDate -ne [string]$old.plannedDate){throw '任务已变化，请重新打开'}
+    }
     if($old){ClearPlan $old}
     Plan $r
     try{WriteRecords (@($script:rows|Where-Object {!$old -or $_.id -ne $old.id})+@($r))}catch{ClearPlan $r;if($old){try{Plan $old}catch{}};throw}
@@ -5650,7 +5669,7 @@ try{
   $deep.Add_Click({
    try{
     if(!$env:OPENAI_API_KEY){Message '未配置 OPENAI_API_KEY，仍使用本地统计。';return}
-    $data=@(DigestWindow $state.days|Select-Object day,completed,pending,focusSeconds,minutes,productive,leisure)
+    $data=@(PublicDigestMetrics @(DigestWindow $state.days|Select-Object day,completed,pending,focusSeconds,minutes,productive,leisure))
     if(!$data.Count){Message '先确认一份日结。';return}
     $json=ConvertTo-Json -InputObject $data -Compress -Depth 4
     $prompt='只根据统计做中文复盘，缺项留空。summary 不超过 180 字，actions 一到两条，其中一条设置手机时段。'+$json

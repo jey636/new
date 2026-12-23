@@ -631,6 +631,13 @@ WriteDigest `$draft -ConfirmDraft
 `$draft.seconds=20
 WriteDigest `$draft
 if((ReadAssist 'ai_digests').seconds -ne 0 -or (ReadAssist 'ai_digest_drafts').seconds -ne 20){throw 'Regeneration not isolated'}
+`$sample=[pscustomobject]@{day='2032-03-12';completed=0;minutes=0;pending=4;triggers=@('REMOVE_ME');body='REMOVE_ME'}
+`$metrics=PublicDigestMetrics @(`$sample)
+if(`$null -eq `$metrics.minutes -or (ConvertTo-Json `$metrics) -match 'REMOVE_ME'){throw 'Invalid deep review context'}
+`$sample.minutes='REMOVE_ME'
+`$rejected=`$false
+try{`$null=PublicDigestMetrics @(`$sample)}catch{`$rejected=`$true}
+if(!`$rejected){throw 'Free text in numeric field accepted'}
 Write-Host 'ASSIST_UNIT_PASS'
 Write-Host 'WIN_UNIT_INNER_OK'
 "@

@@ -1902,9 +1902,10 @@ public class Main extends Activity {
 
     void showBackupMenu() {
         if (isFinishing() || isDestroyed()) return;
-        String[] opts = {"导入任务表格（CSV）", "导入完整备份（JSON）", "导出完整备份（JSON）", PhoneUsage.COPY, PhoneUsage.EXPORT};
+        String[] opts = {"导入任务表格（CSV）", "导入完整备份（JSON）", "导出完整备份（JSON）", PhoneUsage.COPY, PhoneUsage.EXPORT, "AI 与用机中心（本机）"};
         AlertDialog d = CraftViews.createGlassMenu(this, th, liquidGlass, "数据导入与备份", opts, -1, which -> {
-            if (which == 4) PhoneUsage.export(this);
+            if (which == 5) AssistPanel.options(this);
+            else if (which == 4) PhoneUsage.export(this);
             else if (which == 3) PhoneUsage.copy(this, Store.todayDate());
             else if (which == 2) startExportBackup();
             else startImport(which == 0 ? REQ_IMPORT_CSV : REQ_IMPORT_BACKUP);

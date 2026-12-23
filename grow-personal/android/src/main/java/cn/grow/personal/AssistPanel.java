@@ -50,7 +50,7 @@ final class AssistPanel {
                     p.edit().putInt(key,h*60+min).apply();d.dismiss();options(m);
                 },value/60,value%60,true).show());
             }
-            m.text(col,"22:30 后充电熄屏巡检时生成日结草稿。用机采集仅在授权后估算亮屏和前五应用，保留手填值。",13,m.SUB,false);
+            m.text(col,"22:30 后充电熄屏巡检时生成日结草稿。用机采集仅在授权后估算亮屏、前五应用和每小时娱乐社交时长，保留手填值。",13,m.SUB,false);
             if(Build.VERSION.SDK_INT>=28){
                 boolean use=p.getBoolean("usage",false);
                 button(m,col,use?"关闭用机采集":"启用本机用机采集",()->{
@@ -65,6 +65,7 @@ final class AssistPanel {
             long now=System.currentTimeMillis();
             m.text(col,"近 7 天  ·  点击 "+AssistReceiver.feedback(m,"",false,now)+" 次    忽略 "+AssistReceiver.feedback(m,"",true,now)+" 次",13,m.SUB,false);
         }
+        button(m,col,"待确认建议  ·  "+ReviewBackup.queue(m).getAll().size(),()->{d.dismiss();ReviewSurface.pending(m);});
         button(m,col,"查看日结与近况",()->{d.dismiss();memory(m,Store.todayDate());});
         button(m,col,"收集文字或链接",()->{d.dismiss();capture(m,"");});
         if(Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(m))
@@ -72,10 +73,22 @@ final class AssistPanel {
         d.show();
     }
 
+    static void weekly(Main m){
+        String day=Store.todayDate();
+        LinearLayout col=new LinearLayout(m);
+        AlertDialog d=sheet(m,col);
+        m.text(col,"近 7 天复盘",19,m.INK,true);
+        m.text(col,DigestMemory.rollup(m,7),15,m.INK,false).setLayoutParams(m.vParams(12,8));
+        m.text(col,"仅统计已确认日结，缺失日期不计入日均值。",13,m.SUB,false);
+        button(m,col,"复制周复盘包",()->PhoneUsage.output(m,1,day,null));
+        button(m,col,"查看今日双轨复盘",()->{d.dismiss();memory(m,day);});
+        d.show();
+    }
     static void memory(Main m,String day){
         LinearLayout col=new LinearLayout(m);
         AlertDialog d=sheet(m,col);
-        m.text(col,day+"   日结",19,m.INK,true);
+        m.text(col,day+"   双轨复盘",19,m.INK,true);
+        ReviewSurface.timeline(m,col,day);
         String draft=DigestMemory.drafts(m).getString(day,null),saved=DigestMemory.saved(m).getString(day,null);
         String text=draft==null?saved:draft;
         if(text!=null)try{

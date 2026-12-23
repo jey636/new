@@ -239,6 +239,8 @@ function ExportBackupToFile([string]$destPath){
   longGoals=$outGoals
   workAudit=@(LoadWorkAudit)
   phoneUsage=@(LoadPhoneUsage)
+  aiDigests=@(ReviewRows 'aiDigests')
+  aiActionQueue=@(ReviewRows 'aiActionQueue')
   sessions=$extra.sessions
   sets=$extra.sets
   countdowns=$extra.countdowns
@@ -333,6 +335,7 @@ function InspectBackupFile([string]$srcPath){
  $hasGoals=$doc.PSObject.Properties['longGoals'] -and $null -ne $doc.longGoals
  $hasWorkAudit=$doc.PSObject.Properties['workAudit'] -and $null -ne $doc.workAudit
  if($hasWorkAudit -and $doc.workAudit -isnot [array]){throw '备份中的 workAudit 格式无效，未修改任何记录。'}
+ $reviewImport=ReviewPreview $doc
  $hasUsage=$doc.PSObject.Properties['phoneUsage'] -and $null -ne $doc.phoneUsage
  $newUsage=@();$skipUsage=0
  if($hasUsage){
@@ -347,7 +350,7 @@ function InspectBackupFile([string]$srcPath){
   }
  }
  $mobile=MergeMobileCollections $doc
- if(!$hasTasks -and !$hasExps -and !$hasPool -and !$hasPlans -and !$hasGoals -and !$hasWorkAudit -and !$hasUsage -and !$doc.sessions -and !$doc.sets -and !$doc.countdowns -and !$doc.workAlarms){throw '未在文件中识别到任务、经历手记、待领池或规划数据，现有记录保持不变。'}
+ if(!$hasTasks -and !$hasExps -and !$hasPool -and !$hasPlans -and !$hasGoals -and !$hasWorkAudit -and !$hasUsage -and !$reviewImport.present -and !$doc.sessions -and !$doc.sets -and !$doc.countdowns -and !$doc.workAlarms){throw '未在文件中识别到任务、经历手记、待领池或规划数据，现有记录保持不变。'}
  # Build dedup sets from existing records
  $curTasks=@(Records);$curExps=@(LoadExperiences);$curPool=@(LoadPool)
  $seenTaskId=@{};$seenTaskKey=@{}
@@ -566,10 +569,11 @@ function InspectBackupFile([string]$srcPath){
   "• 每日计划：新增 $($newPlans.Count) 天（跳过重复 $skipPlans 天）`r`n" +
   "• 长期规划：新增 $($newGoals.Count) 项（跳过重复 $skipGoals 项）`r`n" +
   $workAuditLine +
+  $reviewImport.line +
   $(if($hasUsage){"• 用机记录：新增 $($newUsage.Count) 天（跳过 $skipUsage 天）`r`n"}) +
   "• 专注记录、待办集、倒计时与定时工作：新增 $($mobile.added) 条，电脑不启动手机闹钟。`r`n" +
   "• 照片附件：恢复 $($validPhotos.Count) 张$warning`r`n`r`n确认导入吗？")
- return [pscustomobject]@{mobile=$mobile;newTasks=$newTasks;skipTasks=$skipTasks;newExps=$newExps;skipExps=$skipExps;newPool=$newPool;skipPool=$skipPool;newPlans=$newPlans;skipPlans=$skipPlans;newGoals=$newGoals;skipGoals=$skipGoals;newWorkAudit=$newWorkAudit;skipWorkAudit=$skipWorkAudit;newUsage=$newUsage;skipUsage=$skipUsage;photoBytes=$validPhotos;missingPhotos=$missing;summary=$summary}
+ return [pscustomobject]@{mobile=$mobile;newTasks=$newTasks;skipTasks=$skipTasks;newExps=$newExps;skipExps=$skipExps;newPool=$newPool;skipPool=$skipPool;newPlans=$newPlans;skipPlans=$skipPlans;newGoals=$newGoals;skipGoals=$skipGoals;newWorkAudit=$newWorkAudit;skipWorkAudit=$skipWorkAudit;reviewImport=$reviewImport;newUsage=$newUsage;skipUsage=$skipUsage;photoBytes=$validPhotos;missingPhotos=$missing;summary=$summary}
 }
 function CommitBackupImport($plan){
  foreach($kv in $plan.photoBytes.GetEnumerator()){
@@ -617,6 +621,7 @@ function CommitBackupImport($plan){
   $merged=MergeMobileCollections $plan.mobile.data
   WriteAtomicText $p (ConvertTo-Json -InputObject $merged.data -Depth 8) "$p.bak"
  }
+ CommitReviewBackup $plan.reviewImport
  return $plannedCount
 }
 function Log($s){try{[IO.File]::AppendAllText($logFile,('{0:yyyy-MM-dd HH:mm:ss.fff} {1}' -f (Get-Date),$s)+[Environment]::NewLine,[Text.UTF8Encoding]::new($false))}catch{}}
@@ -1036,6 +1041,13 @@ function NormalizePhoneUsage($item){
   })
  }
  if($null -ne $item.valuableNotes -and $item.valuableNotes -isnot [string]){throw '用机笔记格式无效'}
+ if($null -ne $item.leisureByHour){
+  if($item.leisureByHour -isnot [array] -or $item.leisureByHour.Count -ne 24){throw '分时用机应为 24 个小时'}
+  foreach($v in $item.leisureByHour){
+   if(($v -isnot [int] -and $v -isnot [long] -and $v -isnot [double]) -or $v -lt 0 -or $v -gt 60 -or $v -ne [int]$v){throw '分时分钟数应为 0 到 60 的整数'}
+  }
+  $out.leisureByHour=$item.leisureByHour
+ }
  $out.valuableNotes=[string]$item.valuableNotes
  return [pscustomobject]$out
 }
@@ -1044,13 +1056,16 @@ function LoadPhoneUsage{
 }
 function SavePhoneUsage($item){
  $norm=NormalizePhoneUsage $item
- $rest=@(LoadPhoneUsage|Where-Object {$_.date -ne $norm.date})
+ $oldRows=@(LoadPhoneUsage)
+ $same=$oldRows|Where-Object {$_.date -eq $norm.date}|Select-Object -First 1
+ if($null -ne $same.leisureByHour -and $null -eq $norm.leisureByHour){$norm|Add-Member -NotePropertyName leisureByHour -NotePropertyValue $same.leisureByHour}
+ $rest=@($oldRows|Where-Object {$_.date -ne $norm.date})
  WriteJsonAtomic (PhoneUsagePath) (@($norm)+$rest)
 }
 
 # aiBridge. Keep this block inside the standalone launcher.
 function CleanBackupForAI($doc){
- $allowed='tasks experiences sessions dailyPlans longGoals workAudit phoneUsage id date taskId fromTask title taskTitle topic plannedDate planDate dueDate endMs hasDeadline leads done completed completedAt subtasks note body content tags keywords range mood startMs durationSec duration offline reflection intention focus blocks start end startMin endMin category goalId milestones t d progress targetDate horizon kind stage weeklyMins intensity totalMinutes productivePct leisurePct topApps valuableNotes triggers'.Split(' ')
+ $allowed='tasks experiences sessions dailyPlans longGoals workAudit phoneUsage id date taskId fromTask title taskTitle topic plannedDate planDate dueDate endMs hasDeadline leads done completed completedAt subtasks note body content tags keywords range mood startMs durationSec duration offline reflection intention focus blocks start end startMin endMin category goalId milestones t d progress targetDate horizon kind stage weeklyMins intensity totalMinutes productivePct leisurePct topApps valuableNotes triggers leisureByHour'.Split(' ')
  $patterns=@(
   '(?im)(?:^|\n)\s*(?:草稿|drafts?|androidSchedule|attachments?|photos?|media|localPath|filePath|dataURL)\s*[:：=][\s\S]*'
   '(?i)-----BEGIN [^-\r\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)'
@@ -1516,6 +1531,160 @@ function FormatColleagueComparisonText($items,[string]$todayYmd=(TodayKey),[bool
  $lines.Add('（注：仅按字段白名单导出工作环节，不含任何个人手记、日程与照片）')
  return ($lines -join "`r`n")
 }
+function ReviewPortable($raw,[string]$section){
+ if(!$raw -or $raw -isnot [pscustomobject]){throw '日结或建议格式无效'}
+ $row=$raw.PSObject.Copy()
+ $day=if($row.date){[string]$row.date}else{[string]$row.day}
+ $null=[datetime]::ParseExact($day,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+ $row|Add-Member -NotePropertyName date -NotePropertyValue $day -Force
+ if($section -eq 'aiActionQueue'){
+  if($row.id -isnot [string] -or [string]::IsNullOrWhiteSpace($row.id) -or $row.kind -isnot [string] -or $row.kind -cnotin @('reschedule','split','ledger')){throw '无法识别建议类型'}
+  $row|Add-Member -NotePropertyName status -NotePropertyValue 'pending' -Force
+  return $row
+ }
+ $period=$row.period
+ if(!$row.PSObject.Properties['period']){$period='day'}
+ if($period -isnot [string] -or $period -cnotin @('day','week')){throw '日结周期无效'}
+ $row|Add-Member -NotePropertyName period -NotePropertyValue $period -Force
+ $row|Add-Member -NotePropertyName day -NotePropertyValue $day -Force
+ foreach($pair in @(@('done','completed'),@('open','pending'),@('focusSeconds','seconds'))){
+  $field=$pair[0];if(!$row.PSObject.Properties[$field]){$field=$pair[1]}
+  $value=$row.$field
+  if($null -eq $value){$value=0}
+  if($value -isnot [int] -and $value -isnot [long] -and $value -isnot [double]){throw '日结统计无效'}
+  if($value -lt 0 -or $value -gt [int]::MaxValue -or $value -ne [int]$value){throw '日结统计超过范围'}
+  foreach($key in $pair){$row|Add-Member -NotePropertyName $key -NotePropertyValue $value -Force}
+ }
+ if(!$row.PSObject.Properties['usage']){$row|Add-Member -NotePropertyName usage -NotePropertyValue ([pscustomobject]@{})}
+ if($row.usage -isnot [pscustomobject]){throw '日结用机记录无效'}
+ foreach($key in @('actions','steps')){
+  if(!$row.PSObject.Properties[$key]){$row|Add-Member -NotePropertyName $key -NotePropertyValue @()}
+  if($row.$key -isnot [array]){throw '日结内容无效'}
+ }
+ return $row
+}
+function ReviewRows([string]$section){
+ if($section -eq 'aiActionQueue'){$tables=@('ai_action_queue')}else{$tables=@('ai_digests','ai_digest_weeks')}
+ foreach($table in $tables){foreach($item in @(ReadAssist $table)){ReviewPortable $item $section}}
+}
+function ReviewPreview($doc){
+ $out=[pscustomobject]@{present=$false;skip=0;ai_digests=@();ai_digest_weeks=@();ai_action_queue=@();line=''}
+ foreach($section in @('aiDigests','aiActionQueue')){
+  if($null -eq $doc.$section){continue}
+  if($doc.$section -isnot [array]){throw '备份中的日结或建议应为数组'}
+  $out.present=$true
+  $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  foreach($row in @(ReviewRows $section)){
+   $key=if($section -eq 'aiActionQueue'){$row.id}else{$row.period+'-'+$row.date}
+   [void]$seen.Add([string]$key)
+  }
+  foreach($item in $doc.$section){
+   $row=ReviewPortable $item $section
+   if($section -eq 'aiActionQueue'){$key=$row.id;$table='ai_action_queue'}
+   else{$key=$row.period+'-'+$row.date;$table=if($row.period -eq 'week'){'ai_digest_weeks'}else{'ai_digests'}}
+   if(!$seen.Add([string]$key)){$out.skip++;continue}
+   $out.$table+=@($row)
+  }
+ }
+ if($out.present){$out.line="• 已确认日结与周报 $($out.ai_digests.Count+$out.ai_digest_weeks.Count) 条 · 待审批建议 $($out.ai_action_queue.Count) 条（跳过 $($out.skip) 条）`r`n"}
+ return $out
+}
+function CommitReviewBackup($preview){
+ if(!$preview.present){return}
+ foreach($table in @('ai_digests','ai_digest_weeks','ai_action_queue')){
+  if(!$preview.$table.Count){continue}
+  $key=if($table -eq 'ai_action_queue'){'id'}else{'day'}
+  $existing=@(ReadAssist $table)
+  $keys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  foreach($saved in $existing){[void]$keys.Add([string]$saved.$key)}
+  $add=@(foreach($item in $preview.$table){if($keys.Add([string]$item.$key)){$item}})
+  if($add.Count){SaveAssist $table ($existing+$add)}
+ }
+}
+function UsageForDay([string]$day){
+ ReadReviewRows (PhoneUsagePath)|Where-Object {$_.date -eq $day}|Select-Object -First 1
+}
+function UsagePct($value){
+ if($null -eq $value -or [string]$value -eq ''){return '—'}
+ return ([string]$value+'%')
+}
+function ReviewTracks([string]$day){
+ $date=[datetime]::ParseExact($day,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+ $u=UsageForDay $day
+ $plan=ReadReviewRows (DailyPlansPath)|Where-Object {$_.date -eq $day}|Select-Object -First 1
+ $bins=@{}
+ $total=0
+ foreach($block in $plan.blocks){
+  $minute=ClockToMin $block.start -1
+  if($minute -lt 0 -and $null -ne $block.startMin){$minute=[int]$block.startMin}
+  if($minute -lt 0 -or $minute -ge 1440){continue}
+  $finish=if($block.end){$block.end}elseif($null -ne $block.endMin){MinToClock ([int]$block.endMin)}else{'—'}
+  $hour=[int][Math]::Floor($minute/60)
+  $bins[$hour]=@($bins[$hour]|Where-Object {$_})+@(((MinToClock $minute)+'–'+$finish+'  '+$block.title))
+ }
+ foreach($s in (ReadMobileCollections).sessions){
+  if($s.date -ne $day){continue}
+  $hour=-1;$when=''
+  if($s.startMs -gt 0){
+   $start=[datetimeoffset]::FromUnixTimeMilliseconds([long]$s.startMs).LocalDateTime
+   if($start.Date -eq $date){$hour=$start.Hour;$when=$start.ToString('HH:mm')+'  '}
+  }
+  $seconds=[math]::Max(0,[int]$s.durationSec)
+  $total+=$seconds
+  $bins[$hour]=@($bins[$hour]|Where-Object {$_})+@(($when+$s.taskTitle+' · '+(FocusDuration $seconds)))
+ }
+ $rows=@(for($h=-1;$h -lt 24;$h++){
+  $minutes=0
+  if($h -ge 0 -and $u.leisureByHour.Count -eq 24){$minutes=[int]$u.leisureByHour[$h]}
+  if(!$bins.ContainsKey($h) -and !$minutes){continue}
+  $slot=if($h -ge 0){'{0:00}:00' -f $h}else{'未分时'}
+  $value=if($minutes){[string]$minutes+' 分钟'}else{'—'}
+  [pscustomobject]@{time=$slot;focus=($bins[$h] -join '  ·  ');leisure=$value}
+ })
+ return [pscustomobject]@{usage=$u;seconds=$total;rows=$rows}
+}
+function ParseReviewCommand([string]$term,$tasks,[string]$today){
+ $term=$term.Trim()
+ if($term -match '^(?:把|将)?(.+?)(?:改到|移到|顺延到|安排到|改期到)(今天|明天)$'){
+  $part=$Matches[1].Trim()
+  if(!$part){return}
+  $day=if($Matches[2] -eq '明天'){NextPlanDay $today}else{$today}
+  foreach($r in $tasks){
+   if($r.done -or ([string]$r.title).IndexOf($part,[StringComparison]::OrdinalIgnoreCase) -lt 0){continue}
+   $old=if($r.plannedDate){[string]$r.plannedDate}else{'未排期'}
+   [pscustomobject]@{label=($r.title+' · '+$old+' → '+$day);command='reschedule';task=$r;target=$day}
+  }
+ }elseif($term -match '^(?:查历史|查手记|搜索手记|查找手记)[：: ]*(.+)$'){
+  $q=$Matches[1].Trim()
+  if($q){[pscustomobject]@{label=('查手记 · '+$q);command='journal';query=$q}}
+ }elseif($term -match '^(生成|查看|打开|做个)?(本周|这周|近七天|近7天|周)复盘$'){
+  [pscustomobject]@{label='近 7 天已确认日结';command='week'}
+ }
+}
+function ProposePlanChange($task,$target){
+ $today=TodayKey
+ if(!$task.id -or $task.done -or $target -notin @($today,(NextPlanDay $today))){throw '待办或日期无效'}
+ if($task.plannedDate -eq $target){throw '已在该日计划中'}
+ $queue=@(ReadAssist 'ai_action_queue')
+ foreach($prev in $queue){
+  if($prev.kind -eq 'reschedule' -and $prev.taskId -ceq $task.id -and [string]$prev.fromDate -eq [string]$task.plannedDate -and $prev.newDate -eq $target){return}
+ }
+ $draft=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');kind='reschedule';taskId=$task.id;title=$task.title;date=$today;fromDate=[string]$task.plannedDate;newDate=$target;status='pending'}
+ SaveAssist 'ai_action_queue' (@($draft)+$queue)
+}
+function DecidePlanChange($draft,[bool]$approve){
+ $queue=@(ReadAssist 'ai_action_queue')
+ $found=$queue|Where-Object {$_.id -ceq $draft.id}|Select-Object -First 1
+ if(!$found -or (ConvertTo-Json $found -Depth 6) -cne (ConvertTo-Json $draft -Depth 6)){throw '建议已变化'}
+ if($approve){
+  $today=TodayKey
+  $task=Records -ReadOnly|Where-Object {$_.id -ceq $draft.taskId}|Select-Object -First 1
+  if(!$task -or $task.done -or $draft.kind -cne 'reschedule' -or !$draft.PSObject.Properties['fromDate'] -or [string]$draft.fromDate -ne [string]$task.plannedDate -or $draft.newDate -notin @($today,(NextPlanDay $today))){throw '此建议已变化或需要在原记录中核对。'}
+  $map=@{};$map[$task.id]=$draft.newDate
+  [void](SaveDayDraft $today @($task) $map)
+ }
+ SaveAssist 'ai_action_queue' @($queue|Where-Object {$_.id -cne $draft.id})
+}
 function AssistPath($name){Join-Path $dir ($name+'.json')}
 function ReadAssist($name){ReadReviewRows (AssistPath $name)}
 function SaveAssist($name,$items){WriteJsonAtomic (AssistPath $name) @($items)}
@@ -1589,7 +1758,12 @@ function GetDigestDraft($day){
  $tasks=@(Records -ReadOnly)
  $sessions=@((ReadMobileCollections).sessions)
  $usage=ReadReviewRows (PhoneUsagePath)|Where-Object {$_.date -eq $day}|Select-Object -First 1
- $open=@($tasks|Where-Object {!$_.done -and $_.plannedDate -and $_.plannedDate -le $day})
+ $open=@($tasks|Where-Object {
+  if($_.done){return $false}
+  if($_.plannedDate){return $_.plannedDate -le $day}
+  if(!(HasTaskDeadline $_)){return $false}
+  return [datetime]::new([long]$_.end,[DateTimeKind]::Utc).ToLocalTime().ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture) -le $day
+ })
  $done=@($tasks|Where-Object {$_.done -and $_.completedAt -and [datetimeoffset]::FromUnixTimeMilliseconds([long]$_.completedAt).LocalDateTime.ToString('yyyy-MM-dd') -eq $day})
  $actions=@()
  if($open.Count){$actions+='先给「'+(AssistText $open[0].title 48)+'」留 15 分钟'}
@@ -1630,6 +1804,10 @@ function ShowDigestText($draft){
  $body=$draft.day+'   完成 '+$draft.completed+' 项 · 待办 '+$draft.pending+' 项 · 专注 '+(FocusDuration $draft.seconds)
  if($null -ne $draft.usage.totalMinutes){$body+=' · 用机 '+$draft.usage.totalMinutes+' 分'}
  if($draft.summary){$body+=[Environment]::NewLine+$draft.summary}
+ if(!$draft.steps.Count){
+  foreach($s in @($draft.progress|Where-Object {$_.title}|Select-Object -First 5)){$body+=[Environment]::NewLine+'· '+$s.title+' · '+(FocusDuration $s.seconds)}
+ }
+ foreach($step in $draft.steps){if($step.progress){$body+=[Environment]::NewLine+'· '+$step.progress}}
  foreach($x in $draft.actions){$body+=[Environment]::NewLine+'明日  '+$x}
  return $body
 }
@@ -1840,6 +2018,7 @@ try{
   $c=New-Object ("Windows.Forms."+$type);$c.Text=$caption;$c.SetBounds($x,$y,$w,$h);$parent.Controls.Add($c);return $c
  }
  # State
+ $script:briefCache=@{}
  $script:rows=@();$script:shown=@();$script:exps=@();$script:expShown=@();$script:pool=@();$script:poolShown=@()
  $script:editDrafts=@{}
  $script:tab='today';$script:taskFilter=0;$script:poolFilter='全部';$script:jTopic='全部';$script:jQuery=''
@@ -2152,6 +2331,15 @@ try{
  $focusStrip.Add_Disposed({param($sender,$eventArgs)if($sender.BackgroundImage){$sender.BackgroundImage.Dispose()}})
  $script:focusPlayer=$null
  $script:focusTrack=$null
+ $green=AddCtrl $focusStrip Button '有效 —' 314 13 110 30
+ $amber=AddCtrl $focusStrip Button '刷屏 —' 314 47 110 30
+ StyleBtn $green (Hex '#DFF2E6') (Hex '#155538') $null
+ StyleBtn $amber (Hex '#FFE8BD') (Hex '#744307') $null
+ foreach($chip in @($green,$amber)){
+  $chip.Anchor='Top,Right';$chip.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+  $chip.Add_Click({ShowUsagePeek})
+ }
+ $focusKicker.AutoEllipsis=$true
  $focusMusic=AddCtrl $focusStrip Button '♪ 音乐' 438 49 132 30
  $focusMusic.AutoEllipsis=$true
  $focusMusic.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
@@ -2831,7 +3019,26 @@ try{
   $active=$null -ne $script:activeFocus
   $phase=if($script:focusRunning){'专注中'}elseif($active){'已暂停'}else{'准备专注'}
   $todayLabel=if($null -eq $script:focusToday){'统计不可用'}else{'今日 '+(FocusDuration $script:focusToday)}
+  if(!$active -and $ft){
+   $minutes=PlanMinutes $ft
+   $phase=if((Get-Date).Hour -lt 12){'先做 '+$minutes+' 分钟'}else{'建议 '+$minutes+' 分钟'}
+   if((Get-Date).Hour -ge 12 -and (HasTaskDeadline $ft)){
+    try{
+     if(!$script:briefCache.ContainsKey($ft.id)){
+      $start=[datetime]::new([long]$ft.end,[DateTimeKind]::Utc).ToLocalTime().AddMinutes(-$minutes)
+      $script:briefCache[$ft.id]=@(FindScheduleConflicts $start $minutes $ft.id $script:rows).Count
+     }
+     if($script:briefCache[$ft.id]){$phase='排期冲突 '+$script:briefCache[$ft.id]+' 处'}
+    }catch{}
+   }
+  }
+  $focusKicker.Tag=$null
+  if(!$active -and !$ft -and (Get-Date).Hour -lt 12){
+   $suggested=$script:shown|Where-Object {!$_.done -and $_.plannedDate -eq $script:dateKey}|Select-Object -First 1
+   if($suggested){$phase='先做 '+$suggested.title;$focusKicker.Tag=$suggested.id}
+  }
   $focusKicker.Text=$phase+'   ·   '+$todayLabel
+  $tips.SetToolTip($focusKicker,$focusKicker.Text)
   $focusTitle.Text=if($ft){[string]$ft.title}else{'自由专注'}
   $next=FollowingTask $script:shown $ft.id
   $focusNext.Tag=$next
@@ -2845,6 +3052,7 @@ try{
   foreach($control in @($focusKicker,$focusTitle)){
    $control.Cursor=if($ft){[Windows.Forms.Cursors]::Hand}else{[Windows.Forms.Cursors]::Default}
   }
+  if($focusKicker.Tag){$focusKicker.Cursor='Hand'}
   $focusRing.Invalidate()
   StyleBtn $focusMusic $band ([Drawing.Color]::White) ([Drawing.Color]::FromArgb(145,168,166))
   $focusToggle.Text=if($script:focusRunning){'暂停'}elseif($active){'继续'}else{'开始专注'}
@@ -2925,7 +3133,11 @@ try{
   if($script:taskDrag){StopTaskDrag}
   $script:checkPressed=$null
   SetTaskHover -1 $false
-  if(!$FilterOnly){$script:rows=@(OrderedTasks @(Records))}
+  if(!$FilterOnly){
+   $script:rows=@(OrderedTasks @(Records))
+   $script:briefCache=@{}
+   UpdateUsagePill
+  }
   $query=$findTask.Text.Trim()
   $doneCnt=@($script:rows|Where-Object {$_.done}).Count
   $script:todayDoneCnt=$doneCnt;$script:todayTotalCnt=$script:rows.Count
@@ -3119,6 +3331,123 @@ try{
   SyncCaptureUI;RefreshToday;RefreshPool;RefreshJournal;$form.Invalidate($true)
   SetStatus ("已切换至「$($THEMES[$k].name)」纸本主题。")
  }
+ function UpdateUsagePill{
+  try{
+   $u=UsageForDay (TodayKey)
+   $green.Text='有效 '+(UsagePct $u.productivePct)
+   $amber.Text='刷屏 '+(UsagePct $u.leisurePct)
+   $top=@($u.topApps|Where-Object {$_}|Select-Object -First 5) -join '、'
+   if(!$top){$top='尚无常用应用记录'}
+   $tips.SetToolTip($green,$top);$tips.SetToolTip($amber,$top)
+  }catch{$green.Text='有效 —';$amber.Text='刷屏 —'}
+ }
+ function ShowUsagePeek{
+  try{
+   $day=TodayKey;$u=UsageForDay $day
+   $peek=New-Object Windows.Forms.Form
+   $peek.Text='今日用机  ·  '+$day;$peek.ClientSize=New-Object Drawing.Size(392,283);$peek.StartPosition='CenterParent'
+   $peek.BackColor=$C_CANVAS;$peek.ForeColor=$C_INK;$peek.Font=$form.Font
+   $summary=if($null -ne $u.totalMinutes){[string]$u.totalMinutes+' 分钟'}else{'未记录总时长'}
+   $null=AddCtrl $peek Label ($summary+'    有效 '+(UsagePct $u.productivePct)+'    刷屏 '+(UsagePct $u.leisurePct)) 18 18 356 28
+   $apps=AddCtrl $peek ListBox '' 18 52 356 154
+   $apps.BackColor=$C_CARD;$apps.ForeColor=$C_INK
+   foreach($name in @($u.topApps|Where-Object {$_}|Select-Object -First 5)){[void]$apps.Items.Add($name)}
+   if(!$apps.Items.Count){[void]$apps.Items.Add('暂无常用应用记录')}
+   $change=AddCtrl $peek Button '修改用机记录' 18 222 169 42
+   $tracks=AddCtrl $peek Button '双轨复盘' 205 222 169 42
+   $change.Add_Click({$peek.Close();ShowPhoneUsage $form $day})
+   $tracks.Add_Click({$peek.Close();ShowReviewTracks $form $day})
+   try{[void]$peek.ShowDialog($form)}finally{$peek.Dispose()}
+  }catch{Message '用机记录暂时无法读取。'}
+ }
+ function ShowPlanApprovals{
+  $box=New-Object Windows.Forms.Form
+  $box.Text='待确认建议  ·  只改计划日，截止提醒不变';$box.StartPosition='CenterParent'
+  $box.ClientSize=New-Object Drawing.Size(536,342);$box.BackColor=$C_CANVAS;$box.ForeColor=$C_INK;$box.Font=$form.Font
+  $list=AddCtrl $box ListBox '' 16 16 504 214;$list.BackColor=$C_CARD;$list.ForeColor=$C_INK
+  $list.HorizontalScrollbar=$true
+  $explain=AddCtrl $box Label '' 16 236 504 35
+  $reject=AddCtrl $box Button '忽略此条' 16 283 158 42
+  $approve=AddCtrl $box Button '确认改期' 346 283 174 42
+  StyleBtn $approve $C_ACCENT $C_ON_ACCENT $null
+  function RefreshQueue{
+   $list.Items.Clear()
+   $list.Tag=@(ReadAssist 'ai_action_queue')
+   foreach($row in $list.Tag){
+    $t=$script:rows|Where-Object {$_.id -ceq $row.taskId}|Select-Object -First 1
+    $label=if($t){$t.title}else{$row.title}
+    $source=if($row.fromDate){$row.fromDate}else{'未排期'}
+    $diff=if($row.kind -eq 'reschedule'){$source+' → '+$row.newDate}else{'请在原记录核对'}
+    [void]$list.Items.Add(($label+'    ·    '+$diff))
+   }
+   $approve.Enabled=$false;$reject.Enabled=$list.Items.Count -gt 0
+   if($list.Items.Count){$list.SelectedIndex=0}else{$explain.Text='没有待确认建议'}
+  }
+  $list.Add_SelectedIndexChanged({
+   if($list.SelectedIndex -lt 0){return}
+   $row=$list.Tag[$list.SelectedIndex]
+   $task=$script:rows|Where-Object {$_.id -ceq $row.taskId}|Select-Object -First 1
+   $approve.Enabled=($row.kind -ceq 'reschedule' -and $task -and !$task.done -and $row.PSObject.Properties['fromDate'] -and [string]$row.fromDate -eq [string]$task.plannedDate -and $row.newDate -in @((TodayKey),(NextPlanDay (TodayKey))))
+   $explain.Text=if($approve.Enabled){'确认前会再次核对任务状态和原计划日期。'}else{'不支持或已过期的建议不会自动执行。'}
+  })
+  foreach($b in @($approve,$reject)){
+   $b.Add_Click({
+    param($sender,$ev)
+    if($list.SelectedIndex -lt 0){return}
+    try{DecidePlanChange $list.Tag[$list.SelectedIndex] ($sender -eq $approve);RefreshToday;RefreshQueue}
+    catch{Message '任务或建议已变化，未应用此建议。'}
+   })
+  }
+  try{RefreshQueue;[void]$box.ShowDialog($form)}catch{Message '建议读取失败。'}finally{$box.Dispose()}
+ }
+ function ShowReviewTracks($owner,[string]$day){
+  try{$data=ReviewTracks $day}catch{Message '请检查日期与本机数据。';return}
+  $view=New-Object Windows.Forms.Form
+  $view.Text=$day+'  ·  专注 × 用机';$view.StartPosition='CenterParent'
+  $view.ClientSize=New-Object Drawing.Size(650,554);$view.FormBorderStyle='FixedDialog';$view.MaximizeBox=$false
+  $view.BackColor=$C_CANVAS;$view.ForeColor=$C_INK;$view.Font=$form.Font
+  $u=$data.usage
+  $used=if($null -ne $u.totalMinutes){[string]$u.totalMinutes+' 分钟'}else{'未记录'}
+  $null=AddCtrl $view Label ('专注 '+(FocusDuration $data.seconds)+'    ·    用机 '+$used+'    有效 '+(UsagePct $u.productivePct)+'    刷屏 '+(UsagePct $u.leisurePct)) 20 14 610 26
+  $tracks=AddCtrl $view ListView '' 20 48 610 193
+  $tracks.View='Details';$tracks.FullRowSelect=$true;$tracks.GridLines=$false;$tracks.ShowItemToolTips=$true
+  $tracks.BackColor=$C_CARD;$tracks.ForeColor=$C_INK
+  [void]$tracks.Columns.Add('时间',72);[void]$tracks.Columns.Add('计划与实际专注',365);[void]$tracks.Columns.Add('娱乐 / 社交',135)
+  foreach($line in $data.rows){
+   $entry=$tracks.Items.Add($line.time);[void]$entry.SubItems.Add($line.focus);[void]$entry.SubItems.Add($line.leisure)
+   $entry.ToolTipText=$line.focus
+  }
+  if(!$data.rows.Count){$entry=$tracks.Items.Add('全天');[void]$entry.SubItems.Add('暂无时间块或专注记录')}
+  $tags=if($u.triggers.Count){'触发点  '+($u.triggers -join '、')}else{'未记录触发点'}
+  if(!$u.leisureByHour){$tags+='    ·    无分时用机数据'}
+  $tagLine=AddCtrl $view Label $tags 20 248 610 22;$tagLine.AutoEllipsis=$true
+  $notes=AddCtrl $view TextBox '' 20 275 610 50;$notes.Multiline=$true;$notes.ReadOnly=$true;$notes.ScrollBars='Vertical'
+  $notes.Text=if($u.valuableNotes){'收集  '+$u.valuableNotes}else{'暂无收集内容'}
+  $null=AddCtrl $view Label 'AI 日结    ·    本机生成，独立保存' 20 337 610 22
+  $report=AddCtrl $view TextBox '' 20 361 610 109;$report.Multiline=$true;$report.ReadOnly=$true;$report.ScrollBars='Vertical'
+  foreach($ctrl in @($notes,$report)){$ctrl.BackColor=$C_CARD;$ctrl.ForeColor=$C_INK}
+  $make=AddCtrl $view Button '生成日结草稿' 20 488 174 42
+  $approve=AddCtrl $view Button '确认归档' 208 488 174 42;StyleBtn $approve $C_ACCENT $C_ON_ACCENT $null
+  $pack=AddCtrl $view Button '复制 AI 复盘包' 455 488 175 42
+  function LoadReviewCard{
+   $draft=ReadAssist 'ai_digest_drafts'|Where-Object {$_.day -eq $day}|Select-Object -First 1
+   $saved=ReadAssist 'ai_digests'|Where-Object {$_.day -eq $day}|Select-Object -First 1
+   $approve.Tag=$draft;$approve.Enabled=($null -ne $draft)
+   $approve.Text=if($saved){'确认替换这天的日结'}else{'确认归档'}
+   $make.Text=if($draft -or $saved){'重新生成草稿'}else{'生成日结草稿'}
+   $report.Text=if($draft){'待确认  '+(ShowDigestText $draft)}elseif($saved){'已归档  '+(ShowDigestText $saved)}else{'可生成草稿，手写复盘会原样保留。'}
+  }
+  $make.Add_Click({try{WriteDigest (GetDigestDraft $day);LoadReviewCard}catch{Message '未能生成日结。'}})
+  $approve.Add_Click({
+   try{
+    $latest=ReadAssist 'ai_digest_drafts'|Where-Object {$_.day -eq $day}|Select-Object -First 1
+    if(!$latest -or (ConvertTo-Json $latest -Depth 9) -cne (ConvertTo-Json $approve.Tag -Depth 9)){LoadReviewCard;return}
+    WriteDigest $latest -ConfirmDraft;LoadReviewCard
+   }catch{Message '未能归档，请检查记录。'}
+  })
+  $pack.Add_Click({ShowAIPack $view $day})
+  try{LoadReviewCard;[void]$view.ShowDialog($owner)}catch{Message '日结读取失败。'}finally{$view.Dispose()}
+ }
  function ShowPhoneUsage($owner,[string]$day){
   $u=New-Object Windows.Forms.Form
   $u.Text='用机记录';$u.ClientSize=New-Object Drawing.Size(448,462);$u.StartPosition='CenterParent'
@@ -3168,7 +3497,7 @@ try{
     }
     if($data.Count -eq 1){Message '未填写，原记录保持不变。';return}
     SavePhoneUsage ([pscustomobject]$data)
-    $u.Close();SetStatus '用机记录已保存。'
+    $u.Close();UpdateUsagePill;SetStatus '用机记录已保存。'
    }catch{Message '未保存。请检查本地存储、分钟数和百分比之和。'}
   })
   try{FillUsage;[void]$u.ShowDialog($owner)}catch{Message '无法读取用机记录'}finally{$u.Dispose()}
@@ -3357,12 +3686,14 @@ try{
    $indexPanel.Visible=$true;$pad.Visible=$false;$showIndex.Text='返回正文'
    $findLine.Clear();FilterSections;[void]$findLine.Focus()
   })
-  $reviewMode=($old.title -like '今日复盘*')
+  $reviewMode=($old.title -like '今日复盘*' -or $restored.title -like '今日复盘*')
   if($reviewMode){
-   $usageBtn=AddCtrl $d Button '用机记录  ›' 20 0 146 34
-   $copyPack=AddCtrl $d Button '复制 AI 复盘包' 176 0 182 34
-   $exportLight=AddCtrl $d Button '导出清洗轻量 JSON' 368 0 212 34
-   foreach($action in @($usageBtn,$copyPack,$exportLight)){StyleBtn $action $C_ACCENT_SOFT $C_ACCENT $null}
+   $usageBtn=AddCtrl $d Button '用机记录' 20 0 109 34
+   $trackButton=AddCtrl $d Button '双轨复盘 · AI 日结' 136 0 169 34
+   $trackButton.Add_Click({ShowReviewTracks $d $tbDate.Text})
+   $copyPack=AddCtrl $d Button '复制 AI 复盘包' 312 0 143 34
+   $exportLight=AddCtrl $d Button '导出清洗轻量 JSON' 462 0 155 34
+   foreach($action in @($usageBtn,$trackButton,$copyPack,$exportLight)){StyleBtn $action $C_ACCENT_SOFT $C_ACCENT $null}
    $usageBtn.Add_Click({ShowPhoneUsage $d $tbDate.Text})
    $copyPack.Add_Click({ShowAIPack $d $tbDate.Text})
    $exportLight.Add_Click({ExportLightAI $d})
@@ -3382,7 +3713,7 @@ try{
    $writingInfo.Text=if($expanded){'正文'}else{$tbDate.Text+'    ·    '+$cbTp.Text+$(if($cbMd.SelectedIndex -gt 0){'    ·    '+$cbMd.Text})+$(if($script:dlgPhotos.Count){'    ·    '+$script:dlgPhotos.Count+' 张照片'})}
    foreach($btn in @($showDetails,$showIndex,$fontDown,$fontUp)){$btn.Top=$barY}
    $topY=$barY+36
-   if($reviewMode){foreach($action in @($usageBtn,$copyPack,$exportLight)){$action.Top=$topY};$topY+=42}
+   if($reviewMode){foreach($action in @($usageBtn,$trackButton,$copyPack,$exportLight)){$action.Top=$topY};$topY+=42}
    $bottomY=if($expanded){$d.ClientSize.Height-156}else{$d.ClientSize.Height-56}
    foreach($panel in @($pad,$indexPanel)){$panel.SetBounds(20,$topY,$d.ClientSize.Width-40,$bottomY-$topY)}
    $d.ResumeLayout($true)
@@ -3723,12 +4054,14 @@ try{
  }
  $btnExportBk.Add_Click({
   $choice=New-Object Windows.Forms.Form
-  $choice.Text='数据导出';$choice.ClientSize=New-Object Drawing.Size(342,196);$choice.StartPosition='CenterParent'
+  $choice.Text='数据导出';$choice.ClientSize=New-Object Drawing.Size(342,255);$choice.StartPosition='CenterParent'
   $choice.BackColor=$C_CANVAS;$choice.Font=$form.Font
   $full=AddCtrl $choice Button '导出完整备份（JSON）' 14 14 314 46
   $pack=AddCtrl $choice Button '复制 AI 复盘包' 14 73 314 46
   $lite=AddCtrl $choice Button '导出清洗轻量 JSON' 14 132 314 46
-  foreach($b in @($full,$pack,$lite)){StyleBtn $b $C_ACCENT_SOFT $C_ACCENT $null}
+  $center=AddCtrl $choice Button 'AI 与用机中心' 14 191 314 46
+  $center.Add_Click({$choice.Close();ShowAssist})
+  foreach($b in @($full,$pack,$lite,$center)){StyleBtn $b $C_ACCENT_SOFT $C_ACCENT $null}
   $full.Add_Click({$choice.Close();ExportFullBackup})
   $pack.Add_Click({ShowAIPack $choice (TodayKey)})
   $lite.Add_Click({ExportLightAI $choice})
@@ -3837,7 +4170,23 @@ try{
   if($taskList.SelectedIndex -ge 0){$taskList.TopIndex=$taskList.SelectedIndex}
   [void]$taskList.Focus()
  }
- $focusKicker.Add_Click({LocateFocus})
+ $focusKicker.Add_Click({
+  if($focusKicker.Tag){
+   $script:selectedTaskId=[string]$focusKicker.Tag
+   RefreshToday -FilterOnly
+   return
+  }
+  if($focusKicker.Text -like '排期冲突*'){
+   $target=FocusTarget
+   if($target -and (HasTaskDeadline $target)){
+    $date=[datetime]::new([long]$target.end,[DateTimeKind]::Utc).ToLocalTime().ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+    ShowPlanCenterDialog 0 $date
+    $script:briefCache=@{};SyncFocusUI
+    return
+   }
+  }
+  LocateFocus
+ })
  $focusTitle.Add_Click({LocateFocus})
  $focusNext.Add_Click({
   $next=$focusNext.Tag
@@ -4412,11 +4761,18 @@ try{
   if($script:previousCount -gt 0){
    $commands+=@{label='之前未完成';keys='重新安排 昨天 遗留 改期';run={ShowDayPlanner -Review}}
   }
+  $commands+=@(
+   @{label='双轨复盘与 AI 日结';keys='时间轴 用机';run={ShowReviewTracks $form (TodayKey)}}
+   @{label='待确认建议';keys='审批 改期';run={ShowPlanApprovals}}
+   @{label='AI 与用机中心';keys='本机模型 云端 设置 提醒';run={ShowAssist}}
+   @{label='复制 AI 复盘包';keys='日更 周报 对照';run={ShowAIPack $form (TodayKey)}}
+   @{label='导出清洗轻量数据';keys='脱敏';run={ExportLightAI $form}}
+  )
   $palette=New-Object Windows.Forms.Form
-  $palette.Text='快捷操作';$palette.StartPosition='CenterParent';$palette.FormBorderStyle='FixedDialog'
+  $palette.Text='AI 命令面板 · 本机解析';$palette.StartPosition='CenterParent';$palette.FormBorderStyle='FixedDialog'
   $palette.ClientSize=New-Object Drawing.Size(480,434);$palette.MaximizeBox=$false;$palette.MinimizeBox=$false
   $palette.BackColor=$C_CANVAS;$palette.ForeColor=$C_INK;$palette.Font=$form.Font;$palette.KeyPreview=$true
-  $heading=AddCtrl $palette Label '搜索操作，或直接点选下方项目' 18 15 440 23
+  $heading=AddCtrl $palette Label '把阅读改到明天   ·   查历史 项目   ·   本周复盘' 18 15 440 23
   $filterBox=AddCtrl $palette TextBox '' 18 44 374 30
   $filterBox.AccessibleName='搜索快捷操作';$filterBox.BackColor=$C_CARD;$filterBox.ForeColor=$C_INK
   $clearBox=AddCtrl $palette Button '清空' 400 42 62 29
@@ -4439,6 +4795,11 @@ try{
    $matchesList.BeginUpdate()
    try {
     $matchesList.Items.Clear()
+    foreach($hint in @(ParseReviewCommand $term $script:rows (TodayKey))){
+     $entry=$matchesList.Items.Add($hint.label)
+     [void]$entry.SubItems.Add('预览')
+     $entry.Tag=$hint
+    }
     foreach($command in $commands){
      $words=$command.label+' '+$command.keys+' '+$command.shortcut
      if($words.IndexOf($term,[StringComparison]::OrdinalIgnoreCase) -lt 0){continue}
@@ -4478,7 +4839,16 @@ try{
    $result=$palette.ShowDialog($form)
    if($result -eq 'OK' -and $matchesList.SelectedItems.Count){$choice=$matchesList.SelectedItems[0].Tag}
   }finally{$palette.Dispose();$spacing.Dispose()}
-  if($choice){& $choice.run}
+  if($choice){
+   try{
+    switch([string]$choice.command){
+     'journal'{$script:jTopic='全部';SwitchTab 'journal';$jSearchBox.Text=$choice.query}
+     'week'{ShowAssist -Week}
+     'reschedule'{ProposePlanChange $choice.task $choice.target;ShowPlanApprovals}
+     default{& $choice.run}
+    }
+   }catch{Message ('操作未完成。'+$_.Exception.Message)}
+  }
  }
  function SaveQuickEntry([bool]$next){
   if(!$script:quickPlanning){SaveQuickTask $next;return}
@@ -5565,7 +5935,7 @@ try{
   }
   ShowAssistCard $candidate $entry $candidate.message
  }
- function ShowAssist{
+ function ShowAssist([switch]$Week){
   $panel=New-Object Windows.Forms.Form
   $panel.Text='主动助手 · 仅在应用或托盘运行时巡检';$panel.StartPosition='CenterParent'
   $panel.ClientSize=New-Object Drawing.Size(546,632);$panel.Font=$form.Font
@@ -5693,6 +6063,7 @@ try{
     $accept.Enabled=$false;$feedback.Text='未修改日结或待办。'
    }catch{$feedback.Text='服务异常或输出不合规，沿用本地日结。'}finally{$state.job=$null}
   })
+  if($Week){$panel.Add_Shown({$weekly.PerformClick()})}
   try{RefreshDigestPanel;[void]$panel.ShowDialog($form)}catch{Message '无法读取助手数据。'}finally{
    if($state.job){$state.job.client.Dispose();$state.job.content.Dispose()}
    $pendingPoll.Dispose();$panel.Dispose()

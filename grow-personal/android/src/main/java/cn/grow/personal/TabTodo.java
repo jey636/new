@@ -194,7 +194,7 @@ public class TabTodo {
             detail.setOrientation(LinearLayout.VERTICAL);
             resume.addView(detail, new LinearLayout.LayoutParams(0, -2, 1));
             m.text(detail, label, 14, m.INK, true);
-            m.text(detail, "预计 " + Store.formatDurationCn(pendingMins), 12, m.SUB, false);
+            m.text(detail, "预计 " + Store.formatDurationCn(pendingMins)+" · 先安排一项", 12, m.SUB, false);
             m.text(resume, "重新安排  ›", 13, m.ACCENT, true);
             m.page.addView(resume, m.vParams(0, 10));
         }
@@ -926,6 +926,7 @@ public class TabTodo {
         paper.setOrientation(LinearLayout.VERTICAL);
         paper.setPadding(pad, m.dp(10), pad, pad);
         card.addView(paper, m.vParams(0, 0));
+        if(!single)ReviewSurface.brief(m,paper,t,minutes);
 
         LinearLayout header = new LinearLayout(m);
         header.setGravity(Gravity.CENTER_VERTICAL);

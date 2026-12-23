@@ -90,7 +90,12 @@ def check_backup_restore(folder, suffix):
                "longGoals": [{"id": gid, "title": "阅读", "horizon": "year",
                               "milestones": [{"id": "ms", "t": "第一章", "d": True}]}
                              for gid in ("g-first", "g-second")],
-               "phoneUsage": [{"date": "2039-06-05", "totalMinutes": 75, "productivePct": 0,
+               "aiDigests": [{"day": "2039-06-05", "seconds": 0, "completed": 1, "pending": 2},
+                             {"date": "2039-06-05", "period": "day", "focusSeconds": 90},
+                             {"date": "2039-06-05", "period": "week", "focusSeconds": 61}],
+               "aiActionQueue": [{"id": "review-x", "date": "2039-06-05", "kind": "reschedule",
+                                  "taskId": task_id, "fromDate": "", "newDate": "2039-06-06", "status": "approved"}],
+               "phoneUsage": [{"leisureByHour": [0] * 23 + [11], "date": "2039-06-05", "totalMinutes": 75, "productivePct": 0,
                                "leisurePct": 35, "topApps": ["读书"], "valuableNotes": "摘录", "triggers": ["睡前"]}],
                "workAudit": [{"id": f"wa-{n}", "date": "2039-06-05", "kind": "draining",
                               "stage": "跨表核对", "weeklyMins": n, "note": f"记录{n}"}
@@ -119,6 +124,7 @@ def check_backup_restore(folder, suffix):
     assert ui.command("exec-out", "run-as", ui.PACKAGE, "cat", path).strip() == b"abc"
     choose(name, menu)
     assert "对照账本：新增 0 条（跳过 2 条）" in preview_text()
+    assert "待审批建议 0 条（跳过 4 条）" in preview_text()
     ui.press(text="取消")
     print("BACKUP_RESTORE attachment_failure=reported retry=ok ledger=2 repeat=0", flush=True)
 
@@ -157,7 +163,12 @@ def export_android_backup():
     drafts = ui.command("exec-out", "run-as", ui.PACKAGE, "cat", "shared_prefs/journal_drafts.xml")
     assert marker.encode() in drafts, "Missing local draft fixture"
     backup = json.loads(raw)
-    assert backup["phoneUsage"] == [{"date": "2039-06-05", "totalMinutes": 75, "productivePct": 0,
+    reports = {r["period"]: r for r in backup["aiDigests"] if r["date"] == "2039-06-05"}
+    assert reports["day"]["focusSeconds"] == 0 and reports["day"]["done"] == 1
+    assert reports["week"]["focusSeconds"] == 61
+    assert [a["status"] for a in backup["aiActionQueue"] if a["id"] == "review-x"] == ["pending"]
+    assert next(t for t in backup["tasks"] if t["title"] == "恢复校验").get("plannedDate") != "2039-06-06"
+    assert backup["phoneUsage"] == [{"leisureByHour": [0] * 23 + [11], "date": "2039-06-05", "totalMinutes": 75, "productivePct": 0,
                                       "leisurePct": 35, "topApps": ["读书"], "valuableNotes": "摘录", "triggers": ["睡前"]}]
     assert sorted((w["id"], w["weeklyMins"], w["note"]) for w in backup["workAudit"]) == [
         ("wa-15", 15, "记录15"), ("wa-35", 35, "记录35")]

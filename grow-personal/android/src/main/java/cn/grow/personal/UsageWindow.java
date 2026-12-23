@@ -11,6 +11,19 @@ import org.json.*;
 final class UsageWindow {
     long continuous,lit,late;
     int switches;
+    final long[] hourly=new long[24];
+    private final Map<String,Boolean> categories=new HashMap<>();
+    private void countLeisure(Context c,String pkg,long from,long until,Calendar clock){
+        if(!categories.computeIfAbsent(pkg,name->leisure(c,name)))return;
+        while(from<until){
+            clock.setTimeInMillis(from);
+            int hour=clock.get(Calendar.HOUR_OF_DAY);
+            long next=from+3600000L-clock.get(Calendar.MINUTE)*60000L-clock.get(Calendar.SECOND)*1000L-clock.get(Calendar.MILLISECOND);
+            long end=Math.min(until,next);
+            hourly[hour]+=end-from;
+            from=end;
+        }
+    }
     boolean observed;
     final Map<String,Long> totals=new HashMap<>();
 
@@ -49,7 +62,10 @@ final class UsageWindow {
             if(awake && t>prev){
                 out.lit+=t-prev;
                 out.late+=Math.max(0,t-Math.max(night,prev));
-                if(active!=null)out.totals.put(active,out.totals.getOrDefault(active,0L)+t-prev);
+                if(active!=null){
+                    out.totals.put(active,out.totals.getOrDefault(active,0L)+t-prev);
+                    out.countLeisure(c,active,prev,t,cal);
+                }
             }
             prev=t;
             if(!more)break;
@@ -93,8 +109,12 @@ final class UsageWindow {
         synchronized(UsageWindow.class){
             SharedPreferences db=Store.usageDb(c);
             JSONObject row=new JSONObject(db.getString(day,"{}"));
-            if(row.has("totalMinutes") || row.optJSONArray("topApps")!=null && row.getJSONArray("topApps").length()>0)return;
-            row.put("date",day).put("totalMinutes",Math.min(1440,Math.round(lit/60000.0))).put("topApps",top);
+            row.put("date",day);
+            if(!row.has("totalMinutes"))row.put("totalMinutes",Math.min(1440,Math.round(lit/60000.0)));
+            if(!row.has("topApps") || row.getJSONArray("topApps").length()==0)row.put("topApps",top);
+            JSONArray hours=new JSONArray();
+            for(int h=0;h<24;h++)hours.put(Math.min(60,Math.round(hourly[h]/60000.0)));
+            if(!row.has("leisureByHour"))row.put("leisureByHour",hours);
             if(AssistReceiver.collects(c))db.edit().putString(day,Store.phoneRecord(row).toString()).commit();
         }
     }

@@ -51,10 +51,16 @@ final class DigestMemory {
         if(u.has("totalMinutes"))b.append(" · 用机 ").append(u.getInt("totalMinutes")).append(" 分");
         if(u.has("productivePct"))b.append(" · 有效 ").append(u.get("productivePct")).append("%");
         if(u.has("leisurePct"))b.append(" · 刷屏 ").append(u.get("leisurePct")).append("%");
+        if(!d.optString("summary").trim().isEmpty())b.append("\n").append(d.optString("summary"));
         if(u.has("triggers"))b.append("\n触发点  ").append(u.getJSONArray("triggers").join("、").replace("\"",""));
         if(u.has("valuableNotes"))b.append("\n收集  ").append(u.getString("valuableNotes"));
         JSONArray steps=d.getJSONArray("steps"),actions=d.getJSONArray("actions");
         for(int i=0;i<steps.length();i++)b.append("\n· ").append(steps.getJSONObject(i).getString("progress"));
+        JSONArray progress=d.optJSONArray("progress");
+        if(steps.length()==0 && progress!=null)for(int i=0;i<Math.min(progress.length(),5);i++){
+            JSONObject s=progress.optJSONObject(i);
+            if(s!=null)b.append("\n· ").append(s.optString("title")).append(" · ").append(Store.formatSeconds(s.optInt("seconds")));
+        }
         for(int i=0;i<actions.length();i++)b.append("\n明日  ").append(actions.getString(i));
         return b.toString();
     }

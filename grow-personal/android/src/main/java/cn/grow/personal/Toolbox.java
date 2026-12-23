@@ -53,7 +53,7 @@ final class Toolbox {
         LinearLayout header = new LinearLayout(m);
         header.setGravity(Gravity.CENTER_VERTICAL);
         panel.addView(header, m.vParams(0, 6));
-        m.text(header, "常用工具", 19, m.INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        m.text(header, "AI 命令面板", 19, m.INK, true).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         space(m, m.styledButton(header, "关闭", m.RECESSED, m.SUB, 0, 12, 12, 8, v -> dialog.dismiss()));
         LinearLayout search = new LinearLayout(m);
         search.setGravity(Gravity.CENTER_VERTICAL);
@@ -62,7 +62,7 @@ final class Toolbox {
         input.setSingleLine(true);
         input.setTextColor(m.INK);
         input.setHintTextColor(m.MUTED);
-        input.setHint("搜工具，如提醒、备份");
+        input.setHint("搜工具，或输入「把阅读改到明天」");
         input.setContentDescription("搜索工具");
         input.setTextSize(15 * m.fontScale);
         input.setBackground(m.round(m.RECESSED, m.HAIRLINE, 13));
@@ -98,6 +98,26 @@ final class Toolbox {
         list.removeAllViews();
         group = "";
         query = input.getText().toString().trim().toLowerCase(Locale.ROOT);
+        String raw=input.getText().toString().trim();
+        java.util.regex.Matcher move=java.util.regex.Pattern.compile("^(?:把|将)?(.+?)(?:改到|移到|顺延到|安排到|改期到)(今天|明天)$").matcher(raw);
+        java.util.regex.Matcher search=java.util.regex.Pattern.compile("^(?:查历史|查手记|搜索手记|查找手记)[：: ]*(.+)$").matcher(raw);
+        if(move.matches()){
+            String name=move.group(1).trim(),today=Store.todayDate();
+            String date="今天".equals(move.group(2))?today:DayPlan.tomorrow(today);
+            if(!name.isEmpty())for(org.json.JSONObject task:TaskQueue.load(m,false)){
+                if(!task.optString("title").toLowerCase(Locale.ROOT).contains(name.toLowerCase(Locale.ROOT)))continue;
+                AssistPanel.button(m,list,task.optString("title")+" · "+task.optString("plannedDate","未安排")+" → "+date,
+                    ()->{dialog.dismiss();ReviewSurface.propose(m,task,date);});
+            }
+        }else if(search.matches()){
+            String term=search.group(1).trim();
+            if(!term.isEmpty())AssistPanel.button(m,list,"查手记  ·  "+term,()->{
+                dialog.dismiss();m.tab=3;m.journalSearch=true;m.journalCalendar=m.journalSessions=false;
+                m.calSelectedDate="";m.journalTopic="全部";m.journalLimit=12;m.journalQuery=term;m.home();
+            });
+        }else if(raw.matches("(生成|查看|打开|做个)?(本周|这周|近七天|近7天|周)复盘")){
+            AssistPanel.button(m,list,"查看近 7 天已确认日结",()->{dialog.dismiss();AssistPanel.weekly(m);});
+        }
         if (!pinned.isEmpty()) tools(true);
         tools(false);
         if (list.getChildCount() == 0) m.text(list, "没有匹配的工具，试试「计划」或「导入」", 14, m.SUB, false);
@@ -156,6 +176,11 @@ final class Toolbox {
         out.add(focus, "start", "自由专注", "番茄钟 计时", m::launchQuickFocus);
         out.add(focus, "sessions", "专注记录", "历史 时长", () -> sessions(m));
         out.add(focus, "music", "音乐库", "声音 白噪音 背景音乐", () -> TabProfile.showMusicLibrarySheet(m));
+        out.add(focus,"timeline","双轨复盘与 AI 日结","专注 用机 时间轴 总结",()->AssistPanel.memory(m,Store.todayDate()));
+        out.add(settings,"assist","AI 与用机中心","提醒 设置 免打扰 语音 分享",()->AssistPanel.options(m));
+        out.add(settings,"queue","待确认建议","审批 改期 顺延",()->ReviewSurface.pending(m));
+        out.add(settings,"clean","导出清洗轻量 JSON","清洗 脱敏 json",()->PhoneUsage.export(m));
+        out.add(settings,"pack","复制 AI 复盘包","日更 周复盘 对照单",()->PhoneUsage.copy(m,Store.todayDate()));
         out.add(settings, "data", "数据导入与备份", "恢复 还原 表格 导出 csv json", m::showBackupMenu);
         out.add(settings, "alarm", "提醒权限", "通知 闹钟 alarm", () -> TabTodo.showPermissionSheet(m));
         out.add(settings, "profile", "我的", "设置 主题 导入", () -> {m.tab=4;m.home();});
@@ -164,7 +189,7 @@ final class Toolbox {
     }
 
     private void add(boolean favorites, String category, String id, String title, String keywords, Runnable action) {
-        if (pinned.contains(id) != favorites || !(title + " " + keywords).contains(query)) return;
+        if (pinned.contains(id) != favorites || !(title + " " + keywords).toLowerCase(Locale.ROOT).contains(query)) return;
         String heading = favorites ? "已置顶" : category;
         if (!heading.equals(group)) {
             group = heading;

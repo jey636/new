@@ -97,12 +97,15 @@ check(ingest({journals:[{content:web}]}).data.journals[0].content===web,'preserv
 check(!JSON.stringify(ingest({journals:[{content:'普通 C:\\Program Files (x86)\\App\\'+marker+' 继续'}]})).includes(marker),'Windows path with multiple spaces');
 
 const {cleanBackupForAI,pack}=Archive.aiBridge;
-const phone={date:day,totalMinutes:60,productivePct:0,leisurePct:25,topApps:['书架','时钟'],valuableNotes:'书目',triggers:['睡前','通知']};
+const hourly=Array(24).fill(0);
+hourly[23]=11;
+const phone={date:day,leisureByHour:hourly,totalMinutes:60,productivePct:0,leisurePct:25,topApps:['书架','时钟'],valuableNotes:'书目',triggers:['睡前','通知']};
 const privateBackup={
   tasks:[{id:'a',completed:false,attachments:[marker],token:marker},{photos:[marker]},{}],
   sessions:[{duration:0}],phoneUsage:[phone],androidSchedule:{title:marker},
   experiences:[{body:'阅读 /sdcard/'+marker+' 继续 C:\\Temp\\'+marker+' 笔记 '+marker+'@example.invalid'},
     {content:'data:image/png;base64,'+stash},{id:'empty',base64:stash},{drafts:marker}],
+  aiDigests:[{date:day,summary:marker}],aiActionQueue:[{id:'s',title:marker}],
   drafts:[{body:marker}],workAudit:[{date:day,stage:'查找',kind:'draining',note:marker,toolOrCause:marker}]
 };
 const untouched=JSON.stringify(privateBackup);
@@ -112,6 +115,8 @@ check(clean.stripped>0&&clean.data.tasks.length===1&&clean.data.tasks[0].complet
 check(clean.data.experiences.length===1&&clean.data.experiences[0].body.includes('继续')&&!JSON.stringify(clean.data.experiences).includes(marker),'local path and mail redaction');
 check(!JSON.stringify(clean).includes(stash)&&!clean.data.androidSchedule&&!clean.data.drafts,'base64, schedule and draft');
 check(clean.data.phoneUsage[0].productivePct===0,'zero phone use');
+check(JSON.stringify(clean.data.phoneUsage[0].leisureByHour)===JSON.stringify(hourly),'hourly usage lost midnight or zero values');
+check(!clean.data.aiDigests&&!clean.data.aiActionQueue,'private suggestions or previous summaries in AI export');
 const sampleUsage=ingest(privateBackup);
 const view=report(sampleUsage.data,day);
 check(view.includes('有效0%/刷屏25%')&&view.includes('书架')&&view.includes('睡前')&&view.includes('书目'),'native phone usage mapping');

@@ -10,7 +10,7 @@ final class AiBridge {
         "仅总结近七天的用机日均变化、前三应用与触发时段、有效内容和里程碑进度。缺项留空。",
         "仅按环节与耗时整理近七天耗神和替代对照单。隐藏工具、原因、备注及个人信息。"};
     private static final Set<String> SAFE = new HashSet<>(Arrays.asList(
-        "tasks experiences sessions dailyPlans longGoals workAudit phoneUsage id date taskId fromTask title taskTitle topic plannedDate planDate dueDate endMs hasDeadline leads done completed completedAt subtasks note body content tags keywords range mood startMs durationSec duration offline reflection intention focus blocks start end startMin endMin category goalId milestones t d progress targetDate horizon kind stage weeklyMins intensity totalMinutes productivePct leisurePct topApps valuableNotes triggers".split(" ")));
+        "tasks experiences sessions dailyPlans longGoals workAudit phoneUsage id date taskId fromTask title taskTitle topic plannedDate planDate dueDate endMs hasDeadline leads done completed completedAt subtasks note body content tags keywords range mood startMs durationSec duration offline reflection intention focus blocks start end startMin endMin category goalId milestones t d progress targetDate horizon kind stage weeklyMins intensity totalMinutes productivePct leisurePct topApps valuableNotes triggers leisureByHour".split(" ")));
     private static final Pattern[] PATTERNS = {
         Pattern.compile("(?im)(?:^|\\n)\\s*(?:草稿|drafts?|androidSchedule|attachments?|photos?|media|localPath|filePath|dataURL)\\s*[:：=][\\s\\S]*"),
         Pattern.compile("(?i)-----BEGIN [^-\\r\\n]*PRIVATE KEY-----[\\s\\S]*?(?:-----END [^-\\r\\n]*PRIVATE KEY-----|$)"),

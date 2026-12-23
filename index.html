@@ -498,7 +498,7 @@ const Archive = (() => {
   const aiBridge=(()=>{
     function cleanBackupForAI(input){
       const stats={removed:0,redacted:0,danger:0};
-      const safe=new Map('tasks experiences sessions dailyPlans longGoals workAudit phoneUsage id date taskId fromTask title taskTitle topic plannedDate planDate dueDate endMs hasDeadline leads done completed completedAt subtasks note body content tags keywords range mood startMs durationSec duration offline reflection intention focus blocks start end startMin endMin category goalId milestones t d progress targetDate horizon kind stage weeklyMins intensity totalMinutes productivePct leisurePct topApps valuableNotes triggers'.split(' ').map(k=>[key(k),k]));
+      const safe=new Map('tasks experiences sessions dailyPlans longGoals workAudit phoneUsage id date taskId fromTask title taskTitle topic plannedDate planDate dueDate endMs hasDeadline leads done completed completedAt subtasks note body content tags keywords range mood startMs durationSec duration offline reflection intention focus blocks start end startMin endMin category goalId milestones t d progress targetDate horizon kind stage weeklyMins intensity totalMinutes productivePct leisurePct topApps valuableNotes triggers leisureByHour'.split(' ').map(k=>[key(k),k]));
       function prune(v){
         if(Array.isArray(v)){
           const result=v.map(prune).filter(present);

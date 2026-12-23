@@ -79,6 +79,11 @@ final class PhoneUsage {
             public void afterTextChanged(Editable e){sync.run();}
         });
         record.setOnClickListener(v->edit(m,date.getText().toString().trim(),sync));
+        AssistPanel.button(m,card,"专注 × 用机    双轨复盘与 AI 日结  ›",()->{
+            String selected=date.getText().toString().trim();
+            if(Store.validPlanDate(selected))AssistPanel.memory(m,selected);
+            else toast(m,"请检查复盘日期");
+        });
         LinearLayout row=new LinearLayout(m);
         card.addView(row,m.vParams(0,0));
         m.styledButton(row,COPY,m.RECESSED,m.INK,0,10,3,12,v->copy(m,date.getText().toString().trim()))
@@ -87,7 +92,7 @@ final class PhoneUsage {
             .setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
     }
 
-    private static JSONObject read(Main m,String date){
+    static JSONObject read(Main m,String date){
         try{return new JSONObject(Store.usageDb(m).getString(date,"{}"));}
         catch(Exception e){return new JSONObject();}
     }
@@ -181,6 +186,7 @@ final class PhoneUsage {
                     if(!value.isEmpty())out.put(FIELDS[i],i==3||i==5?new JSONArray(parts(value)):value);
                 }
                 if(out.length()==1){toast(m,"未填写，原记录保持不变");return;}
+                if(before.has("leisureByHour"))out.put("leisureByHour",before.getJSONArray("leisureByHour"));
                 String saved=Store.phoneRecord(out).toString();
                 synchronized(UsageWindow.class){
                     if(!before.toString().equals(read(m,date).toString())){toast(m,"记录已变化，请重新打开");return;}

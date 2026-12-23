@@ -1256,6 +1256,16 @@ public class Store {
                 if (!(a.get(i) instanceof String)) throw new IOException("请填写应用名称或触发点");
             o.put(key, a);
         }
+        if (!raw.isNull("leisureByHour")) {
+            JSONArray hours=raw.optJSONArray("leisureByHour");
+            if(hours==null || hours.length()!=24)throw new IOException("分时用机应为 24 个小时");
+            for(int i=0;i<24;i++){
+                Object v=hours.get(i);
+                if(!(v instanceof Number)||hours.getDouble(i)!=hours.getInt(i)||hours.getInt(i)<0||hours.getInt(i)>60)
+                    throw new IOException("分时分钟数应为 0 到 60 的整数");
+            }
+            o.put("leisureByHour",hours);
+        }
         if (!raw.isNull("valuableNotes") && !(raw.get("valuableNotes") instanceof String))
             throw new IOException("用机笔记格式无效");
         return o.put("valuableNotes", raw.optString("valuableNotes", ""));
@@ -1270,6 +1280,7 @@ public class Store {
     }
 
     static class BackupPlan {
+        final ReviewBackup reviews = new ReviewBackup();
         final ArrayList<JSONObject> newUsage = new ArrayList<>();
         int skippedUsage;
         final ArrayList<JSONObject> newTasks = new ArrayList<>();
@@ -1457,6 +1468,8 @@ public class Store {
             .put("longGoals", goalsArr)
             .put("workAudit", workAuditArr)
             .put("phoneUsage", phoneUsage(c))
+            .put("aiDigests", ReviewBackup.export(c,false))
+            .put("aiActionQueue", ReviewBackup.export(c,true))
             .put("photoData", photoData);
         return bundle;
     }
@@ -1468,7 +1481,7 @@ public class Store {
             throw new Exception("备份文件 JSON 格式损坏，无法解析；现有记录保持不变。");
         }
         for (String section : new String[] {"tasks", "experiences", "pool", "sessions", "sets",
-                "countdowns", "workAlarms", "dailyPlans", "longGoals", "workAudit", "phoneUsage"}) {
+                "countdowns", "workAlarms", "dailyPlans", "longGoals", "workAudit", "phoneUsage", "aiDigests", "aiActionQueue"}) {
             if (!doc.isNull(section) && doc.optJSONArray(section) == null) {
                 throw new IOException("备份中的 " + section + " 格式无效，未修改任何记录。");
             }
@@ -1485,7 +1498,8 @@ public class Store {
         JSONArray inWorkAudit = doc.optJSONArray("workAudit");
         if (inTasks == null && inExps == null && inPool == null && inSessions == null && inSets == null
                 && inCds == null && inWork == null && inDaily == null && inGoals == null
-                && inWorkAudit == null && doc.optJSONArray("phoneUsage") == null) {
+                && inWorkAudit == null && doc.optJSONArray("phoneUsage") == null
+                && doc.optJSONArray("aiDigests")==null && doc.optJSONArray("aiActionQueue")==null) {
             throw new Exception("未在文件中识别到有效数据，现有记录保持不变。");
         }
 
@@ -1510,6 +1524,7 @@ public class Store {
         }
 
         BackupPlan plan = new BackupPlan();
+        plan.reviews.inspect(c,doc);
         JSONArray usage = doc.optJSONArray("phoneUsage");
         if (usage != null) {
             Set<String> dates = new HashSet<>(usageDb(c).getAll().keySet());
@@ -1824,6 +1839,7 @@ public class Store {
             sb.append("• 一周工作环节对照账本：新增 ").append(plan.newWorkAudit.size())
                 .append(" 条（跳过 ").append(plan.skipWorkAudit).append(" 条）\n");
         }
+        sb.append(plan.reviews.preview());
         if (usage != null) sb.append("• 用机记录：新增 ").append(plan.newUsage.size())
             .append(" 天（跳过 ").append(plan.skippedUsage).append(" 天）\n");
         sb.append("• 照片附件：恢复 ").append(plan.photoBytes.size()).append(" 张");
@@ -1898,6 +1914,7 @@ public class Store {
             merged.addAll(loadPool(c));
             requireSaved(savePool(c, merged), "待领池");
         }
+        plan.reviews.commit(c);
         return scheduled;
     }
 }

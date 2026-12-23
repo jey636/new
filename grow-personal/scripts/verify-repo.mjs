@@ -232,10 +232,30 @@ if (idx > 0) {
         (body.match(/StartAssistRequest [^\n]*\$true/g)||[]).length===1, 'Require an explicit per-request cloud preview');
   check(deep.includes('PublicDigestMetrics @(') && deep.includes('Select-Object day,completed,pending,focusSeconds,minutes,productive,leisure') &&
         !/GetCleanReview|ReadReviewRows|valuableNotes|triggers/.test(deep), 'Deep review accepts aggregates only');
-  const tick=body.slice(body.indexOf('function CheckAssistTick{'),body.indexOf('function ShowAssist{'));
+  const tick=body.slice(body.indexOf('function CheckAssistTick{'),body.indexOf('function ShowAssist('));
   check(tick.includes('if(!$cfg.enabled') && tick.indexOf('if(!$candidate){return}')>=0 &&
         tick.indexOf('StartAssistRequest')>tick.indexOf('if(!$candidate){return}') &&
         tick.includes('message.actions) $false'), 'Only gated local suggestions may use the timer');
+  const parse=body.slice(body.indexOf('function ParseReviewCommand('),body.indexOf('function ProposePlanChange('));
+  const propose=body.slice(body.indexOf('function ProposePlanChange('),body.indexOf('function DecidePlanChange('));
+  const surface=rawSources['ReviewSurface.java']||'';
+  const proposeAndroid=surface.slice(surface.indexOf('static void propose('),surface.indexOf('static void pending('));
+  check(parse.includes("command='reschedule'") && !/WriteRecords|SaveDayDraft|SaveAssist|StartAssistRequest/.test(parse),
+        'Previewing local commands must not write data or request a model');
+  check(propose.includes("SaveAssist 'ai_action_queue'") && !/WriteRecords|SaveDayDraft/.test(propose) &&
+        proposeAndroid.includes('ReviewBackup.queue(') && !/applyPlan|Alarms\.db/.test(proposeAndroid),
+        'Plan proposals must stay in the approval queue');
+  const moveAndroid=(rawSources['Toolbox.java']||'').match(/Matcher move=java\.util\.regex\.Pattern\.compile\("([^"]+)"/)?.[1];
+  const moveWindows=parse.match(/\$term -match '([^']+)'/)?.[1];
+  check(moveAndroid && moveWindows===moveAndroid, 'Schedule command syntax must match across clients');
+  if(moveAndroid){
+    const move=new RegExp(moveAndroid);
+    for(const [input,title,date] of [['把阅读改到明天','阅读','明天'],['将读书笔记顺延到今天','读书笔记','今天'],['周报改期到明天','周报','明天']]){
+      const result=move.exec(input);
+      check(result?.[1]===title && result?.[2]===date, 'Unexpected schedule command capture');
+    }
+    check(!move.test('阅读改到明天并完成') && !move.test('改到今天'), 'Reject partial commands');
+  }
   check(/<receiver android:name="\.AssistReceiver" android:exported="false"/.test(manifest), 'Never export assistant receiver');
   check(!/Alarms\.db|saveExperience|saveSession|phoneRecord|\.editTask/.test(cleanSources['DigestMemory.java']||''), 'Digest generation must not write to original journals or tasks');
   check(/\$f\.TopMost=\$true/.test(body), 'Grow.cmd ShowReminder must keep TopMost=$true');

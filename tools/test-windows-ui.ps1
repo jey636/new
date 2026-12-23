@@ -92,6 +92,10 @@ $toolProbe = @'
    if($matchesList.Items.Count -lt 13){throw 'Missing toolbox commands'}
    $filterBox.Text='[does not exist]*'
    if($openTool.Enabled -or $matchesList.Items.Count){throw 'Unmatched input must not launch an action'}
+   $filterBox.Text='查历史 复盘'
+   if($matchesList.Items.Count -ne 1 -or $matchesList.Items[0].Tag.query -ne '复盘'){throw 'Journal command missing'}
+   $filterBox.Text='本周复盘'
+   if($matchesList.Items.Count -ne 1 -or $matchesList.Items[0].Tag.command -ne 'week'){throw 'Weekly command missing'}
    $filterBox.Text='JSON'
    if($matchesList.Items.Count -ne 2){throw 'Missing restore/export aliases'}
    $clearBox.PerformClick()
@@ -188,6 +192,7 @@ $probe = @'
    }
    CheckWorkspaceLayout
    function CheckFocusArt {
+    if($green.Left -lt $focusTitle.Right -or $amber.Right -gt $focusMusic.Left -or $green.Bottom -gt $amber.Top){throw 'Usage controls overlap'}
     $img=$focusStrip.BackgroundImage
     if(!$img -or $img.Width -ne $focusStrip.ClientSize.Width -or $img.Height -ne $focusStrip.ClientSize.Height){throw 'Focus landscape did not resize'}
     if($img.GetPixel($img.Width-286,30).ToArgb() -eq $img.GetPixel(100,30).ToArgb()){throw 'Landscape missing behind focus controls'}

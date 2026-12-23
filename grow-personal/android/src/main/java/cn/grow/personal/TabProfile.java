@@ -249,6 +249,7 @@ public class TabProfile {
         ckRow.setOnClickListener(v -> Updater.showCredentialSheet(m));
         addIndentedDivider(m, grpApp);
 
+        addSettingRow(m, grpApp, m.ACCENT, "sparkle", "AI 与用机中心", "提醒时段 · 用机采集与本机复盘", true, v -> AssistPanel.options(m));
         addSettingRow(m, grpApp, 0xFF5856D6, "backup", "数据导入与备份", "CSV 任务表格 · 跨端 JSON 备份", true, v -> m.showBackupMenu());
         addSettingRow(m, grpApp, 0xFF6E7B8B, "info", "关于向内生长", "当前 v" + verStr + " · 纯本地数据 · 手动按需更新", false, v -> showAboutSheet(m));
     }

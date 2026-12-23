@@ -410,6 +410,11 @@ if (`$env:GROW_ANDROID_BACKUP) {
   }
   Write-Host 'ANDROID_PLAN_WINDOWS_PASS midnight=OK goals=2 links=OK'
   `$repeat = InspectBackupFile `$env:GROW_ANDROID_BACKUP
+  if(`$source.aiDigests.Count){
+    if(`$repeat.reviewImport.skip -ne 3 -or `$export.aiDigests.Count -ne 2 -or `$export.aiActionQueue.Count -ne 1){throw 'Repeated review import changed counts'}
+    if(`$export.phoneUsage[0].leisureByHour[23] -ne 11 -or `$export.aiActionQueue[0].status -ne 'pending'){throw 'Usage bin or approval state lost'}
+    if((`$export.aiDigests|Where-Object {`$_.period -eq 'day'}).focusSeconds -ne 0 -or (`$export.aiDigests|Where-Object {`$_.period -eq 'week'}).focusSeconds -ne 61){throw 'Mixed daily and weekly summaries'}
+  }
   if (`$source.phoneUsage.Count -and (`$repeat.skipUsage -ne 1 -or `$export.phoneUsage[0].productivePct -ne 0 -or `$export.phoneUsage[0].triggers[0] -ne '睡前')) { throw 'Android phone usage changed' }
   if (`$export.workAudit.Count -ne 2 -or `$repeat.newWorkAudit.Count -ne 0 -or `$repeat.skipWorkAudit -ne 2) { throw 'Android work ledger roundtrip failed' }
   if ((GetById `$export.workAudit 'wa-35').note -cne '记录35' -or (GetById `$export.workAudit 'wa-15').weeklyMins -ne 15) { throw 'Android work ledger details changed' }
@@ -418,6 +423,7 @@ if (`$env:GROW_ANDROID_BACKUP) {
   [void](CommitBackupImport `$repeat)
   if (@(Records).Count -ne `$stored.Count) { throw 'Repeat import changed task count' }
   WriteWorkAudit @()
+  foreach(`$table in @('ai_digests','ai_digest_weeks','ai_action_queue')){SaveAssist `$table @()}
   Write-Host "ANDROID_WINDOWS_PASS tasks=`$(`$stored.Count) same_title=2 repeat_added=0 attachment=OK"
 }
 Remove-Item -LiteralPath (Join-Path `$dir 'mobile-collections.json') -ErrorAction SilentlyContinue
@@ -639,6 +645,58 @@ if(`$null -eq `$metrics.minutes -or (ConvertTo-Json `$metrics) -match 'REMOVE_ME
 try{`$null=PublicDigestMetrics @(`$sample)}catch{`$rejected=`$true}
 if(!`$rejected){throw 'Free text in numeric field accepted'}
 Write-Host 'ASSIST_UNIT_PASS'
+if((ReviewPreview ([pscustomobject]@{})).present){throw 'Legacy backup created review records'}
+`$rd='2038-07-11'
+`$dayRow=[pscustomobject]@{date=`$rd;done=1;open=2;focusSeconds=0}
+`$weekRow=[pscustomobject]@{date=`$rd;period='week';seconds=61}
+`$action=[pscustomobject]@{id='external';date=`$rd;kind='ledger';status='approved'}
+`$doc=[pscustomobject]@{aiDigests=@(`$dayRow,`$dayRow,`$weekRow);aiActionQueue=@(`$action,`$action)}
+`$rv=ReviewPreview `$doc
+if(`$rv.skip -ne 2 -or `$rv.ai_digests.Count -ne 1 -or `$rv.ai_digest_weeks.Count -ne 1 -or `$rv.ai_action_queue[0].status -ne 'pending'){throw 'Invalid review merge'}
+if(@(ReadAssist 'ai_action_queue').Count -or `$action.status -ne 'approved'){throw 'Review preview mutated state'}
+CommitReviewBackup `$rv
+CommitReviewBackup `$rv
+if((ReviewPreview `$doc).skip -ne 5 -or @(ReviewRows 'aiActionQueue').Count -ne 1){throw 'Import replayed a suggestion'}
+`$reports=@(ReviewRows 'aiDigests'|Where-Object {`$_.date -eq `$rd})
+if(`$reports.Count -ne 2 -or `$reports[0].completed -ne 1 -or `$reports[0].seconds -ne 0 -or `$reports[1].focusSeconds -ne 61){throw 'Digest alias or period lost'}
+`$bad=`$false
+try{`$null=ReviewPreview ([pscustomobject]@{aiActionQueue='wrong'})}catch{`$bad=`$true}
+if(!`$bad){throw 'Malformed queue accepted'}
+`$hours=@(0)*23+@(11)
+SavePhoneUsage ([pscustomobject]@{date=`$rd;leisureByHour=`$hours})
+SavePhoneUsage ([pscustomobject]@{date=`$rd;totalMinutes=80;productivePct=0})
+`$tracks=ReviewTracks `$rd
+if(`$tracks.rows[-1].time -ne '23:00' -or `$tracks.rows[-1].leisure -ne '11 分钟' -or (UsagePct `$tracks.usage.productivePct) -ne '0%'){throw 'Hourly usage was lost'}
+`$bad=`$false
+try{SavePhoneUsage ([pscustomobject]@{date=`$rd;leisureByHour=@(0)*23+@(61)})}catch{`$bad=`$true}
+if(!`$bad){throw 'Invalid hourly minutes accepted'}
+`$db=Join-Path `$dir 'approval-test.json'
+`$td=TodayKey
+`$item=NewQuickTask '阅读' `$td 0
+`$item.hasDeadline=`$true
+`$item.end=[datetime]::UtcNow.AddHours(2).Ticks.ToString()
+`$item.leads=@(10)
+WriteRecords @(`$item)
+`$parsed=@(ParseReviewCommand '把阅读改到明天' @(`$item) `$td)
+if(`$parsed.Count -ne 1 -or `$parsed[0].target -ne (NextPlanDay `$td)){throw 'Schedule command failed'}
+ProposePlanChange `$item `$parsed[0].target
+ProposePlanChange `$item `$parsed[0].target
+`$queue=@(ReadAssist 'ai_action_queue'|Where-Object {`$_.taskId -eq `$item.id})
+if(`$queue.Count -ne 1 -or (Records).plannedDate -ne `$td){throw 'Command duplicated or changed the task'}
+DecidePlanChange `$queue[0] `$true
+`$updated=Records
+if(`$updated.plannedDate -ne `$parsed[0].target -or `$updated.end -ne `$item.end -or `$updated.leads[0] -ne 10){throw 'Changed deadline or reminder during approval'}
+`$bad=`$false
+try{DecidePlanChange `$queue[0] `$true}catch{`$bad=`$true}
+if(!`$bad){throw 'Repeated approval accepted'}
+ProposePlanChange `$updated `$td
+`$stale=ReadAssist 'ai_action_queue'|Where-Object {`$_.taskId -eq `$item.id}
+`$updated.done=`$true
+WriteRecords @(`$updated)
+`$bad=`$false
+try{DecidePlanChange `$stale `$true}catch{`$bad=`$true}
+if(!`$bad -or (Records).plannedDate -ne `$parsed[0].target){throw 'Stale suggestion applied'}
+Write-Host 'REVIEW_ROUNDTRIP_PASS'
 Write-Host 'WIN_UNIT_INNER_OK'
 "@
 

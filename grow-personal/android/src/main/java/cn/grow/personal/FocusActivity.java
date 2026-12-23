@@ -135,6 +135,7 @@ public class FocusActivity extends Activity {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        AssistReceiver.focusing=true;
         handler = new Handler(Looper.getMainLooper());
         Intent in = getIntent();
         taskId = in.getStringExtra("taskId");
@@ -1292,6 +1293,7 @@ public class FocusActivity extends Activity {
             try { activeDialog.dismiss(); } catch (Throwable ignored) {}
         }
         activeDialog = null;
+        AssistReceiver.focusing=false;
         super.onDestroy();
     }
 }

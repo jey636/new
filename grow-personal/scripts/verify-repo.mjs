@@ -219,7 +219,25 @@ if (idx > 0) {
   const badCrlf = headerLines.slice(0, -1).some(l => !l.endsWith('\r'));
   check(!badCrlf, 'Grow.cmd batch header (lines up to #--GROW-PS--) must use CRLF line endings');
   check(!body.includes('\r'), 'Grow.cmd PowerShell body after #--GROW-PS-- must use LF line endings');
-  check(!/\b(Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|DownloadString|DownloadFile)\b/i.test(body), 'Offline-only invariant violated in Grow.cmd');
+  check(!/\b(Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|DownloadString|DownloadFile)\b/i.test(body), 'Disallowed network helper in Grow.cmd');
+  const router=body.slice(body.indexOf('function StartAssistRequest('),body.indexOf('function EndAssistRequest('));
+  check(router.includes('$handler.AllowAutoRedirect=$false') && router.includes('$handler.UseProxy=$false'), 'Disallow model redirect and proxy forwarding');
+  check((body.match(/\.PostAsync\(/gi)||[]).length===1 && router.includes('$client.PostAsync($uri,$content)'), 'Model requests must stay inside the assistant router');
+  const urls=[...router.matchAll(/\$uri='([^']+)'/g)].map(m=>m[1]);
+  check(urls.join('|')==='https://api.openai.com/v1/chat/completions|http://127.0.0.1:11434/api/generate', 'Unexpected model provider URL');
+  check(body.includes('enabled=$false;quietStart=1410;quietEnd=420;morning=420;monitor=$false;hotkey=$false'), 'Assistant must default to disabled');
+  const deep=body.slice(body.indexOf('$deep.Add_Click('),body.indexOf('$pendingPoll.Add_Tick('));
+  const request=deep.indexOf("StartAssistRequest 'gpt-4.1-mini'");
+  check(deep.indexOf("$preview.ShowDialog($panel) -ne 'OK'")>=0 && request>deep.indexOf('$preview.ShowDialog(') &&
+        (body.match(/StartAssistRequest [^\n]*\$true/g)||[]).length===1, 'Require an explicit per-request cloud preview');
+  check(deep.includes('Select-Object day,completed,pending,focusSeconds,minutes,productive,leisure') &&
+        !/GetCleanReview|ReadReviewRows|valuableNotes|triggers/.test(deep), 'Deep review accepts aggregates only');
+  const tick=body.slice(body.indexOf('function CheckAssistTick{'),body.indexOf('function ShowAssist{'));
+  check(tick.includes('if(!$cfg.enabled') && tick.indexOf('if(!$candidate){return}')>=0 &&
+        tick.indexOf('StartAssistRequest')>tick.indexOf('if(!$candidate){return}') &&
+        tick.includes('message.actions) $false'), 'Only gated local suggestions may use the timer');
+  check(/<receiver android:name="\.AssistReceiver" android:exported="false"/.test(manifest), 'Never export assistant receiver');
+  check(!/Alarms\.db|saveExperience|saveSession|phoneRecord|\.editTask/.test(cleanSources['DigestMemory.java']||''), 'Digest generation must not write to original journals or tasks');
   check(/\$f\.TopMost=\$true/.test(body), 'Grow.cmd ShowReminder must keep TopMost=$true');
   check(/\$ok\.Enabled=\$false/.test(body), 'Grow.cmd ShowReminder must keep 2-second button disable guard');
   check(/\.corrupt-/.test(body) && /\.bak/.test(body), 'Grow.cmd must preserve .bak recovery and .corrupt-* preservation');

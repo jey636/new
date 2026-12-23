@@ -601,6 +601,37 @@ if(`$before -cne (ConvertTo-Json -InputObject `$fixture -Depth 8)){throw 'AI cle
 `$audit=[pscustomobject]@{workAudit=@([pscustomobject]@{date='2032-03-12';stage='对账';toolOrCause='REMOVE_ME';note='REMOVE_ME'},[pscustomobject]@{date='2032-03-05';stage='REMOVE_ME'})}
 `$external=GetReviewPackage (CleanBackupForAI `$audit).data '2032-03-12' 2
 if(`$external -match 'REMOVE_ME' -or `$external -notmatch '对账'){throw 'Comparison not scoped to seven days and public fields'}
+`$at=[datetime]::new(2032,3,12,14,0,0)
+`$cfg=[pscustomobject]@{enabled=`$true;quietStart=1410;quietEnd=420;morning=420}
+`$riskTask=[pscustomobject]@{id='a';title='复习';focused=`$true;plannedDate='2032-03-12';hasDeadline=`$true;end=`$at.ToUniversalTime().AddMinutes(179).Ticks}
+`$one=AssistDecision @(`$riskTask) @() @() `$at 0 0 0 `$cfg
+if(`$one.kind -ne 'risk' -or !(CheckAssistOutput `$one.message @('focus','schedule'))){throw 'Risk not offered'}
+`$session=[pscustomobject]@{taskId='a';durationSec=1}
+if(AssistDecision @(`$riskTask) @(`$session) @() `$at 1500 0 0 `$cfg){throw 'Early focus ignored or scroll boundary'}
+if((AssistDecision @(`$riskTask) @(`$session) @() `$at 1501 0 0 `$cfg).kind -ne 'scroll'){throw 'Missing scroll'}
+if(AssistDecision @(`$riskTask) @() @() (`$at.Date.AddMinutes(15)) 2000 0 0 `$cfg){throw 'Quiet hours'}
+`$event=[pscustomobject]@{day='2032-03-12';kind='risk';ticks=`$at.ToUniversalTime().AddMinutes(-119).Ticks;response='dismiss'}
+if(AssistDecision @(`$riskTask) @() @(`$event) `$at 0 0 0 `$cfg){throw 'Cooldown'}
+`$event.ticks=`$at.ToUniversalTime().AddMinutes(-120).Ticks
+if(!(AssistDecision @(`$riskTask) @() @(`$event) `$at 0 0 0 `$cfg)){throw 'Cooldown at two hours'}
+if(AssistDecision @(`$riskTask) @() @(`$event,`$event,`$event) `$at 0 0 0 `$cfg){throw 'Feedback ignored'}
+`$one.message.actions=@('execute')
+if(CheckAssistOutput `$one.message @('focus','schedule')){throw 'Unknown action'}
+`$one.message.actions=@('focus','focus')
+if(CheckAssistOutput `$one.message @('focus')){throw 'Repeated action'}
+`$one.message.shouldNotify=`$false;`$one.message.actions=@()
+if(!(CheckAssistOutput `$one.message @('focus'))){throw 'Cannot choose silence'}
+`$one.message|Add-Member -NotePropertyName tool -NotePropertyValue 'write'
+if(CheckAssistOutput `$one.message @('focus')){throw 'Unknown field accepted'}
+`$draft=[pscustomobject]@{day='2032-03-12';seconds=0}
+WriteDigest `$draft
+WriteDigest `$draft
+if(@(ReadAssist 'ai_digest_drafts').Count -ne 1 -or @(ReadAssist 'ai_digests').Count){throw 'Draft overwrote confirmed data'}
+WriteDigest `$draft -ConfirmDraft
+`$draft.seconds=20
+WriteDigest `$draft
+if((ReadAssist 'ai_digests').seconds -ne 0 -or (ReadAssist 'ai_digest_drafts').seconds -ne 20){throw 'Regeneration not isolated'}
+Write-Host 'ASSIST_UNIT_PASS'
 Write-Host 'WIN_UNIT_INNER_OK'
 "@
 

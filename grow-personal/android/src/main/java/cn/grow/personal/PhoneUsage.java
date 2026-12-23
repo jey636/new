@@ -94,6 +94,8 @@ final class PhoneUsage {
 
     static void render(Main m){
         m.text(m.page,"用机",24,m.INK,true);
+        AssistPanel.button(m,m.page,AssistReceiver.enabled(m)?"主动助手  ·  已开启":"主动助手  ·  设置提醒",()->AssistPanel.options(m));
+        AssistPanel.button(m,m.page,"日结草稿与近况",()->AssistPanel.memory(m,Store.todayDate()));
         String today=Store.todayDate();
         m.styledButton(m.page,"记录今天  ·  "+today,m.ACCENT,m.ON_ACCENT,0,14,12,14,v->edit(m,today,m::home))
             .setLayoutParams(m.vParams(14,10));
@@ -180,7 +182,10 @@ final class PhoneUsage {
                 }
                 if(out.length()==1){toast(m,"未填写，原记录保持不变");return;}
                 String saved=Store.phoneRecord(out).toString();
-                if(!Store.usageDb(m).edit().putString(date,saved).commit())throw new IOException();
+                synchronized(UsageWindow.class){
+                    if(!before.toString().equals(read(m,date).toString())){toast(m,"记录已变化，请重新打开");return;}
+                    if(!Store.usageDb(m).edit().putString(date,saved).commit())throw new IOException();
+                }
                 dlg.dismiss();done.run();
             }catch(Exception e){toast(m,"未保存。分钟应为 0–1440，占比之和不超过 100%");}
         }).setLayoutParams(m.vParams(0,0));

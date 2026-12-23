@@ -26,6 +26,12 @@ jobs:
           classes=$(mktemp -d)
           javac -d "$classes" grow-personal/android/src/main/java/cn/grow/personal/ChartScale.java grow-personal/scripts/ChartScaleTest.java
           java -cp "$classes" cn.grow.personal.ChartScaleTest
+      - name: Exercise local assistant thresholds
+        run: |
+          classes=$(mktemp -d)
+          javac -d "$classes" grow-personal/android/src/main/java/cn/grow/personal/NudgePolicy.java grow-personal/scripts/AssistantTest.java
+          java -cp "$classes" cn.grow.personal.AssistantTest
+          node tools/test-archive.mjs
       - name: Run deadline-reminders unit tests
         run: node grow-personal/scripts/test-deadline-reminders.mjs
   android:

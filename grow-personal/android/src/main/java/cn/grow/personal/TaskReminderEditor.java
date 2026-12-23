@@ -118,6 +118,14 @@ final class TaskReminderEditor {
         value.set(Calendar.MILLISECOND, 0);
     }
 
+    void proposeTomorrow() {
+        Calendar tomorrow = Calendar.getInstance();
+        tomorrow.add(Calendar.DAY_OF_YEAR, 1);
+        tomorrow.set(Calendar.HOUR_OF_DAY,due.get(Calendar.HOUR_OF_DAY));
+        tomorrow.set(Calendar.MINUTE,due.get(Calendar.MINUTE));
+        setDeadline(tomorrow);
+    }
+
     private void setDeadline(Calendar chosen) {
         roundToMinute(chosen);
         due.setTimeInMillis(chosen.getTimeInMillis());

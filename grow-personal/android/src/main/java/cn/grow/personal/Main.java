@@ -490,6 +490,7 @@ public class Main extends Activity {
             loadThemeColors(Store.getThemeKey(this), false);
             Store.ensureStarterTasks(this);
             Alarms.channel(this);
+            if(AssistReceiver.enabled(this))AssistReceiver.schedule(this);
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
             }
@@ -552,6 +553,8 @@ public class Main extends Activity {
             in.removeExtra("openNewTask");
             if (page != null) page.post(this::captureTask);
         }
+        AssistPanel.accept(this,in);
+        AssistReceiver.kick(this);
         try { report(missing); } catch (Throwable ignored) {}
     }
 
@@ -562,7 +565,9 @@ public class Main extends Activity {
         super.onPause();
     }
 
+    android.speech.SpeechRecognizer recorder;
     @Override protected void onDestroy() {
+        if(recorder!=null)recorder.destroy();
         dateHandler.removeCallbacks(hideToastTask);
         if (Build.VERSION.SDK_INT >= 34 && backRegistered && backCallback != null) {
             try {
@@ -1155,6 +1160,10 @@ public class Main extends Activity {
     }
 
     private void editTask(JSONObject old, boolean defaultDeadlineOn, String initialTitle, String draftKey) {
+        editTask(old,defaultDeadlineOn,initialTitle,draftKey,false);
+    }
+    void suggestTomorrow(JSONObject old) { editTask(old,true,null,null,true); }
+    private void editTask(JSONObject old, boolean defaultDeadlineOn, String initialTitle, String draftKey, boolean tomorrowSuggestion) {
         if (isFinishing() || isDestroyed()) return;
         ScrollView formScroll = new ScrollView(this);
         LinearLayout form = new LinearLayout(this);
@@ -1230,6 +1239,7 @@ public class Main extends Activity {
         form.addView(remBox, vParams(0, 8));
 
         final TaskReminderEditor reminders = new TaskReminderEditor(this, remBox, old, hasRem[0]);
+        if(tomorrowSuggestion)reminders.proposeTomorrow();
         remHead.setMinimumHeight(dp(48));
         remHead.setFocusable(true);
         remHead.setContentDescription("定时提醒");
@@ -1408,6 +1418,8 @@ public class Main extends Activity {
                     .put("sortOrder", old != null ? old.optInt("sortOrder", 0) : 0);
                 SharedPreferences tasks = Alarms.db(this);
                 String previous = tasks.getString(id, null);
+                if(tomorrowSuggestion && (!old.toString().equals(previous) || old.optBoolean("done")))
+                    throw new Exception("任务已变化，请重新查看");
                 if (old == null && todoFilter == TaskQueue.TODAY) row.put("plannedDate", Store.todayDate());
                 if (id.equals(lastStepTask)) lastStepTask = "";
                 boolean commitAttempted = false;
@@ -2256,6 +2268,7 @@ public class Main extends Activity {
 
     @Override public void onRequestPermissionsResult(int r, String[] p, int[] results) {
         super.onRequestPermissionsResult(r, p, results);
+        if(r==643 && results.length>0 && results[0]==0)AssistPanel.voice(this);
         if (!showingCrashReport) home();
     }
 }

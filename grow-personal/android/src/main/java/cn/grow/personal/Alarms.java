@@ -183,7 +183,7 @@ public class Alarms extends BroadcastReceiver {
             } catch (Exception ignored) {}
             return;
         }
-        if (!FIRE.equals(act)) { restore(c); GrowWidget.refreshAll(c); return; }
+        if (!FIRE.equals(act)) { AssistReceiver.schedule(c); restore(c); GrowWidget.refreshAll(c); return; }
         try {
             String id = i.getStringExtra("id");
             if (id == null || id.isEmpty()) return;

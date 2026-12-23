@@ -2,6 +2,10 @@
 
 [Windows 最新正式版](https://github.com/jey636/new/releases/latest/download/Grow-Windows.zip) · [安卓最新正式版](https://github.com/jey636/new/releases/latest) · [所有版本](https://github.com/jey636/new/releases)
 
+### 每日整理
+
+[下载离线页](https://github.com/jey636/new/raw/refs/heads/main/index.html) 后用浏览器打开，粘贴快记、系统从截图提取的文字或导入 UTF-8 备份。选「导入核对」查看剥离统计和冲突，确认后下载 Markdown、清洗 JSON 或任务 CSV。下次可载入清洗 JSON 作对照。页面不修改客户端数据库。
+
 ### 开始使用 1.10.0
 
 [待办](docs/screens/1.9-todo.jpg) · [专注](docs/screens/1.9-focus.jpg) · [统计](docs/screens/1.9-stats.jpg) · [夜间主题](docs/screens/1.9-night.jpg)

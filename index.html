@@ -1,11 +1,580 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
-</head>
-<body>
-    demo        
-</body>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>每日整理 · 向内生长</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1100px;padding:32px 24px 60px;background:#f5f4ee;color:#1d342f;font:16px/1.65 system-ui,"Microsoft YaHei",sans-serif}
+header,nav,.row,.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.row{justify-content:space-between}
+h1,h2,p{margin:0}h1{font-size:clamp(30px,5vw,44px);letter-spacing:-.04em;margin:10px 0}h2{font-size:19px}
+small,p,summary{font-size:14px;color:#546960}summary{cursor:pointer}b{letter-spacing:.06em;font-size:14px;color:#236151}
+main{display:grid;grid-template-columns:4fr 5fr;gap:18px;margin-top:24px;align-items:start}
+section{border-radius:22px;border:1px solid #dce3da;background:#fffefa;padding:22px;min-width:0}
+textarea,pre{white-space:pre-wrap;overflow-wrap:anywhere;width:100%;line-height:1.8;font:inherit;border-radius:12px;margin:14px 0;display:block;tab-size:2}
+textarea{padding:14px;min-height:220px;resize:vertical;background:#f7f8f4;border:1px solid #cbd6cf;color:inherit}
+pre{min-height:180px;max-height:58vh;overflow:auto;padding:8px 2px;line-height:1.95}
+#check{min-height:0;background:#eef5f0;font-size:14px;padding:12px;line-height:1.65;max-height:220px}
+#check:empty,#warn:empty,[hidden]{display:none}#warn{padding:10px 0;color:#934111}
+button,input,.file{border:none;cursor:pointer;color:#235448;border-radius:12px;background:#e8efe8;font:inherit;font-weight:550;padding:10px 14px;min-height:44px}
+input{border:1px solid #cbd6cf;background:white;max-width:100%}
+.primary,[aria-pressed=true]{background:#175941;color:white}
+button:disabled{opacity:.48;cursor:default}.toolbar{margin-top:14px}nav{gap:5px}nav button{font-size:14px;padding:8px 11px}
+button:hover:not(:disabled),.file:hover{filter:brightness(.94)}:focus-visible,.file:focus-within{outline:3px solid #b97317;outline-offset:3px}
+.file input{position:absolute;width:1px;height:1px;padding:0;min-height:0;clip-path:inset(50%)}
+details{margin-top:14px}details textarea{min-height:90px}#sample{background:transparent;font-size:14px}
+@media(max-width:760px){body{padding:18px 12px}main{display:block;margin-top:14px}section{padding:16px;margin-bottom:12px}textarea{min-height:140px}pre{min-height:80px}h1{margin:0}}
+</style>
+<header>
+<div><b>向内生长　/　离线工具</b><h1>每日整理</h1></div>
+<input id="date" type="date" aria-label="记录日期" required>
+</header>
+<p>只在本页核对，关闭后清空。确认后下载到本机，原备份保持不变。</p>
+<main>
+<section>
+<div class="row"><h2>今天记下了什么</h2><button id="sample">填入示例</button></div>
+<textarea id="source" aria-label="原始记录" autocomplete="off" spellcheck="false" placeholder="完成了读书笔记&#10;专注：阅读｜18分34秒｜线下&#10;亮屏 2小时20分钟&#10;阅读 45分钟 有效&#10;触发点：睡前看推荐"></textarea>
+<div class="toolbar">
+<label class="file">选择文件<input id="file" type="file" accept=".json,.csv,.txt,.tsv,image/png,image/jpeg,image/webp"></label>
+<button id="clear">清空</button>
+</div>
+<details><summary>与已有归档对照（可选）</summary>
+<textarea id="prior" aria-label="已有归档" autocomplete="off" spellcheck="false" placeholder="粘贴已有的清洗 JSON，合并时保留同日计划"></textarea>
+<label class="file">载入已有归档<input id="oldfile" type="file" accept=".json"></label>
+</details>
+<details><summary>截图、时间和分类怎么处理</summary>
+<p>支持 UTF-8 文本和备份。截图依赖浏览器本机文字识别，也可粘贴手机提取的文字。请核对识别结果。每行写应用名、时长和可选的「有效」或「刷屏」，用空格分隔。未分类时间不推算。</p>
+<p>专注时长按实际秒数记录。没有实际值时用起止时间减暂停与休息。周均只计算已记录总时长的日期。无日期记录留在日更，周统计只含明确日期。未指定手机上限时会给出一条建议。</p>
+</details>
+<div class="toolbar"><button id="review" class="primary">导入核对</button><small>支持快记、截图、JSON、CSV</small></div>
+<p id="warn" role="alert"></p>
+</section>
+<section id="preview">
+<h2>核对与归档</h2>
+<pre id="check" aria-live="polite"></pre>
+<nav class="toolbar" aria-label="输出格式">
+<button data-mode="daily" aria-pressed="true">日更</button><button data-mode="weekly">周复盘</button><button data-mode="compare">对照单</button><button data-mode="json">清洗 JSON</button><button data-mode="csv">转 CSV</button>
+</nav>
+<pre id="out" tabindex="0">先核对原始记录，再选择要保存的格式。</pre>
+<p id="hint"></p>
+<div class="toolbar"><button class="primary" id="save" disabled>确认并下载</button><button id="copy" disabled>复制结果</button></div>
+<small id="status" role="status"></small>
+</section>
+</main>
+<script id="engine">
+"use strict";
+const Archive = (() => {
+  const labels = {
+    tasks:'任务', sessions:'专注', journals:'手记', plans:'计划', timeBlocks:'时间块',
+    goals:'里程碑', workLedger:'耗神与替代', usage:'用机', actions:'明日动作'
+  };
+  const sections = {
+    tasks:'tasks todos 任务 待办', sessions:'sessions focus focusSessions 专注 专注补录',
+    journals:'journals journal entries experiences notes 手记 经历', plans:'plans dailyPlans 计划',
+    timeBlocks:'timeBlocks blocks 时间块', goals:'goals longGoals milestones 目标 里程碑',
+    workLedger:'workLedger workAudit 耗神 替代', usage:'usage screenTime phone phoneUsage 用机',
+    actions:'actions tomorrow 明日动作'
+  };
+  const key = s => s.normalize('NFKC').toLowerCase().replace(/[\s_.-]/g,'');
+  const types = new Map(Object.entries(sections).flatMap(([t,a])=>a.split(' ').map(s=>[key(s),t])));
+  const present = x => x !== null && x !== undefined && x !== '';
+  const list = x => Array.isArray(x) ? x : present(x) ? [x] : [];
+  const compact = o => Object.fromEntries(Object.entries(o).filter(([,v])=>present(v) && (!Array.isArray(v)||v.length)));
+  const mark = '[已剥离]';
+  const cleanLabel = x => String(x??'').replace(/\[已剥离\]/g,'').trim();
+  const risk = '疑似密钥或大段编码。请先在本地预处理，再上传核对过的内容。';
+  function sanitize(input, stats) {
+    const privateWord = /(?:cookie|token|secret|password|passwd|credential|apikey|privatekey|authorization|accesskey|authkey|密钥|密码|凭证)/i;
+    const media = /(?:attachment|photo|image|audio|media|thumbnail|base64|dataurl|binary|blob|avatar|picture|video|附件|缩略图|图片|音频)/i;
+    function strip(value) {
+      let s = value.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,'');
+      const drop = (re,category) => {s=s.replace(re,()=>{stats[category]++;return mark})};
+      drop(/(?:drafts?|未保存草稿|草稿|androidSchedule|localPath|filePath|attachments?|photos?|media|base64|dataURL|图片|附件|音频)\s*[:：=][^\n]*/ig,'removed');
+      drop(/-----BEGIN [^-\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\n]*PRIVATE KEY-----|$)/ig,'danger');
+      drop(/(?:set-cookie|cookie|authorization)["']?\s*[:：=]\s*[^\n，。]*/ig,'danger');
+      drop(/(?:bearer|(?:api|private|access)[_ -]?key|(?:access|refresh|auth)?[_ -]?token|password|passwd|secret|密钥|密码|凭证)["']?\s*(?:[:：=]|为|是|\s)\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s，。；]+)/ig,'danger');
+      drop(/(?:https?:\/\/)[^/\s@]+:[^/\s@]+@[^\s]+/ig,'danger');
+      drop(/(?<![a-z0-9])(?:sk[-_]|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|AIza|eyJ)[a-z\d_+=./-]{4,}/ig,'danger');
+      drop(/data:[^,\n]*;base64,[a-z\d+/_=-]*/ig,'danger');
+      drop(/(?:[a-z\d+/_-]{40,}={0,2}[ \t]*\n){2,}[a-z\d+/_=-]*/ig,'danger');
+      drop(/(?:iVBORw0KGgo|\/9j\/|R0lGOD)[a-z\d+/_=-]+/ig,'danger');
+      drop(/[a-z\d+/_-]{40,}={0,2}/ig,'danger');
+      drop(/(?:[a-z\d+/]{4}){1,}[a-z\d+/]{2,3}={1,2}(?!\w)/ig,'redacted');
+      if(s.includes('@'))drop(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu,'redacted');
+      drop(/(?:file|content):\s*\/+[^\s,;，；。！？!?、"'<>()]+/ig,'redacted');
+      drop(/(?:[a-z]:[\\/]|\\\\|%[\w]+%\\)[^\n,;，；。!?、"'<>|]*[\\/][^\s,;，；。!?、"'<>|]+|(?:[a-z]:[\\/]|\\\\|%[\w]+%\\)[^\s,;，；。!?、"'<>|]+/ig,'redacted');
+      drop(/(?<![\w:/])(?:~?\/|\.\.?\/)(?!\/)[^\s,;，；。！？!?、"'<>()|]+/g,'redacted');
+      if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffd]/.test(s)) {stats.removed++;return ''}
+      return cleanLabel(s) && !(s.includes(mark)&&!/[\p{L}\p{N}]/u.test(cleanLabel(s))) ? s.trim() : '';
+    }
+    function walk(v, depth) {
+      if(depth>32) throw Error();
+      if(typeof v==='string') return strip(v);
+      if(Array.isArray(v))return v.map(x=>walk(x,depth+1)).filter(present);
+      if(!v || typeof v!=='object')return v;
+      const result=Object.create(null);
+      if(Object.entries(v).some(([k,val])=>(
+        (['isdraft','draft'].includes(key(k)) && yes(val)===true) ||
+        (key(k)==='status' && /^(draft|草稿)$/i.test(val)) || (key(k)==='saved' && yes(val)===false)))) {stats.removed++;return}
+      for(const [k,val] of Object.entries(v)){
+        const n=key(k);
+        if(privateWord.test(n)){stats.danger++;continue}
+        if(media.test(n) || /draft|androidschedule|localpath|filepath|uri$|草稿|本机路径/.test(n)){
+          if(typeof val==='string' && /[a-z\d+/]{128}/i.test(val))stats.danger++;
+          stats.removed++;continue
+        }
+        const x=walk(val,depth+1);
+        if(present(x)) result[/^\d{4}-\d\d-\d\d$/.test(k)?k:n]=x;
+      }
+      return result;
+    }
+    if(/data:[^,\n]*;base64,|[a-z\d+/]{256}/i.test(JSON.stringify(input))) stats.large=true;
+    return walk(input,0);
+  }
+  function csv(source) {
+    const out=[], row=[];
+    let cell='', quote=false;
+    const sep=source.split(/\r?\n/,1)[0].includes('\t')?'\t':',';
+    for(let i=0;i<=source.length;i++){
+      const c=source[i]??'\n';
+      if(c==='"'){
+        if(quote && source[i+1]==='"'){cell+='"';i++}
+        else quote=!quote;
+      }else if(!quote && (c===sep||c==='\n')){
+        row.push(cell.trim());cell='';
+        if(c==='\n'){if(row.some(Boolean))out.push(row.slice());row.length=0}
+      }else cell+=c;
+    }
+    if(quote || !out.length)throw Error();
+    const headers=out.shift();
+    if(new Set(headers.map(key)).size!==headers.length || headers.some(h=>!h))throw Error();
+    return out.map(r=>{
+      if(r.length!==headers.length)throw Error();
+      return Object.fromEntries(headers.map((k,i)=>[k,r[i]]));
+    });
+  }
+  function number(x) {
+    if(typeof x==='number' || (typeof x==='string' && /^\d+(\.\d+)?%?$/.test(x)))
+      return Math.max(0, Number(String(x).replace('%','')));
+  }
+  function seconds(x) {
+    if(number(x)!=null)return Math.floor(number(x));
+    const t=String(x??'').trim();
+    if(/^\d+:\d\d:\d\d$/.test(t))return t.split(':').reduce((s,n)=>s*60+Number(n),0);
+    const parts=[...t.matchAll(/(\d+(?:\.\d+)?)\s*(小时|时|h|分钟|分|m|秒|s)/ig)];
+    if(parts.length)return Math.floor(parts.reduce((n,[,v,u])=>n+v*(/时|h/i.test(u)?3600:/分|m/i.test(u)?60:1),0));
+  }
+  const two=x=>String(x).padStart(2,'0');
+  const dateStr=d=>d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate());
+  function stamp(x) {
+    if(!present(x))return;
+    if(/^\d{10}$|^\d{13}$|^\d{18}$/.test(String(x))){
+      const ms=String(x).length===18 ? x/10000-62135596800000 : String(x).length===10 ? x*1000 : +x;
+      const d=new Date(ms);
+      return dateStr(d)+' '+two(d.getHours())+':'+two(d.getMinutes())+':'+two(d.getSeconds());
+    }
+    return String(x).replace(/^(\d{4})[/.](\d{1,2})[/.](\d{1,2})/,(_,y,m,d)=>y+'-'+two(m)+'-'+two(d)).replace(/(\d)T(\d)/,'$1 $2');
+  }
+  const dateOf=x=>stamp(x)?.match(/^\d{4}-\d\d-\d\d/)?.[0];
+  const yes=x=>!present(x)?undefined:/^(true|1|是|已完成|完成|已做|done|yes|线下)$/i.test(x)?true:/^(false|0|否|未完|未完成|no|open)$/i.test(x)?false:undefined;
+  const txt=x=>typeof x==='string'||typeof x==='number'?String(x):undefined;
+  const idOf=x=>txt(x)?.includes(mark)?undefined:txt(x);
+  const get=(o,aliases)=>aliases.split(' ').map(k=>o[key(k)]).find(present);
+  const timeOf=x=>typeof x==='number'?two(Math.floor(x/60))+':'+two(x%60):txt(x);
+  function normalize(type,o) {
+    const f=a=>get(o,a), t=a=>txt(f(a));
+    const id=idOf(f('id 编号')),taskId=idOf(f('taskId 任务ID 关联任务'));
+    const title=t('title taskTitle taskName name task 任务名称 名称 标题 任务 t');
+    const date=dateOf(f('date day 日期 记录日期'));
+    const topic=t('topic category 主题 分类 类别');
+    const completed=yes(f('completed done 完成状态 是否完成 完成 d'));
+    const note=t('note notes description 备注 说明');
+    let row;
+    switch(type){
+    case 'tasks': {
+      const leads=f('reminders leads 提前分钟 提前提醒 提前提醒（分钟）');
+      const dueDate=yes(f('hasDeadline'))===false?undefined:stamp(f('dueDate deadline due end 截止时间 截止日期 结束时间 日期 date'));
+      row={id,title,topic,planDate:dateOf(f('planDate plannedDate 计划日期 原计划日期')),dueDate,
+        reminders:list(leads).flatMap(x=>String(x).split(/[,，;；、\s]+/)).map(number).filter(present),
+        completed,completedAt:dateOf(f('completedAt 完成日期')),blocker:t('blocker 卡点'),note};
+      break;
+    }
+    case 'sessions': {
+      const startedAt=stamp(f('startedAt startMs start 开始时间')),endedAt=stamp(f('endedAt endMs end 结束时间'));
+      const pause=seconds(f('pauseSec pausedSec pause 暂停'))??0, rest=seconds(f('breakSec restSec rest 休息'))??0;
+      let duration=seconds(f('durationSec actualSec duration 实际时长 时长 秒数'));
+      if(duration==null){
+        let elapsed=seconds(f('elapsedSec elapsed 总时长'));
+        if(elapsed==null && startedAt && endedAt)elapsed=(Date.parse(endedAt)-Date.parse(startedAt))/1000;
+        if(!Number.isFinite(elapsed) && startedAt && endedAt && /^\d\d:\d\d/.test(startedAt)){
+          const at=x=>Date.parse('2000-01-01T'+x+'Z');
+          elapsed=(at(endedAt)-at(startedAt))/1000;
+        }
+        if(Number.isFinite(elapsed)&&elapsed>=pause+rest)duration=Math.floor(elapsed-pause-rest);
+      }
+      row={taskId,title,date:date||dateOf(endedAt)||dateOf(startedAt),duration,startedAt,endedAt,
+        offline:yes(f('offline 线下补录 线下')),note:note||t('offlineNote 补录备注')};break;
+    }
+    case 'journals':
+      row={id,taskId,date:date||dateOf(f('createdAt')),title,content:t('content body text 正文 内容 进展 手记'),keywords:list(f('keywords tags 关键词 标签')).map(txt).filter(Boolean)};
+      break;
+    case 'plans':
+      row={date,intention:t('intention focus core 今日核心 重点 计划'),reflection:t('reflection 复盘'),blocker:t('blocker 卡点'),
+        timeBlocks:list(f('blocks timeBlocks 时间块')).map(b=>normalize('timeBlocks',b)).filter(Boolean)};break;
+    case 'timeBlocks':
+      row={id,date,title,taskId,goalId:idOf(f('goalId 目标ID')),start:timeOf(f('start startMin 开始时间')),end:timeOf(f('end endMin 结束时间')),completed};break;
+    case 'goals':
+      row={id,title,date,completed,progress:t('progress 进度'),milestones:list(f('milestones 里程碑')).map(m=>typeof m==='string'?{title:m}:compact({title:txt(get(m,'title name t')),completed:yes(get(m,'done d completed'))})).filter(m=>m.title)};break;
+    case 'workLedger':
+      row={id,date:date||dateOf(f('weekStart')),kind:t('kind 类别 环节类型')||({'耗神':'draining','替代':'replaced'})[t('类型')],stage:t('stage 环节')||title,weeklyMins:number(f('weeklyMins 每周分钟')),improve:t('improve action 改进项'),note,reason:t('reason cause toolOrCause 原因'),tool:t('tool 工具')};break;
+    case 'usage': {
+      const apps=list(f('apps topApps 应用')).map(a=>compact({name:txt(get(a,'name app title 应用')),duration:seconds(get(a,'duration seconds durationSec 时长')),kind:txt(get(a,'kind category 类型')),period:txt(get(a,'period 时段'))})).filter(a=>a.name);
+      row={date,total:seconds(f('total totalSec screenSeconds 总亮屏时长 总时长')),apps,
+        effective:number(f('effective effectivePct 有效占比')),scroll:number(f('scroll scrollPct 刷屏占比')),
+        value:t('value incremental 有效内容 增量'),trigger:t('trigger 触发点'),period:t('period 触发时段')};break;
+    }
+    case 'actions':row={date,title:title||t('action 动作'),kind:t('kind 类型')};break;
+    default:return;
+    }
+    const out=compact(row);
+    if(type==='tasks' && out.id && out.topic)return out;
+    return Object.keys(out).some(k=>!['id','taskId','date','goalId','kind','topic'].includes(k))?out:undefined;
+  }
+
+  function spoken(source,date){
+    const data={tasks:[],journals:[],sessions:[],actions:[],workLedger:[]};
+    const usage={date,apps:[]}, plan={date};
+    const add=(k,v)=>{if(v)usage[k]=v};
+    const units=/\d+(?:\.\d+)?\s*(?:小时|时|分钟|分|秒|h|m|s)(?:\s*\d+\s*(?:分钟|分|秒|m|s))*/i;
+    for(const line of source.split(/\r?\n|[。；]|[，,]\s*(?=专注|刷|亮屏|用机|完成|未完|卡点|明天|上限|手记|耗神|替代|有效内容|触发点)/).map(l=>l.trim()).filter(Boolean)){
+      const pair=line.match(/^(.{1,12}?)\s*[:：]\s*(.+)$/);
+      const [label,v]=pair?[pair[1],pair[2]]:['',line];
+      if(/^(今日核心|核心|重点|计划)$/.test(label)){plan.intention=[plan.intention,v].filter(Boolean).join('、');continue}
+      if(label==='卡点'){plan.blocker=v;continue}
+      if(/^(明日动作|明天|上限)$/.test(label)){data.actions.push({date,title:v,kind:label==='上限'?'limit':''});continue}
+      if(/^(耗神|替代|改进)$/.test(label)){
+        data.workLedger.push(label==='改进'?{date,improve:v}:{date,kind:label==='耗神'?'draining':'replaced',stage:v});continue
+      }
+      if(/^(?:草稿|未保存草稿|drafts?|附件|图片|本机路径|localPath|filePath|androidSchedule|photos?|media|dataURL|attachments?)\s*[:：=]/i.test(line)){
+        data.journals.push({draft:line});continue
+      }
+      const task=line.match(/^(?:今天)?(已完成|完成了?|未完成|未完|待办|没做完|顺延)\s*[:：]?\s*(.+)$/);
+      if(task){data.tasks.push({title:task[2],completed:/^(已完成|完成)/.test(task[1]),planDate:date});continue}
+      if(/^(专注|补录)$/.test(label) || /专注了?\s*\d/.test(line)){
+        const [name,time,remark]=v.split(/[|｜]/).map(s=>s.trim());
+        const match=(time||v).match(units);
+        const duration=seconds(time||match?.[0]);
+        if(duration!=null){
+          data.sessions.push({date,title:time?name:v.replace(match[0],'').replace(/专注了?/,'').trim(),duration,offline:label==='补录'||undefined,note:remark});continue
+        }
+      }
+      if(/^(增量|有效内容|触发点|触发时段)$/.test(label)){add(({增量:'value',有效内容:'value',触发点:'trigger',触发时段:'period'})[label],v);continue}
+      if(/^(?:总?亮屏|用机|屏幕使用时间|总时长|屏幕使用时长|今日使用)/.test(line)){usage.total=seconds(v.match(units)?.[0]||v);continue}
+      if(/^(有效|刷屏)/.test(line) && line.includes('%')){
+        for(const [,k,n] of line.matchAll(/(有效|刷屏)\s*[:：]?\s*(\d+(?:\.\d+)?)%/g))usage[k==='有效'?'effective':'scroll']=n;
+        continue
+      }
+      const scroll=line.match(/^刷(?:了)?(.{1,20}?)(?:刷了|用了|了)?\s*(\d+\s*(?:小时|分钟|分|秒)(?:\s*\d+\s*分钟)?)$/);
+      if(scroll){usage.apps.push({name:scroll[1].trim(),duration:seconds(scroll[2]),kind:'刷屏'});continue}
+      const app=line.match(/^(.{1,30}?)\s+(\d+\s*(?:小时|分钟|分|时|秒)(?:\s*\d+\s*(?:分(?:钟)?|秒))?)(?:\s+(有效|刷屏))?$/);
+      if(app){usage.apps.push({name:app[1],duration:seconds(app[2]),kind:app[3]});continue}
+      data.journals.push({date,content:label==='手记'?v:line});
+    }
+    if(usage.apps.length||Object.keys(usage).length>2)data.usage=[usage];
+    if(Object.keys(plan).length>1)data.plans=[plan];
+    return data;
+  }
+  function parse(raw,day){
+    const source=raw.replace(/^\ufeff/,'').trim();
+    if(!source)return {};
+    if(/^[{[]/.test(source))return JSON.parse(source);
+    if(/-----BEGIN [^-\n]*PRIVATE KEY-----/i.test(source))return {secret:true};
+    if(/^(?:草稿|未保存草稿|drafts?)\s*[:：=]/i.test(source))return {drafts:true};
+    if(/[\u0000-\u0008\ufffd]/.test(source))throw Error();
+    if(/(?:^|[,\t"])(?:title|id|name|taskid|type|duration|content|date|任务名称|名称|标题|任务|日期|类型|实际时长|正文|主题)(?:[,\t"]|$)/i.test(source.split('\n')[0])&&/[,\t]/.test(source.split('\n')[0]))return csv(source);
+    const notes=source.replace(/^(?:草稿|未保存草稿|drafts?)\s*[:：=][\s\S]*$/im,'草稿：已移除');
+    return spoken(notes.replace(/^([^\n:：]{1,25})\r?\n(?=\d+\s*(?:分钟|小时|分|时|秒))/gm,'$1 '),day);
+  }
+  function infer(o){
+    const type=types.get(key(String(get(o,'type recordType 类型')||'')));
+    if(type)return type;
+    if(get(o,'duration durationSec startedAt startMs 实际时长')!=null)return 'sessions';
+    if(get(o,'body content 正文 手记')!=null)return 'journals';
+    if(get(o,'intention blocks timeBlocks reflection 今日核心')!=null)return 'plans';
+    if(get(o,'apps totalSec 总时长')!=null)return 'usage';
+    if(get(o,'stage 环节')!=null)return 'workLedger';
+    if(get(o,'milestones 里程碑')!=null)return 'goals';
+    return 'tasks';
+  }
+  const signature=x=>JSON.stringify(x);
+  function identities(type,r){
+    const keys=[];
+    if(type==='tasks'){
+      if(r.id)keys.push(['id',r.id]);
+      if(r.title)keys.push(['name',r.title,r.dueDate?.replace(/(\d\d:\d\d):00$/,'$1')||'']);
+    }else if(type==='journals'){
+      if(r.id)keys.push(['id',r.id]);
+      if(r.content && r.date)keys.push(['prefix',r.date,Array.from(r.content).slice(0,20).join('')]);
+    }else if(type==='sessions'){
+      const name=r.taskId||r.title;
+      if(name && r.startedAt){
+        if(r.endedAt)keys.push(['end',name,r.date,r.startedAt,r.endedAt]);
+        if(present(r.duration))keys.push(['seconds',name,r.date,r.startedAt,r.duration]);
+      }
+    }else if(type==='plans' && r.date)keys.push(['day',r.date]);
+    else if(r.id)keys.push(['id',r.id]);
+    return (keys.length?keys:[['same',r]]).map(signature);
+  }
+  function review(source,day,baseline=''){
+    const stats={removed:0,redacted:0,danger:0,added:0,skipped:0,merged:0,conflicts:0};
+    const data={}, indexes={}, differences=[], counts={};
+    function ingest(text,base){
+      const parsed=sanitize(parse(text,day),stats);
+      function insert(type,obj){
+        if(!obj||typeof obj!=='object'){if(!base)stats.skipped++;return}
+        const r=normalize(type,obj);
+        if(!r){if(!base)stats.skipped++;return}
+        const rows=data[type]??[],idx=indexes[type]??new Map();
+        data[type]=rows;indexes[type]=idx;
+        const ids=identities(type,r);
+        let prior;
+        for(const k of ids){
+          const hit=idx.get(k);
+          if(hit && !(type==='tasks' && r.id && hit.id && hit.id!==r.id)){prior=hit;break}
+        }
+        if(prior && type==='tasks' && r.id && !prior.id){
+          prior.id=r.id;
+          idx.set(ids[0],prior);
+        }
+        if(!prior){
+          rows.push(r);
+          if(!base){stats.added++;counts[type]=(counts[type]||0)+1}
+          for(const k of ids)idx.set(k,r);
+          return;
+        }
+        if(base)return;
+        if(type==='plans' || (type==='tasks' && r.id && prior.id===r.id)){
+          const delta=[];
+          let merged=false;
+          for(const field of new Set([...Object.keys(prior),...Object.keys(r)])){
+            if(signature(prior[field])===signature(r[field]))continue;
+            if(type==='tasks'){
+              if(!present(r[field]))continue;
+              if(!present(prior[field])){prior[field]=r[field];merged=true;continue}
+            }
+            delta.push({field,from:prior[field],to:r[field]});
+          }
+          if(merged){
+            for(const k of identities(type,prior))idx.set(k,prior);
+            stats.merged++;
+          }
+          if(delta.length){
+            stats.conflicts++;
+            differences.push({type,record:r.date||r.id,delta});
+          }
+          if(merged)return;
+        }
+        stats.skipped++;
+      }
+      for(const o of list(parsed)){
+        if(!o||typeof o!=='object')continue;
+        let found=false;
+        for(const [name,items] of Object.entries(o)){
+          const type=types.get(name);
+          if(!type || !items || typeof items!=='object')continue;
+          if((name==='blocks'||name==='timeblocks')&&o.date || name==='milestones'&&o.title)continue;
+          found=true;
+          if(!Array.isArray(items)&&Object.keys(items).length && Object.keys(items).every(k=>/^\d{4}-\d\d-\d\d$/.test(k))){
+            for(const [date,entry] of Object.entries(items))insert(type,{...entry,date});
+          }else for(const item of list(items))insert(type,item);
+        }
+        if(!found && Object.keys(o).length)insert(infer(o),o);
+      }
+    }
+    try{ingest(baseline,true);ingest(source,false)}catch{throw Error('无法核对。请检查 JSON、CSV 列数或文本编码。未写入任何记录。')}
+    return {data,stats,counts,differences,warning:stats.danger||stats.large?risk:''};
+  }
+  function audit(r){
+    const s=r.stats;
+    return [r.warning,'剥离统计  ·  移除 '+s.removed+' 项，正文替换 '+s.redacted+' 处，风险项 '+s.danger+' 处',
+      '新增 '+s.added+'  /  合并 '+s.merged+'  /  跳过 '+s.skipped+'  /  冲突 '+s.conflicts,
+      Object.entries(r.counts).map(([k,n])=>labels[k]+' '+n).join('  ·  '),
+      ...r.differences.map(d=>labels[d.type]+' '+d.record+'（保留原值）\n'+d.delta.map(x=>'  '+x.field+'  '+(signature(x.from)??'空')+' → '+(signature(x.to)??'空')).join('\n'))
+    ].filter(Boolean).join('\n');
+  }
+
+  const join=(a,sep='、')=>a.filter(present).join(sep);
+  function duration(sec){
+    if(!present(sec))return '';
+    sec=Math.round(sec);
+    return (sec>=3600?Math.floor(sec/3600)+'小时':'')+(sec%3600>=60?Math.floor(sec%3600/60)+'分':'')+(sec%60||!sec?sec%60+'秒':'');
+  }
+  const md=x=>String(x??'').replace(/\r?\n/g,' / ').replace(/([\\<>*_|~\x60])/g,'\\$1').replace(/!\[/g,'\\![').replace(/\]\(/g,']\\(');
+  const shift=(day,n)=>{const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+  function goalText(goals){
+    return join(list(goals).map(g=>join([g.title,g.progress,g.completed===true?'已完成':'',
+      join(list(g.milestones).map(m=>(m.completed===true?'✓ ':m.completed===false?'○ ':'')+m.title))],' · ')));
+  }
+  function screen(u) {
+    const apps=list(u.apps).slice().sort((a,b)=>(b.duration||0)-(a.duration||0));
+    function pct(kind,value){
+      if(value!=null && value<=100)return value+'%';
+      const a=apps.filter(x=>x.kind===kind&&present(x.duration));
+      const n=a.reduce((s,x)=>s+x.duration,0);
+      return u.total>0 && a.length && n<=u.total ? Math.round(n/u.total*1000)/10+'%':'';
+    }
+    const good=pct('有效',u.effective),scroll=pct('刷屏',u.scroll);
+    const ratio=join([good&&'有效'+good,scroll&&'刷屏'+scroll],'/');
+    return [join([duration(u.total),ratio&&'（'+ratio+'）'],''),
+      join(apps.slice(0,5).map(x=>join([x.name,duration(x.duration)],' '))),u.value,join([u.trigger,u.period],' ')].map(md).join('｜');
+  }
+  function report(data,day,mode='daily'){
+    const rows=k=>list(data[k]), today=k=>rows(k).filter(x=>!x.date||x.date===day);
+    const week=(k,offset=0)=>rows(k).filter(x=>x.date>=shift(day,offset-6)&&x.date<=shift(day,offset));
+    if(mode==='json')return JSON.stringify(data);
+    if(mode==='csv'){
+      const cell=v=>{
+        const s=String(v??'').replace(/^[\s\uFEFF]*[=+@-]/,m=>"'"+m);
+        return /[",\r\n]/.test(s)?'"'+s.replaceAll('"','""')+'"':s;
+      };
+      return ['任务名称,主题,截止时间,提前分钟',...rows('tasks').filter(t=>t.title).map(t=>
+        [t.title,t.topic,t.dueDate?.replace(/(\d\d:\d\d):00$/,'$1'),list(t.reminders).join(';')].map(cell).join(','))].join('\r\n');
+    }
+    const work=week('workLedger');
+    const groups=['耗神','替代'].map((name,i)=>join(work.filter(r=>(i?['replaced','替代']:['draining','耗神']).includes(r.kind)&&r.stage)
+      .map(r=>join([r.stage,present(r.weeklyMins)?r.weeklyMins+' 分钟':''],' · '))));
+    if(mode==='compare')return ['## '+shift(day,-6)+' 至 '+day+' 对照单','- **耗神**：'+md(groups[0]),'- **替代**：'+md(groups[1])].join('\n');
+    if(mode==='weekly'){
+      const recent=week('usage'),prior=week('usage',-7);
+      function avg(a){
+        const days=new Map(a.filter(r=>present(r.total)).map(r=>[r.date,r.total]));
+        if(days.size)return [...days.values()].reduce((s,v)=>s+v,0)/days.size;
+      }
+      const a=avg(recent), b=avg(prior), apps=new Map();
+      for(const u of recent)for(const x of list(u.apps)){
+        if(x.kind==='有效'||!present(x.duration))continue;
+        const acc=apps.get(x.name)||{name:x.name,secs:0,periods:new Set()};
+        acc.secs+=x.duration;
+        if(x.period)acc.periods.add(x.period);
+        apps.set(x.name,acc);
+      }
+      const top=[...apps.values()].sort((x,y)=>y.secs-x.secs).slice(0,3);
+      const change=a!=null&&b!=null ? '（较前 7 天'+(a===b?'持平':(a>b?'增加':'减少')+duration(Math.abs(a-b)))+'）':'';
+      return ['- **日均用机变化**：'+duration(a)+change,
+        '- **Top 3 时间黑洞与触发时段**：'+md(join([join(top.map(x=>join([x.name,duration(x.secs),...[...x.periods]],' '))),join([...new Set(recent.map(u=>u.period))])])),
+        '- **有效内容摘要**：'+md(join([...new Set(recent.map(u=>u.value))])),
+        '- **里程碑进度**：'+md(goalText(rows('goals').filter(g=>!g.date||week('goals').includes(g))))].join('\n');
+    }
+    const plan=today('plans')[0]||{}, tasks=rows('tasks');
+    const name=r=>tasks.find(t=>r.taskId && r.taskId===t.id)?.title||r.title||r.taskId;
+    const done=tasks.filter(t=>t.completed && (!t.completedAt&&!t.planDate||(t.completedAt||t.planDate)===day));
+    const open=tasks.filter(t=>!t.completed&&(!t.planDate||t.planDate<=day)&&(t.title||t.blocker));
+    const core=join([plan.intention,join(done.map(t=>'✓ '+(t.title||t.id||'')))]);
+    const pending=join([plan.blocker,...open.map(t=>join([t.title,t.planDate&&'原计划 '+t.planDate,t.blocker],' · '))]);
+    const focus=today('sessions').map(r=>[name(r),duration(r.duration),join([r.offline?'线下补录':'',r.note],' · ')].map(md).join('｜'));
+    const journals=today('journals').map(r=>join([r.title,r.content,join(r.keywords||[]),r.taskId&&'任务 '+r.taskId],' · '));
+    const blocks=[...list(plan.timeBlocks),...today('timeBlocks')].map(r=>join([join([r.start,r.end],'–'),r.title||name(r),r.completed?'✓':'',r.goalId&&rows('goals').find(g=>g.id===r.goalId)?.title],' '));
+    const boundary=join([goalText(rows('goals').filter(g=>!g.date||g.date===day)),...new Set(blocks)]);
+    const uses=today('usage'), limits=today('actions').filter(r=>r.kind==='limit'||/限时|上限|禁用|不使用手机|不看手机|不刷|手机.{0,8}(?:分钟|时段|点)/.test(r.title));
+    const trigger=uses.find(u=>u.trigger)?.trigger;
+    const improvements=work.map(r=>r.improve).filter(Boolean);
+    const first=today('actions').find(x=>!limits.includes(x))?.title||improvements[0];
+    const second=limits[0]?.title||'建议睡前 30 分钟不使用手机';
+    const diagnosis=trigger?'记录到的触发点是'+trigger:plan.blocker||open.find(t=>t.blocker)?.blocker||(open.length?open.length+' 项待办未完成':'');
+    return ['## '+day+' 记录','- **重点/完成**：'+md(core),'- **未完/卡点**：'+md(pending),
+      '- **专注**：'+(focus.length?focus.join('\n  - '):'｜｜'),'- **手记**：'+md(join([...journals,plan.reflection])),
+      '- **用机**：'+(uses.length?uses.map(screen).join('\n  - '):'｜｜｜'),
+      work.length&&'- **耗神/替代**：'+md(join([groups[0]&&'耗神 '+groups[0],groups[1]&&'替代 '+groups[1],improvements.length&&'可转待办 '+join(improvements)])),
+      boundary&&'- **规划边界**：'+md(boundary),
+      '- **诊断与明日动作**：'+(diagnosis?md(diagnosis)+'。':'')+join([first,second].filter(Boolean).map((x,i)=>(i+1)+'. '+md(x)),'  ')
+    ].filter(Boolean).join('\n');
+  }
+  return {review,report,audit,dateStr};
+})();
+
+</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+let current=null, mode='daily', loadVersion=0;
+$('date').value=Archive.dateStr(new Date());
+function invalidate(){
+  loadVersion++;
+  current=null;
+  $('check').textContent=$('status').textContent=$('warn').textContent=$('hint').textContent='';
+  $('out').textContent='内容已变化，请重新核对。';
+  $('save').disabled=$('copy').disabled=true;
+}
+for(const k of ['source','prior','date'])$(k).oninput=invalidate;
+function render(){
+  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
+  if(!current)return;
+  const output=Archive.report(current.data,$('date').value,mode);
+  $('out').textContent=output;
+  $('hint').textContent=({compare:'仅列近 7 天的环节与耗时，外发前请核对环节名称。',weekly:'按所选日期回看 7 天，缺失日期不计作零。',daily:'明日动作最多两条，手机时段可在左侧用「上限」指定。',json:'包含核对后的合并记录，可用于下次对照。',csv:'仅导出有名称的任务，空缺字段保持空白。'})[mode];
+  $('status').textContent='';
+  $('save').disabled=$('copy').disabled=!output||!Object.keys(current.data).length;
+}
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;render()});
+$('review').onclick=()=>{
+  invalidate();
+  try{
+    if(!$('date').value || !$('source').value.trim()){$('warn').textContent='可粘贴一行记录或选择文件。';return}
+    current=Archive.review($('source').value,$('date').value,$('prior').value);
+    $('check').textContent=Archive.audit(current);
+    render();
+    $('preview').scrollIntoView({block:'nearest'});
+  }catch{$('warn').textContent='无法核对，请检查文本格式、编码与列数。没有写入记录。'}
+};
+$('clear').onclick=()=>{
+  $('source').value=$('prior').value='';
+  invalidate();
+  $('out').textContent='已清空。';
+};
+$('sample').onclick=()=>{
+  if(($('source').value||$('prior').value)&&!confirm('用示例替换当前输入？'))return;
+  $('prior').value='';
+  $('source').value=['重点：整理阅读笔记','完成：摘录第一章','卡点：第二章缺页','补录：阅读｜18分34秒｜图书馆','手记：核对了三段引文','亮屏 2小时','阅读 45分钟 有效','视频 30分钟 刷屏','地图 12分钟','触发点：睡前看推荐','增量：记下两处页码','耗神：反复核对目录','明天：借阅完整版本','上限：视频限时 20 分钟'].join('\n');
+  $('review').click();
+};
+async function openFile(control,target){
+  const file=control.files[0];control.value='';
+  if(!file)return;
+  if($(target).value && !confirm('用选择的文件替换此处输入？'))return;
+  invalidate();
+  const version=loadVersion;
+  try{
+    let value;
+    if(/^image\//.test(file.type)){
+      if(!('TextDetector' in window)){$('warn').textContent='当前浏览器没有本机文字识别，请用手机提取截图文字后粘贴。';return}
+      const image=await createImageBitmap(file);
+      try{
+        const found=await new TextDetector().detect(image);
+        value=found.map(x=>x.rawValue).join('\n');
+        if(!value)throw Error();
+      }finally{image.close()}
+    }else value=await file.text();
+    if(version!==loadVersion)return;
+    $(target).value=value;
+    if(target==='source')$('review').click();
+    else $('status').textContent='已有归档已载入，点击导入核对。';
+  }catch{if(version===loadVersion)$('warn').textContent='未读取文件。可改为粘贴提取的文字。'}
+}
+$('file').onchange=e=>openFile(e.target,'source');
+$('oldfile').onchange=e=>openFile(e.target,'prior');
+$('save').onclick=()=>{
+  if(!current)return;
+  const ext=mode==='json'?'json':mode==='csv'?'csv':'md';
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([ext==='csv'?'\uFEFF':'',$('out').textContent],{type:'text/plain;charset=utf-8'}));
+  a.download=$('date').value+'-'+mode+'.'+ext;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+  $('status').textContent='已请求下载，原记录未改动。';
+};
+$('copy').onclick=async()=>{
+  if(!current)return;
+  try{await navigator.clipboard.writeText($('out').textContent);$('status').textContent='已复制'}
+  catch{const r=document.createRange();r.selectNodeContents($('out'));const s=getSelection();s.removeAllRanges();s.addRange(r);$('status').textContent='已选中，请使用系统复制。'}
+};
+</script>
 </html>

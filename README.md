@@ -4,7 +4,7 @@
 
 ### 每日整理
 
-[下载离线页](https://github.com/jey636/new/raw/refs/heads/main/index.html) 后用浏览器打开，粘贴快记、系统从截图提取的文字或导入 UTF-8 备份。选「导入核对」查看剥离统计和冲突，确认后下载 Markdown、清洗 JSON 或任务 CSV。下次可载入清洗 JSON 作对照。页面不修改客户端数据库。
+[下载离线页](https://github.com/jey636/new/raw/refs/heads/main/index.html) 后用浏览器打开，粘贴快记、系统从截图提取的文字或导入 UTF-8 备份。也可直接拖入单个文件。按 Ctrl+K 或 ⌘K 搜索操作，按 Ctrl+Enter 或 ⌘Enter 核对。查看剥离统计和冲突，确认后下载 Markdown、清洗 JSON 或任务 CSV。下次可载入清洗 JSON 作对照。页面不修改客户端数据库。
 
 ### 使用 1.11.1
 

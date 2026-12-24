@@ -4,10 +4,20 @@ from email.message import Message
 from io import BytesIO
 from urllib.error import HTTPError
 from design_sources import (LIMIT, NoRedirect, collect, fetch, post_id, read_json,
-                            reference, serialize)
+                            reference, repository_refs, serialize)
 
 
 class SourcesTest(unittest.TestCase):
+    def test_component_links(self):
+        rows = list(repository_refs())
+        links = {row["source"] for row in rows}
+        self.assertEqual(len(rows), len(links))
+        for link in links:
+            self.assertRegex(link, r"^https://github\.com/[\w.-]+/[\w.-]+/blob/[a-f0-9]{40}/[\w./-]+$")
+            self.assertNotIn("..", link.split("/"))
+        for repo in ("dip/cmdk", "emilkowalski/sonner", "react-dropzone/react-dropzone", "barvian/number-flow"):
+            self.assertTrue(any(url.startswith(f"https://github.com/{repo}/blob/") for url in links))
+
     def test_safe_route(self):
         self.assertEqual(post_id("https://x.com/example/status/123?ref=abc"), "123")
         for value in ("file:///x", "https://x.com@localhost/x/status/12", "https://x.com.fake/x/status/12",

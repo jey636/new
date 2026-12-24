@@ -175,7 +175,7 @@ check(picks.length===3&&new Set(picks.map(x=>x.stage)).size===3,'distinct, bound
   const controls=Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],element()]));
   const modes=Object.fromEntries([...html.matchAll(/data-mode="([^"]+)"/g)].map(m=>[m[1],{...element(),dataset:{mode:m[1]}}]));
   const doc={getElementById:id=>controls[id],createElement:element,querySelector:()=>modes.compare,querySelectorAll:()=>Object.values(modes)};
-  Function('Archive','document',html.split('<script>')[1].split('</script>')[0])(Archive,doc);
+  Function('Archive','document','confirm',html.split('<script>')[1].split('</script>')[0])(Archive,doc,()=>true);
   controls.date.value=day;
   controls.source.value=JSON.stringify({tasks:[{id:'T',title:'梳理流程',plannedDate:'2032-03-11',done:false}],
     experiences:[{date:day,taskId:'T',body:'需要返工 PRIVATE'}]});

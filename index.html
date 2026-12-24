@@ -29,10 +29,42 @@ details{margin-top:14px}details textarea{min-height:90px}#sample{background:tran
 #candidates input{width:20px;height:20px;min-height:20px;accent-color:#175941;flex-shrink:0}
 #candidates small{display:block}#candidates p{margin-bottom:10px}
 @media(max-width:760px){body{padding:18px 12px}main{display:block;margin-top:14px}section{padding:16px;margin-bottom:12px}textarea{min-height:140px}pre{min-height:80px}h1{margin:0}}
+#shortcuts{display:flex;gap:12px;align-items:center;color:#413876;background:#edeafb}
+kbd{font:12px system-ui;padding:2px 6px;border-radius:5px;background:#fff9}
+#source,#prior{transition:background .15s,border-color .15s}
+textarea.dragging{background:#f0edff;border:2px dashed #6254ab;outline:4px solid #edeafb}
+#clear{background:transparent;color:#724735}
+#status{position:fixed;inset:auto 16px max(20px,env(safe-area-inset-bottom));margin:auto;width:max-content;max-width:calc(100% - 32px);padding:12px 20px;background:#193f38;color:white;border-radius:16px;box-shadow:0 8px 30px #143b3126;z-index:3;overflow-wrap:anywhere}
+#status:empty{display:none}
+dialog{width:min(460px,94vw);max-height:80dvh;padding:16px;border:none;border-radius:22px;color:#1d342f;box-shadow:0 18px 90px #152e3240}
+dialog::backdrop{background:#18293666}
+#query{flex:1;min-width:120px;text-align:left;cursor:text}
+#commands{margin-top:12px;max-height:45dvh;overflow:auto;overscroll-behavior:contain}
+#commands [role=option]{padding:12px;border-radius:10px;cursor:pointer;min-height:46px}
+#commands [aria-selected=true]{color:#362d75;background:#eeebff;font-weight:600}
+#commands [aria-selected=true]::after{content:"↵";float:right}
+#commands p{padding:12px}
+#results[hidden]{display:none}
+#results{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 0}
+#results span{background:#e4f2e9;color:#1a5645;border-radius:10px;padding:6px 10px;font-size:14px}
+#results span:nth-child(2){background:#eeebff;color:#413876}
+#results span:nth-child(3){background:#edf0f3;color:#394f61}
+#results span:nth-child(4){background:#fff0d9;color:#804214}
+#results strong{display:inline-block;font-size:18px;font-variant-numeric:tabular-nums}
+@keyframes lift{from{transform:translateY(10px);opacity:.35}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+  #status:not(:empty),dialog[open],#results strong{animation:lift .21s ease-out both}
+  #results span:nth-child(2) strong{animation-delay:35ms}
+  #results span:nth-child(3) strong{animation-delay:70ms}
+  #results span:nth-child(4) strong{animation-delay:105ms}
+}
+@media(prefers-reduced-motion:reduce){textarea{transition:none!important}}
+@media(max-width:480px){#shortcuts kbd{display:none}header .row{width:100%}}
 </style>
 <header>
 <div><b>向内生长　/　离线工具</b><h1>每日整理</h1></div>
-<input id="date" type="date" aria-label="记录日期" required>
+<div class="row"><button id="shortcuts" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">快捷操作 <kbd>Ctrl K</kbd></button>
+<input id="date" type="date" aria-label="记录日期" required></div>
 </header>
 <p>只在本页核对，关闭后清空。确认后下载到本机，原备份保持不变。</p>
 <main>
@@ -40,10 +72,10 @@ details{margin-top:14px}details textarea{min-height:90px}#sample{background:tran
 <div class="row"><h2>今天记下了什么</h2><button id="sample">填入示例</button></div>
 <textarea id="source" aria-label="原始记录" autocomplete="off" spellcheck="false" placeholder="完成了读书笔记&#10;专注：阅读｜18分34秒｜线下&#10;亮屏 2小时20分钟&#10;阅读 45分钟 有效&#10;触发点：睡前看推荐"></textarea>
 <div class="toolbar">
-<label class="file">选择文件<input id="file" type="file" accept=".json,.csv,.txt,.tsv,image/png,image/jpeg,image/webp"></label>
+<label class="file">选择文件或拖入上方<input id="file" type="file" accept=".json,.csv,.txt,.tsv,image/png,image/jpeg,image/webp"></label>
 <button id="clear">清空</button>
 </div>
-<details><summary>与已有归档对照（可选）</summary>
+<details id="comparePanel"><summary>与已有归档对照（可选）</summary>
 <textarea id="prior" aria-label="已有归档" autocomplete="off" spellcheck="false" placeholder="粘贴已有的清洗 JSON，合并时保留同日计划"></textarea>
 <label class="file">载入已有归档<input id="oldfile" type="file" accept=".json"></label>
 </details>
@@ -56,6 +88,7 @@ details{margin-top:14px}details textarea{min-height:90px}#sample{background:tran
 </section>
 <section id="preview">
 <h2>核对与归档</h2>
+<div id="results" aria-live="polite" hidden></div>
 <pre id="check" aria-live="polite"></pre>
 <nav class="toolbar" aria-label="输出格式">
 <button data-mode="daily" aria-pressed="true">日更</button><button data-mode="weekly">周复盘</button><button data-mode="compare">对照单</button><button data-mode="json">清洗 JSON</button><button data-mode="csv">转 CSV</button>
@@ -69,9 +102,14 @@ details{margin-top:14px}details textarea{min-height:90px}#sample{background:tran
 <p id="hint"></p>
 <div class="toolbar"><button class="primary" id="save" disabled>确认并下载</button><button id="copy" disabled>复制结果</button>
 <button id="prompt" disabled>复制 AI 复盘包</button><button id="light" disabled>导出清洗轻量 JSON</button></div>
-<small id="status" role="status"></small>
 </section>
 </main>
+<small id="status" role="status" aria-atomic="true"></small>
+<dialog id="palette" aria-label="快捷操作">
+<div class="row"><input id="query" type="search" placeholder="搜索操作，例如「周复盘」" aria-label="搜索操作" role="combobox" aria-autocomplete="list" aria-controls="commands" aria-expanded="true" autocomplete="off"><button id="closePalette">关闭</button></div>
+<div id="commands" role="listbox" aria-label="可用操作"></div>
+<small>↑ ↓ 选择　回车执行　Esc 关闭</small>
+</dialog>
 <script id="engine">
 "use strict";
 const Archive = (() => {
@@ -410,10 +448,10 @@ const Archive = (() => {
     try{ingest(baseline,true);ingest(source,false)}catch{throw Error('无法核对。请检查 JSON、CSV 列数或文本编码。未写入任何记录。')}
     return {data,stats,counts,differences,warning:stats.danger||stats.large?risk:''};
   }
-  function audit(r){
+  function audit(r,summary=true){
     const s=r.stats;
     return [r.warning,'剥离统计  ·  移除 '+s.removed+' 项，正文替换 '+s.redacted+' 处，风险项 '+s.danger+' 处',
-      '新增 '+s.added+'  /  合并 '+s.merged+'  /  跳过 '+s.skipped+'  /  冲突 '+s.conflicts,
+      summary&&'新增 '+s.added+'  /  合并 '+s.merged+'  /  跳过 '+s.skipped+'  /  冲突 '+s.conflicts,
       Object.entries(r.counts).map(([k,n])=>labels[k]+' '+n).join('  ·  '),
       ...r.differences.map(d=>labels[d.type]+' '+d.record+'（保留原值）\n'+d.delta.map(x=>'  '+x.field+'  '+(signature(x.from)??'空')+' → '+(signature(x.to)??'空')).join('\n'))
     ].filter(Boolean).join('\n');
@@ -581,11 +619,14 @@ $('date').value=Archive.dateStr(new Date());
 function invalidate(){
   loadVersion++;
   current=null;
+  $('results').hidden=true;
+  $('results').replaceChildren();
   $('choices').replaceChildren();
   $('choicesCount').textContent='';
   document.querySelector('[data-mode="compare"]').textContent='对照单';
   $('candidates').hidden=true;
-  $('check').textContent=$('status').textContent=$('warn').textContent=$('hint').textContent='';
+  notice('');
+  $('check').textContent=$('warn').textContent=$('hint').textContent='';
   $('out').textContent='内容已变化，请重新核对。';
   $('save').disabled=$('copy').disabled=$('prompt').disabled=$('light').disabled=true;
 }
@@ -624,7 +665,7 @@ function render(){
   const output=Archive.report(current.data,$('date').value,mode);
   $('out').textContent=output;
   $('hint').textContent=({compare:'仅列近 7 天的环节与耗时，外发前请核对环节名称。',weekly:'按所选日期回看 7 天，缺失日期不计作零。',daily:'明日动作最多两条，手机时段可在左侧用「上限」指定。',json:'包含核对后的合并记录，可用于下次对照。',csv:'仅导出有名称的任务，空缺字段保持空白。'})[mode];
-  $('status').textContent='';
+  notice('');
   $('save').disabled=$('copy').disabled=!output||!Object.keys(current.data).length;
   $('light').disabled=$('save').disabled;
   $('prompt').disabled=$('save').disabled||!['daily','compare','weekly'].includes(mode);
@@ -635,13 +676,22 @@ $('review').onclick=()=>{
   try{
     if(!$('date').value || !$('source').value.trim()){$('warn').textContent='可粘贴一行记录或选择文件。';return}
     current=Archive.review($('source').value,$('date').value,$('prior').value);
-    $('check').textContent=Archive.audit(current);
+    $('check').textContent=Archive.audit(current,false);
+    const totals=$('results');
+    for(const [label,key] of [['新增','added'],['合并','merged'],['跳过','skipped'],['冲突','conflicts']]){
+      const cell=document.createElement('span'),num=document.createElement('strong');
+      cell.textContent=label+' ';
+      num.textContent=String(current.stats[key]);
+      cell.append(num);totals.append(cell);
+    }
+    totals.hidden=false;
     prepareChoices();
     render();
     $('preview').scrollIntoView({block:'nearest'});
   }catch{invalidate();$('warn').textContent='无法核对，请检查文本格式、编码与列数。没有写入记录。'}
 };
 $('clear').onclick=()=>{
+  if(($('source').value||$('prior').value)&&!confirm('清空原始记录和已有归档？'))return;
   $('source').value=$('prior').value='';
   invalidate();
   $('out').textContent='已清空。';
@@ -652,31 +702,144 @@ $('sample').onclick=()=>{
   $('source').value=['重点：整理阅读笔记','完成：摘录第一章','卡点：第二章缺页','补录：阅读｜18分34秒｜图书馆','手记：核对了三段引文','亮屏 2小时','阅读 45分钟 有效','视频 30分钟 刷屏','地图 12分钟','触发点：睡前看推荐','增量：记下两处页码','耗神：反复核对目录','明天：借阅完整版本','上限：视频限时 20 分钟'].join('\n');
   $('review').click();
 };
-async function openFile(control,target){
-  const file=control.files[0];control.value='';
-  if(!file)return;
-  if($(target).value && !confirm('用选择的文件替换此处输入？'))return;
-  invalidate();
-  const version=loadVersion;
+let toastTimer;
+function notice(message){
+  clearTimeout(toastTimer);
+  $('status').textContent=message;
+  if(message)toastTimer=setTimeout(()=>{$('status').textContent=''},5000);
+}
+$('status').onmouseenter=()=>clearTimeout(toastTimer);
+$('status').onmouseleave=()=>notice($('status').textContent);
+
+async function openFile(files,target){
+  if(!files.length)return;
+  const version=++loadVersion;
+  notice('');
+  const file=files[0],name=file.name||'';
+  const image=/\.(png|jpe?g|webp)$/i.test(name);
+  const allowed=target==='prior'?/\.json$/i.test(name):image||/\.(json|csv|tsv|txt)$/i.test(name);
+  if(files.length!==1||!allowed||!file.size){
+    $('warn').textContent=files.length!==1?'请一次只放入一个文件。':target==='prior'?'已有归档需要非空 JSON。':'请使用非空 JSON、CSV、TSV、TXT 或 PNG、JPEG、WebP 图片。';
+    return;
+  }
+  if($(target).value&&!confirm('用选择的文件替换此处输入？'))return;
+  notice('正在本机读取…');
   try{
     let value;
-    if(/^image\//.test(file.type)){
-      if(!('TextDetector' in window)){$('warn').textContent='当前浏览器没有本机文字识别，请用手机提取截图文字后粘贴。';return}
-      const image=await createImageBitmap(file);
+    if(image){
+      if(!('TextDetector' in window))throw Error();
+      const bitmap=await createImageBitmap(file);
       try{
-        const found=await new TextDetector().detect(image);
+        const found=await new TextDetector().detect(bitmap);
         value=found.map(x=>x.rawValue).join('\n');
-        if(!value)throw Error();
-      }finally{image.close()}
-    }else value=await file.text();
+      }finally{bitmap.close()}
+    }else value=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
     if(version!==loadVersion)return;
+    if(!value.trim()||/[\x00-\x08]/.test(value))throw Error();
+    if(/\.json$/i.test(name)){
+      const parsed=JSON.parse(value);
+      if(!parsed||typeof parsed!=='object')throw Error();
+    }
+    invalidate();
     $(target).value=value;
     if(target==='source')$('review').click();
-    else $('status').textContent='已有归档已载入，点击导入核对。';
-  }catch{if(version===loadVersion)$('warn').textContent='未读取文件。可改为粘贴提取的文字。'}
+    else notice('已有归档已载入，点击导入核对。');
+  }catch{
+    if(version!==loadVersion)return;
+    notice('');
+    $('warn').textContent=image?'未能在本机识别，请粘贴截图文字。':'未能读取，请检查文件格式或 UTF-8 编码。原输入已保留。';
+  }
 }
-$('file').onchange=e=>openFile(e.target,'source');
-$('oldfile').onchange=e=>openFile(e.target,'prior');
+for(const [id,target] of [['file','source'],['oldfile','prior']]){
+  $(id).onchange=e=>{
+    const files=Array.from(e.target.files);e.target.value='';
+    return openFile(files,target);
+  };
+  const area=$(target);
+  area.ondragover=e=>{
+    if(!Array.from(e.dataTransfer.types).includes('Files'))return;
+    e.preventDefault();e.dataTransfer.dropEffect='copy';area.classList.add('dragging');
+  };
+  area.ondragleave=()=>area.classList.remove('dragging');
+  area.ondrop=e=>{
+    area.classList.remove('dragging');
+    if(!e.dataTransfer.files.length)return;
+    e.preventDefault();
+    return openFile(e.dataTransfer.files,target);
+  };
+}
+document.ondragover=document.ondrop=e=>{
+  if(!Array.from(e.dataTransfer.types).includes('Files'))return;
+  if(e.type==='drop'&&!e.defaultPrevented)$('warn').textContent='请把文件拖到原始记录或已有归档的输入框内。';
+  e.preventDefault();
+};
+
+const palette=$('palette'),query=$('query'),commands=$('commands');
+const operations=[
+  ['填写快记','手记 输入',()=>$('source').focus()],
+  ['选择文件','导入 截图 CSV JSON',()=>$('file').click()],
+  ['与已有归档对照','合并 旧版',()=>{$('comparePanel').open=true;$('prior').focus()}],
+  ['导入核对','清洗 预览',()=>$('review').click()],
+  ...Array.from(document.querySelectorAll('[data-mode]'),b=>[
+    '查看'+b.textContent,'输出 '+b.dataset.mode,()=>{
+      b.click();$('out').focus();$('preview').scrollIntoView({block:'nearest'});
+    },()=>!!current
+  ]),
+  ...['copy','prompt','light','save'].map(id=>[$(id).textContent,'导出',()=>$(id).click(),()=>!$(id).disabled])
+];
+let matches=[],cursor=0;
+function selectCommand(i){
+  if(!matches.length)return;
+  cursor=(i+matches.length)%matches.length;
+  Array.from(commands.children).forEach((el,j)=>el.setAttribute('aria-selected',String(j===cursor)));
+  const chosen=commands.children[cursor];
+  query.setAttribute('aria-activedescendant',chosen.id);
+  chosen.scrollIntoView({block:'nearest'});
+}
+function runCommand(i){
+  const item=matches[i];
+  if(!item||!palette.open||item[3]&&!item[3]())return;
+  palette.close();item[2]();
+}
+function listCommands(){
+  const words=query.value.trim().toLowerCase().split(/\s+/);
+  matches=operations.filter(([label,tags,run,available])=>
+    (!available||available())&&words.every(w=>(label+' '+tags).toLowerCase().includes(w)));
+  commands.replaceChildren();
+  query.removeAttribute('aria-activedescendant');
+  matches.forEach(([label],i)=>{
+    const opt=document.createElement('div');
+    opt.id='op-'+i;opt.setAttribute('role','option');opt.textContent=label;
+    opt.onclick=()=>runCommand(i);
+    commands.append(opt);
+  });
+  if(!matches.length){
+    const empty=document.createElement('p');
+    empty.textContent=current?'没有匹配的操作。':'没有匹配的操作。请先核对记录，再选择导出格式。';
+    commands.append(empty);
+  }
+  selectCommand(0);
+}
+$('shortcuts').onclick=()=>{
+  query.value='';palette.showModal();query.focus();listCommands();
+};
+$('closePalette').onclick=()=>palette.close();
+query.oninput=listCommands;
+document.onkeydown=e=>{
+  if(e.isComposing||e.keyCode===229||e.altKey||e.repeat)return;
+  const mod=e.ctrlKey||e.metaKey;
+  if(mod&&e.key.toLowerCase()==='k'){
+    e.preventDefault();if(palette.open)palette.close();else $('shortcuts').click();
+  }else if(palette.open&&e.key==='Escape'){
+    e.preventDefault();palette.close();
+  }else if(palette.open&&e.target===query){
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+      e.preventDefault();selectCommand(cursor+(e.key==='ArrowUp'?-1:1));
+    }else if(e.key==='Enter'){e.preventDefault();runCommand(cursor)}
+  }else if(!palette.open&&mod&&e.key==='Enter'){
+    e.preventDefault();$('review').click();
+  }
+};
 function stripped(){
   const s=current.stats;
   return ' · 已剥离 '+(s.removed+s.danger+s.redacted)+' 项';
@@ -687,13 +850,13 @@ $('prompt').onclick=async()=>{
   const content=Archive.aiBridge.pack(checked,$('date').value,view);
   try{
     await navigator.clipboard.writeText(content);
-    if(checked===current)$('status').textContent='已复制 AI 复盘包'+stripped();
+    if(checked===current&&view===mode)notice('已复制 AI 复盘包'+stripped());
   }catch{
     if(checked!==current||view!==mode||report!==$('out').textContent)return;
     $('out').textContent=content;
     const range=document.createRange();range.selectNodeContents($('out'));
     const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
-    $('status').textContent='已选中复盘包，请用系统复制'+stripped();
+    notice('已选中复盘包，请用系统复制'+stripped());
   }
 };
 $('light').onclick=()=>{if(current){mode='json';render();$('save').click()}};
@@ -704,13 +867,15 @@ $('save').onclick=()=>{
   a.href=URL.createObjectURL(new Blob([ext==='csv'?'\uFEFF':'',Archive.report(current.data,$('date').value,mode)],{type:'text/plain;charset=utf-8'}));
   a.download=$('date').value+'-'+mode+'.'+ext;a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-  $('status').textContent='已请求下载，原记录未改动'+stripped();
+  notice('已请求下载，原记录未改动'+stripped());
 };
 $('copy').onclick=async()=>{
   if(!current)return;
   $('out').textContent=Archive.report(current.data,$('date').value,mode);
-  try{await navigator.clipboard.writeText($('out').textContent);$('status').textContent='已复制'}
-  catch{const r=document.createRange();r.selectNodeContents($('out'));const s=getSelection();s.removeAllRanges();s.addRange(r);$('status').textContent='已选中，请使用系统复制。'}
+  const checked=current,report=$('out').textContent;
+  try{await navigator.clipboard.writeText(report);if(checked===current&&report===$('out').textContent)notice('已复制'+stripped())}
+  catch{if(checked!==current||report!==$('out').textContent)return;
+    const r=document.createRange();r.selectNodeContents($('out'));const s=getSelection();s.removeAllRanges();s.addRange(r);notice('已选中，请使用系统复制。')}
 };
 </script>
 </html>

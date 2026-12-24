@@ -43,7 +43,17 @@ COMPONENTS = [
     "b37b8de86abf8da35698ac8a0249118959330ed6",
     "apps/v4/registry/new-york-v4/ui/field.tsx",
     "MIT"
-  ]
+  ],
+  ["emilkowalski/sonner","0d32cb4cdab9bba16d373bd2b73450c1ae4a321b","src/index.tsx","MIT"],
+  ["dip/cmdk","dd2250ed608443e8f32bafc5fa2d1d07a3746aa3","cmdk/src/index.tsx","MIT"],
+  ["guilhermerodz/input-otp","cf81845e59ff43c5885c66b4755085a36f071cc1","packages/input-otp/src/input.tsx","MIT"],
+  ["barvian/number-flow","c5906cf35c86583e756a6b91e043291c10b416e0","packages/number-flow/src/lite.ts","MIT"],
+  ["davidjerleke/embla-carousel","ea723bea931c8f9cf18dc7685381641bf20f929d","packages/embla-carousel/src/components/DragHandler.ts","MIT"],
+  ["clauderic/dnd-kit","5fb553acf8c1b76812db82f595290903ebd56508","packages/dom/src/core/sensors/keyboard/KeyboardSensor.ts","MIT"],
+  ["gpbl/react-day-picker","a555a010b250f1f72a669e2553a863755c1626f8","packages/react-day-picker/src/useCalendar.ts","MIT"],
+  ["react-dropzone/react-dropzone","bbc17647f06d61102584530ba21f66bd29c6f0e0","src/index.tsx","MIT"],
+  ["TanStack/table","db2f7bde8377c5aadd02e3003b704c345ecbfcb4","packages/table-core/src/features/row-sorting/createSortedRowModel.ts","MIT"],
+  ["floating-ui/floating-ui","799dfa3c01a50f6e777ea5bf543e5d9865f4cc9c","packages/core/src/middleware/flip.ts","MIT"]
 ]
 TOPICS = re.compile(r"design|theme|palette|layout|typography|contrast|widget|navigation|"
                     r"accessibility|shortcut|habit|task|focus|calendar|planner|reading|journal|"
@@ -181,11 +191,12 @@ def serialize(row):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("posts", nargs="*", type=post_id)
+    cli.add_argument("--components", action="store_true", help="List pinned component links without network access")
     cli.add_argument("--design", action="store_true", help="Filter public designer and product feeds")
     args = cli.parse_args()
-    if not args.posts and not args.design:
-        cli.error("Provide public post URLs/IDs or --design")
-    if args.design:
+    if not args.posts and not (args.design or args.components):
+        cli.error("Provide public post URLs/IDs, --components or --design")
+    if args.design or args.components:
         for component in repository_refs():
             print(serialize(component))
     for result in collect(args.posts, args.design):

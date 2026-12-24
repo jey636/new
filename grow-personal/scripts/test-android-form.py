@@ -475,6 +475,9 @@ def test_form(apk):
     locate(**row("设为首项 " + first_task))
     press(**row("设为首项 " + first_task))
     locate(**row("任务操作 " + first_task))
+    priority = screen()
+    assert find(priority, **row("查看今日用机")) is not None
+    assert not any(n.get("text") in ("有效 —", "刷屏 —") for n in priority.iter("node"))
     screenshot("todo-priority.png")
     def task_values():
         return {x.get("name"): json.loads(x.text) for x in prefs("tasks").findall("string")}

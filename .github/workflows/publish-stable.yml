@@ -105,13 +105,15 @@ jobs:
           jq -r .notes version.json > notes.md
           cat >> notes.md <<'NOTES'
 
+          **界面变化** 当前任务用主题色，下一项用蓝紫色，临近截止和逾期另有文字和颜色提示。Android 合并重点卡头部信息，Windows 选中一行可查看提醒次数。主导航与完成反馈增加短动画。
+
           **Android** 底栏改为「今日」「专注」「复盘」「对照/我的」。点当前任务或下一项即可开始专注，支持补录和按秒保存。「记计划」可恢复草稿，按回车即可记入所选日期。复盘可切换日期，查看专注、用机、手记和统计。日结草稿确认后独立归档。
 
           **Windows** 按 Ctrl+Shift+P 打开命令面板，输入「把阅读改到明天」。按 Ctrl+Shift+A 展开改期建议，对比日期后再确认，Esc 收起。Ctrl+G 打开规划，Ctrl+R 打开复盘。
 
           **工作对照** 安卓点「对照/我的」，Windows 按 Ctrl+Shift+W。近七天最多推荐三个待核对环节，点击预填，确认后记账。支持脱敏预览，复制前请核对内容。
 
-          **安装与升级** 先保存草稿并导出完整 JSON 备份。Android 1.5.0 至 1.10.0 正式版可直接安装 grow-android.apk，无需卸载。1.3 或预览版请从「对照/我的 → 我的 → 从旧版迁移」导入，核对任务、照片和提醒后再停用旧版。Windows 请关闭旧窗口，将 Grow-Windows.zip 完整解压到新文件夹后双击 Grow.cmd。
+          **安装与升级** 先保存草稿并导出完整 JSON 备份。Android 1.5.0 至 1.11.0 正式版可直接安装 grow-android.apk，无需卸载。1.3 或预览版请从「对照/我的 → 我的 → 从旧版迁移」导入，核对任务、照片和提醒后再停用旧版。Windows 请关闭旧窗口，将 Grow-Windows.zip 完整解压到新文件夹后双击 Grow.cmd。
           NOTES
           assets=(grow-android.apk Grow-Windows.zip version.json SHA256SUMS.txt)
           ! gh release view "$tag" >/dev/null 2>&1 || { echo 'Tag already released'; exit 1; }

@@ -162,10 +162,14 @@ for (const [, theme, args] of themes) {
   const colors = args.match(/0x[\dA-Fa-f]{8}/g) || [];
   check(colors.length === 21, theme + ': unsupported palette format');
   const [canvas, recessed, elevated, , ink, sub, muted, accent, soft, label,
-    urgent, alert, , gold, caption, swatch] = colors;
+    urgent, alert, evening, gold, caption, swatch] = colors;
+  const tint = theme === 'NIGHT' ? .14 : .10;
+  const next = [16,8,0].reduce((rgb, shift) => rgb | (Math.round(
+    ((elevated >>> shift) & 255) * (1-tint) + ((evening >>> shift) & 255) * tint
+  ) << shift), 0);
   for (const [fg, bg] of [[ink, swatch], [sub, swatch], [ink, canvas], [muted, elevated],
     [muted, canvas], [sub, recessed], [accent, canvas], [accent, soft], [label, accent],
-    [urgent, alert], [caption, gold]]) {
+    [urgent, alert], [caption, gold], [evening, next], [evening, elevated], [ink, soft], [sub, soft]]) {
     const a = luminance(fg), b = luminance(bg);
     const ratio = (Math.max(a,b) + .05) / (Math.min(a,b) + .05);
     check(ratio >= 4.5, theme + ': ' + fg + ' on ' + bg + ' contrast ' + ratio.toFixed(2));

@@ -110,6 +110,7 @@ public class Main extends Activity {
 
     ScrollView activeScroll = null;
     int lastScrollTab = 0;
+    boolean queueChanged;
     FrameLayout shell;
     FrameLayout dockWrap;
     LinearLayout bottomStack;
@@ -696,16 +697,22 @@ public class Main extends Activity {
             styledButton(page,"数据导入与备份",RECESSED,INK,0,14,10,14,v->showBackupMenu()).setLayoutParams(vParams(0,8));
         } else TabProfile.renderProfileTab(this);
 
+        queueChanged = false;
         syncCompletionSpace();
         page.animate().cancel();
         page.setAlpha(1f);
         page.setTranslationX(0f);
         page.setScaleX(1f);
         page.setScaleY(1f);
-        if (tabChanged && groupFor(prevTab) != dockIndex() && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            page.setTranslationX(dp(6) * (dockIndex() > groupFor(prevTab) ? 1 : -1));
-            page.animate().translationX(0f).setDuration(150)
-                .setInterpolator(CraftViews.CALM_EASE).start();
+        page.setTranslationY(0f);
+        if (tabChanged && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            if (groupFor(prevTab) == dockIndex()) {
+                CraftViews.reveal(page, dp(12));
+            } else {
+                page.setTranslationX(dp(24) * (dockIndex() > groupFor(prevTab) ? 1 : -1));
+                page.animate().translationX(0f).setDuration(230)
+                    .setInterpolator(CraftViews.CALM_EASE).start();
+            }
         }
         syncBackCallback();
     }

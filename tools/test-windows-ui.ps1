@@ -295,6 +295,8 @@ $probe = @'
    if(!$pnlJournal.Visible -or !(WorkspaceKey D3) -or !$quickTitle.Focused -or $quickTitle.Text -ne '保留快记草稿'){throw 'Workspace action lost draft or focus'}
    $thBtns[1].PerformClick()
    $navToday.PerformClick()
+   StopWorkspaceMotion
+   if(!$navRail.Visible -or $navRail.Top -lt $navToday.Top -or $navRail.Bottom -gt $navToday.Bottom -or $motionTimer.Enabled){throw 'Navigation motion did not settle on Today'}
    $deckToggle.PerformClick()
    if(!(LoadSingleMode) -or (LoadThemeKey) -ne 'linen' -or (@(LoadWorkspace) -join ',') -ne 'findJournal,,quick'){throw 'Preferences overwrite each other'}
    $deckToggle.PerformClick()
@@ -359,6 +361,8 @@ $probe = @'
    Write-Host 'APPROVAL_DRAWER_PASS compact=ok wide=ok ignore=ok'
    $taskList.SelectedIndex=0
    $focusToggle.PerformClick()
+   if($script:nowRowId -cne $script:activeFocus.taskId -or $script:nextRowId -cne $focusNext.Tag.id){throw 'Focus strip and row markers disagree'}
+   Write-Host 'VISUAL_ROLES_PASS focus=ok next=ok navigation=ok'
    if($focusTitle.Text -cne '周五整理读书笔记' -or $focusNext.Text -notlike '*会议 & 复盘' -or $focusNext.Right -gt $focusMusic.Left -or $focusEnd.Right -gt $focusDrop.Left){throw 'Current or next focus obscured'}
    Start-Sleep -Milliseconds 1100
    $focusToggle.PerformClick()

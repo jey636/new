@@ -2045,7 +2045,7 @@ try{
  }
  # ---- Main Calm Desktop Shell (Fluent 2 Inspired Left Rail + Borderless Paper Canvas) ----
  $form=New-Object Windows.Forms.Form
- $clientVersion='1.11.0'
+ $clientVersion='1.11.1'
  $form.Text="向内生长 v$clientVersion · 专注、计划与日常工作台";$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
  $form.FormBorderStyle='Sizable';$form.MaximizeBox=$true;$form.MinimumSize=$form.Size;$form.BackColor=$C_REC;$form.ForeColor=$C_INK;$form.KeyPreview=$true
  $form.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
@@ -2110,6 +2110,34 @@ try{
  $navWork.Add_Click({ShowWorkAuditDialog})
 
  $navRail.Visible=$false
+ $motionClock=New-Object Diagnostics.Stopwatch
+ $motionTimer=New-Object Windows.Forms.Timer
+ $motionTimer.Interval=16
+ function StopWorkspaceMotion{
+  $motionTimer.Stop()
+  $motionClock.Reset()
+  if($null -ne $script:railTarget){$navRail.Top=$script:railTarget}
+  $doneBanner.BackColor=$C_ACCENT_SOFT
+ }
+ function StartWorkspaceMotion([bool]$completed){
+  $script:railStart=$navRail.Top
+  $script:animateDone=$completed
+  if(!$completed){$doneBanner.BackColor=$C_ACCENT_SOFT}
+  if(!$form.Visible -or [Windows.Forms.SystemInformation]::HighContrast -or ![Windows.Forms.SystemInformation]::IsMenuAnimationEnabled){
+   StopWorkspaceMotion
+   return
+  }
+  $motionClock.Restart()
+  $motionTimer.Start()
+ }
+ $motionTimer.Add_Tick({
+  $p=[math]::Min(1.0,($motionClock.Elapsed.TotalMilliseconds/230.0))
+  if($p -ge 1){StopWorkspaceMotion;return}
+  $ease=1.0-[math]::Pow(1.0-$p,3)
+  $navRail.Top=[int]($script:railStart+($script:railTarget-$script:railStart)*$ease)
+  if($script:animateDone){$doneBanner.BackColor=BlendCol $C_CARD $C_ACCENT_SOFT $ease}
+ })
+ $form.Add_FormClosed({$motionTimer.Stop();$motionTimer.Dispose()})
 
  $launcherBtn=AddCtrl $side Button '快捷操作   Ctrl+Shift+P' 16 185 160 31
  $launcherBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
@@ -2672,7 +2700,7 @@ try{
  $actBar=New-Object Windows.Forms.Panel;$actBar.SetBounds(32,566,664,52);$actBar.BackColor=$C_CANVAS
  $actBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawLine($p,0,0,$s.Width,0);$p.Dispose()})
  $pnlToday.Controls.Add($actBar)
- $actHint=AddCtrl $actBar Label '空格或点方框完成  ·  单击查看  ·  拖动排序  ·  T 加入今天' 14 16 630 20;$actHint.ForeColor=$C_MUTED;$actHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $actHint=AddCtrl $actBar Label '单击查看  ·  空格完成  ·  拖动排序' 14 16 630 20;$actHint.ForeColor=$C_MUTED;$actHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $actFocus=AddCtrl $actBar Button '设为专注' 12 10 86 32;StyleBtn $actFocus $C_ACCENT_SOFT $C_ACCENT $null;$actFocus.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $actDelay=AddCtrl $actBar Button '调整时间 ▾' 196 10 100 32
  $delayMenu=New-Object Windows.Forms.ContextMenuStrip
@@ -2887,11 +2915,15 @@ try{
   $drag=$script:taskDrag
   $moving=$null -ne $drag -and $drag.active
   if($moving){$sel=$r.id -ceq $drag.id}
-  if($sel -or $r.focused){
+  $nowRow=!$r.done -and $r.id -ceq $script:nowRowId
+  $nextRow=!$r.done -and $r.id -ceq $script:nextRowId
+  if($sel -or $nowRow -or $nextRow){
    $gpCard=RoundPath ($b.X+1) ($b.Y+2) ($b.Width-3) ($b.Height-5) 8
-   $brCard=New-Object Drawing.SolidBrush($(if($r.focused){$C_ACCENT_SOFT}else{$C_CARD}));$g.FillPath($brCard,$gpCard);$brCard.Dispose()
-   $pSel=New-Object Drawing.Pen($C_LINE,1);$g.DrawPath($pSel,$gpCard);$pSel.Dispose();$gpCard.Dispose()
-   $brRail=New-Object Drawing.SolidBrush($C_ACCENT);$g.FillRectangle($brRail,$b.X+2,$b.Y+10,3,$b.Height-20);$brRail.Dispose()
+   $fill=if($nowRow){$C_ACCENT_SOFT}elseif($nextRow){BlendCol $C_CARD $C_EVE 0.10}else{$C_CARD}
+   $brCard=New-Object Drawing.SolidBrush($fill);$g.FillPath($brCard,$gpCard);$brCard.Dispose()
+   $pSel=New-Object Drawing.Pen($(if($sel){$C_ACCENT}else{$C_LINE}),1);$g.DrawPath($pSel,$gpCard);$pSel.Dispose();$gpCard.Dispose()
+   $railColor=if($overdue){$C_URGENT}elseif($dueSoon){$C_AMBER}elseif($nextRow){$C_EVE}else{$C_ACCENT}
+   $brRail=New-Object Drawing.SolidBrush($railColor);$g.FillRectangle($brRail,$b.X+2,$b.Y+10,3,$b.Height-20);$brRail.Dispose()
   }elseif($hov){
    $gpHov=RoundPath ($b.X+1) ($b.Y+2) ($b.Width-3) ($b.Height-5) 8
    $brHov=New-Object Drawing.SolidBrush($C_HOVER);$g.FillPath($brHov,$gpHov);$brHov.Dispose();$gpHov.Dispose()
@@ -2917,17 +2949,17 @@ try{
   }
   $gpChk.Dispose()
   $sfEll=New-Object Drawing.StringFormat;$sfEll.Trimming='EllipsisCharacter';$sfEll.FormatFlags=[Drawing.StringFormatFlags]::NoWrap
-  $titleTxt=if($r.focused -and !$r.done){'● '+$r.title}else{[string]$r.title}
+  $titleTxt=[string]$r.title
   $tFont=if($r.done){$fTitleStrike}elseif($r.focused -or $sel -or $overdue -or $dueSoon){$fTaskBold}else{$fTitle}
   $textX=$b.X+$taskCheckWidth+2
   $brT=New-Object Drawing.SolidBrush($(if($r.done){$C_MUTED}else{$C_INK}))
-  $g.DrawString($titleTxt,$tFont,$brT,[Drawing.RectangleF]::new($textX,$b.Y+9,$b.Right-170-$textX,26),$sfEll);$brT.Dispose()
   $sfR=New-Object Drawing.StringFormat;$sfR.Alignment='Far';$sfR.FormatFlags=[Drawing.StringFormatFlags]::NoWrap
   $cdTxt=if($r.done){'已完成'}elseif($hasEnd){Countdown $at}else{[string](PlanMinutes $r)+' 分钟'}
   if($dueSoon){$cdTxt='即将截止  '+$cdTxt}
   $brCd=New-Object Drawing.SolidBrush($(if($r.done){$C_MUTED}elseif($overdue){$C_URGENT}elseif($dueSoon){$C_AMBER}elseif($r.slot -eq 'evening'){$C_EVE}else{$C_ACCENT}))
   $g.DrawString($cdTxt,$fBadge,$brCd,[Drawing.RectangleF]::new($b.Right-158,$b.Y+14,118,18),$sfR);$brCd.Dispose();$sfR.Dispose()
   $parts=@()
+  if($nowRow){$parts+='当前重点'}elseif($nextRow){$parts+='下一项'}
   if(!$r.done -and $r.plannedDate -eq $script:dateKey){$parts+='今天'}
   elseif(!$r.done -and $r.plannedDate -eq $script:tomorrowKey){$parts+='明天'}
   elseif(IsPreviousPlan $r $script:dateKey){$parts+='之前未完成'}
@@ -2935,12 +2967,16 @@ try{
    $progress=StepSummary $r
    if($progress.total){$parts+="步骤 $($progress.done)/$($progress.total)"}
   }
-  if($r.topic -and $r.topic -ne '行动'){$parts+=[string]$r.topic}
-  if($r.slot -eq 'evening'){$parts+='今晚'}
   if($hasEnd){$parts+=('截止 {0:MM-dd HH:mm}' -f $at)}
-  if(@($r.leads).Count -gt 0){$parts+="提醒×$(@($r.leads).Count)"}
-  $subTxt=if($parts.Count){$parts -join '  ·  '}else{'待办'}
-  $brS=New-Object Drawing.SolidBrush($C_MUTED)
+  if($sel -and @($r.leads).Count -gt 0){$parts+="提醒×$(@($r.leads).Count)"}
+  if($sel -or !$parts.Count){
+   if($r.slot -eq 'evening'){$parts+='今晚'}
+   if($r.topic -and $r.topic -notin @('行动','专注')){$parts+=[string]$r.topic}
+  }
+  $subTxt=$parts -join '  ·  '
+  $titleY=if($subTxt){9}else{19}
+  $g.DrawString($titleTxt,$tFont,$brT,[Drawing.RectangleF]::new($textX,$b.Y+$titleY,$b.Right-170-$textX,26),$sfEll);$brT.Dispose()
+  $brS=New-Object Drawing.SolidBrush($(if($nowRow){$C_ACCENT}elseif($nextRow){$C_EVE}else{$C_SUB}))
   $g.DrawString($subTxt,$fTaskMeta,$brS,[Drawing.RectangleF]::new($textX,$b.Y+37,$b.Right-38-$textX,21),$sfEll);$brS.Dispose();$sfEll.Dispose()
   if(!$sel){$pSep=New-Object Drawing.Pen($C_LINE,1);$g.DrawLine($pSep,$textX,$b.Bottom-1,$b.Right-10,$b.Bottom-1);$pSep.Dispose()}
   if(!$r.done -and !$r.focused){
@@ -3087,6 +3123,11 @@ try{
   $tips.SetToolTip($focusKicker,$focusKicker.Text)
   $focusTitle.Text=if($ft){[string]$ft.title}else{'自由专注'}
   $next=FollowingTask $script:shown $ft.id
+  if($script:nowRowId -cne $ft.id -or $script:nextRowId -cne $next.id){
+   $script:nowRowId=$ft.id
+   $script:nextRowId=$next.id
+   $taskList.Invalidate()
+  }
   $focusNext.Tag=$next
   $tips.SetToolTip($focusTitle,$(if($ft){'定位当前待办  ·  '+$ft.title}else{'选择一项待办，或直接开始自由专注'}))
   $tips.SetToolTip($focusNext,$(if($next){'查看下一项  ·  '+$next.title}else{''}))
@@ -3170,6 +3211,13 @@ try{
   foreach($btn in @($navAssist,$navUsage,$navFocus,$navWork,$navPool,$navToday,$navJournal)){
    $on=($btn -eq $navToday -and $script:tab -eq 'today') -or ($btn -eq $navPool -and $script:tab -eq 'pool') -or ($btn -eq $navJournal -and $script:tab -eq 'journal')
    StyleBtn $btn $(if($on){$C_ACCENT}else{$C_REC}) $(if($on){$C_ON_ACCENT}else{$C_SUB}) $null
+  }
+  $target=if($script:tab -eq 'today'){$navToday}elseif($script:tab -eq 'journal'){$navJournal}else{$navPool}
+  $dest=$target.Top+[int](($target.Height-$navRail.Height)/2)
+  if($script:railTarget -ne $dest){
+   $script:railTarget=$dest
+   $navRail.Visible=$true
+   StartWorkspaceMotion $false
   }
   $pnlToday.Visible=($script:tab -eq 'today')
   $pnlPool.Visible=($script:tab -eq 'pool')
@@ -3348,7 +3396,7 @@ try{
   $script:band=if($k -eq 'night'){Hex '#152C42'}elseif($k -eq 'linen'){Hex '#663C2D'}else{Hex '#164641'}
   $focusStrip.BackColor=$band;$focusRing.BackColor=$band
   SetFocusLandscape
-  $focusNext.ForeColor=Hex '#F6F6EB';$focusNext.BackColor=[Drawing.Color]::Transparent
+  $focusNext.ForeColor=Hex '#CDEBFF';$focusNext.BackColor=[Drawing.Color]::Transparent
   StyleBtn $focusEnd ([Drawing.Color]::White) $band $null
   StyleBtn $focusDrop $band (Hex '#E1EFEA') $null
   $focusKicker.ForeColor=Hex '#FFDF9C';$focusTitle.ForeColor=[Drawing.Color]::White
@@ -5148,7 +5196,7 @@ try{
    ClearPlan $r
    $script:justDone=$r
    $script:selectedTaskId=if(InSingleView){$script:followingId}else{$null}
-   RefreshToday;SetStatus "「$($r.title)」已完成，未触发的系统提醒已清理。"
+   RefreshToday;StartWorkspaceMotion $true;SetStatus "「$($r.title)」已完成，未触发的系统提醒已清理。"
   }catch{Message $_.Exception.Message}
  }
  $actDone.Add_Click({CompleteSelectedTask})

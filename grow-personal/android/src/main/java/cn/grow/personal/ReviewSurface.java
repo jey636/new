@@ -33,15 +33,10 @@ final class ReviewSurface {
         AssistPanel.button(m,col,"查看双轨复盘",()->{sheet.dismiss();AssistPanel.memory(m,day);});
         sheet.show();
     }
-    static void brief(Main m,LinearLayout paper,JSONObject t,int minutes){
+    static void brief(Main m,LinearLayout row,TextView line,JSONObject t){
         String day=Store.todayDate();
-        LinearLayout row=new LinearLayout(m);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        paper.addView(row,m.vParams(0,2));
         boolean am=Calendar.getInstance().get(Calendar.HOUR_OF_DAY)<12;
-        TextView line=m.text(row,(am?"早安 · 先做 ":"建议保留 ")+minutes+" 分钟",12,m.SUB,true);
-        line.setSingleLine(true);line.setEllipsize(TextUtils.TruncateAt.END);
-        line.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        line.setContentDescription(line.getText()+"，查看今日计划");
         line.setOnClickListener(v->PlanCenter.open(m,0,day));
         line.setMinHeight(m.dp(42));line.setGravity(Gravity.CENTER_VERTICAL);
         if(!am)AssistReceiver.WORK.execute(()->{
@@ -49,7 +44,8 @@ final class ReviewSurface {
                 ScheduleConflict.Report report=ScheduleConflict.checkExistingTask(m,t);
                 if(report!=null&&report.hasConflicts())m.runOnUiThread(()->{
                     if(line.isAttachedToWindow()){
-                        line.setText("排期冲突 "+report.conflicts.size()+" 处  ›");line.setTextColor(m.AMBER_INK);
+                        line.setText("冲突 "+report.conflicts.size()+" 处 ›");line.setTextColor(m.AMBER_INK);
+                        line.setContentDescription("排期冲突 "+report.conflicts.size()+" 处，查看计划");
                         line.setOnClickListener(v->PlanCenter.open(m,0,Store.dateOf(report.startMs)));
                     }
                 });
@@ -60,13 +56,24 @@ final class ReviewSurface {
         pill.setGravity(Gravity.CENTER_VERTICAL);pill.setMinimumHeight(m.dp(44));
         row.addView(pill,new LinearLayout.LayoutParams(-2,-2));
         boolean dark=android.graphics.Color.luminance(m.ELEVATED)<0.45f;
-        for(int i=0;i<2;i++){
-            String title=i==0?"有效 "+pct(u,"productivePct"):"刷屏 "+pct(u,"leisurePct");
+        boolean empty=!u.has("productivePct")&&!u.has("leisurePct");
+        boolean narrow=m.getResources().getConfiguration().screenWidthDp<410
+            || m.getResources().getConfiguration().fontScale*m.fontScale>1.1f;
+        if(empty || narrow){
+            String summary = empty ? "用机" : u.has("leisurePct") ? "刷屏 "+pct(u,"leisurePct") : "有效 "+pct(u,"productivePct");
+            TextView add=m.text(pill,summary,12,empty?m.EVENING:u.has("leisurePct")?m.AMBER_INK:m.ACCENT,true);
+            add.setPadding(m.dp(8),m.dp(5),m.dp(8),m.dp(5));
+            add.setBackground(m.round(empty?m.ELEVATED:u.has("leisurePct")?m.AMBER_BG:m.ACCENT_SOFT,0,12));
+        }
+        for(int i=0;!empty&&!narrow&&i<2;i++){
+            if(!u.has(i==0?"productivePct":"leisurePct"))continue;
+            String title=(i==0?"有效 ":"刷屏 ")+pct(u,i==0?"productivePct":"leisurePct");
             TextView chip=m.text(pill,title,11,i==0?(dark?0xffaeebc5:0xff155538):m.AMBER_INK,true);
             chip.setBackground(m.round(i==0?(dark?0xff184534:0xffdff2e6):m.AMBER_BG,0,12));
             chip.setPadding(m.dp(6),m.dp(5),m.dp(6),m.dp(5));
         }
-        pill.setContentDescription("查看今日常用应用，有效 "+pct(u,"productivePct")+"，刷屏 "+pct(u,"leisurePct"));
+        pill.setMinimumWidth(m.dp(44));
+        pill.setContentDescription(empty?"查看今日用机":"查看今日常用应用，有效 "+pct(u,"productivePct")+"，刷屏 "+pct(u,"leisurePct"));
         pill.setOnClickListener(v->topApps(m,day,m::home));
     }
 
@@ -175,7 +182,7 @@ final class ReviewSurface {
             String more="展开其余 "+(count-4)+" 个时段";
             Button expand=m.styledButton(parent,more,0,m.ACCENT,0,10,2,8,v->{
                 boolean show=rest.getVisibility()!=android.view.View.VISIBLE;
-                rest.setVisibility(show?android.view.View.VISIBLE:android.view.View.GONE);
+                CraftViews.disclose(parent,rest,show);
                 ((Button)v).setText(show?"收起时段":more);
             });
             expand.setMinimumHeight(m.dp(44));expand.setLayoutParams(m.vParams(0,0));
@@ -188,9 +195,12 @@ final class ReviewSurface {
     static void pair(Main m,LinearLayout col,String left,String right,boolean heading){
         LinearLayout row=new LinearLayout(m);
         row.setPadding(m.dp(9),m.dp(7),m.dp(9),m.dp(7));
-        row.setBackground(m.round(m.RECESSED,0,10));col.addView(row,m.vParams(4,4));
-        m.text(row,left,13,m.INK,heading).setLayoutParams(new LinearLayout.LayoutParams(0,-2,2));
+        row.setBackground(m.round(heading?m.ACCENT_SOFT:m.ELEVATED,0,10));
+        col.addView(row,m.vParams(2,2));
+        m.text(row,left,13,heading?m.ACCENT:m.INK,heading).setLayoutParams(new LinearLayout.LayoutParams(0,-2,2));
         TextView value=m.text(row,right,13,m.AMBER_INK,heading);
+        value.setBackground(m.round(m.AMBER_BG,0,8));
+        value.setPadding(m.dp(5),m.dp(2),m.dp(5),m.dp(2));
         value.setGravity(Gravity.END);
         value.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
     }

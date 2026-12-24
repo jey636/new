@@ -1154,6 +1154,25 @@ public class CraftViews {
         return (color & 0x00FFFFFF) | ((Math.max(0, Math.min(255, alpha))) << 24);
     }
 
+    static void reveal(android.view.View view, int offset) {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+        view.animate().cancel();
+        view.setTranslationY(offset);
+        view.setAlpha(.78f);
+        view.animate().translationY(0f).alpha(1f).setDuration(240).setInterpolator(CALM_EASE).start();
+    }
+
+    static void disclose(android.view.ViewGroup parent, android.view.View content, boolean show) {
+        if (android.animation.ValueAnimator.areAnimatorsEnabled() && parent.isLaidOut()) {
+            android.transition.AutoTransition transition = new android.transition.AutoTransition();
+            transition.setOrdering(android.transition.TransitionSet.ORDERING_TOGETHER);
+            transition.setDuration(200);
+            transition.setInterpolator(CALM_EASE);
+            android.transition.TransitionManager.beginDelayedTransition(parent, transition);
+        }
+        content.setVisibility(show ? android.view.View.VISIBLE : android.view.View.GONE);
+    }
+
     static int blend(int c1, int c2, float ratio) {
         float inv = 1f - ratio;
         int r = Math.round(Color.red(c1) * inv + Color.red(c2) * ratio);

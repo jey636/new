@@ -1,0 +1,57 @@
+name: Grow PDF for Windows
+on:
+  workflow_dispatch:
+  push:
+    paths: ['tools/grow-pdf/**', '.github/workflows/grow-pdf.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tools/grow-pdf
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: 'x64'
+      - name: Install the pinned Windows PDFium wheel
+        run: python -m pip install --require-hashes --only-binary=:all: -r requirements.txt
+      - name: Run read-only protocol and native window checks
+        run: python -X utf8 test_reader.py
+      - name: Build portable folder
+        run: |
+          python -m pip install --only-binary=:all: pyinstaller==6.22.3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m PyInstaller --clean --noconfirm --onedir --console --noupx --name GrowPDF --collect-all pypdfium2_raw --collect-all pypdfium2 reader.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item README.md dist/GrowPDF/
+          python -c "from importlib.metadata import distribution; from pathlib import Path; import shutil; d=distribution('pypdfium2'); dest=Path('dist/GrowPDF/licenses'); dest.mkdir(); files=[p for p in d.files if 'license' in str(p).lower()]; assert files; [shutil.copy(d.locate_file(p),dest) for p in files]"
+      - name: Test packaged stdio server and GUI startup
+        run: |
+          $env:GROW_EXE = (Resolve-Path dist/GrowPDF/GrowPDF.exe).Path
+          python -X utf8 test_reader.py Check.test_protocol
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $p = Start-Process -FilePath $env:GROW_EXE -PassThru
+          try {
+            for ($i=0; $i -lt 30 -and !$p.HasExited; $i++) {
+              Start-Sleep -Seconds 1
+              $p.Refresh()
+              if ($p.MainWindowTitle -like '*PDF*') { break }
+            }
+            if ($p.HasExited -or $p.MainWindowTitle -notlike '*PDF*') { throw 'Missing packaged window' }
+            Write-Host 'WINDOW_OK'
+          } finally {
+            if (!$p.HasExited) { $p.Kill() }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GrowPDF-Windows-x64
+          path: tools/grow-pdf/dist/GrowPDF/
+          if-no-files-found: error
+          retention-days: 30

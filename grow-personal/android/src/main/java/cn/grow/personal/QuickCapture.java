@@ -206,11 +206,20 @@ final class QuickCapture {
                 else drafts.edit().putString(key, s.toString()).apply();
             }
         });
+        Button primary = nextDay ? tomorrow : today;
+        input.setOnKeyListener((v, code, event) -> {
+            if ((code != KeyEvent.KEYCODE_ENTER && code != KeyEvent.KEYCODE_NUMPAD_ENTER)
+                    || !event.hasNoModifiers()) return false;
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                input.clearComposingText();
+                primary.performClick();
+            }
+            return true;
+        });
         input.setOnEditorActionListener((v, action, event) -> {
-            if (action != EditorInfo.IME_ACTION_DONE && (event == null || event.getKeyCode() != KeyEvent.KEYCODE_ENTER)) return false;
-            if (event != null && (event.getAction() != KeyEvent.ACTION_DOWN || event.getRepeatCount() > 0)) return true;
-            if (android.view.inputmethod.BaseInputConnection.getComposingSpanStart(input.getText()) >= 0) return false;
-            return (nextDay ? tomorrow : today).performClick();
+            if (action != EditorInfo.IME_ACTION_DONE || event != null) return false;
+            input.clearComposingText();
+            return primary.performClick();
         });
         if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);

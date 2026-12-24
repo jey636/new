@@ -834,6 +834,7 @@ public class Main extends Activity {
             item.setGravity(Gravity.CENTER);
             item.setMinimumHeight(dp(48));
             TextView label=text(item,labels[i],13,on?ACCENT:MUTED,on);
+            label.setContentDescription("底部导航 " + labels[i]);
             dockLabelsView[i]=label;
             label.setGravity(Gravity.CENTER);
             item.setOnClickListener(v->goToPage(DOCK_TABS[idx]));

@@ -192,6 +192,7 @@ $probe = @'
  try {
    $form.Refresh()
    if (!$pnlToday.Visible) { throw 'Missing Today view' }
+   if (!$clientVersion -or !$form.Text.Contains("v$clientVersion") -or !$brandSub.Text.Contains("v$clientVersion")) { throw 'Inconsistent desktop version' }
    if(!$launcherBtn.Visible -or $launcherBtn.Bottom -gt $quickLabel.Top -or $launcherBtn.Top -lt $navJournal.Bottom){throw 'Toolbox button obscured'}
    function CheckWorkspaceLayout {
     $above=$quickHelp

@@ -403,7 +403,7 @@ def test_experience():
               if json.loads(x.text).get("taskId") == "quick_focus"]
     assert 0 < saved["durationSec"] < 60, saved
     press(text="结束")
-    press(text="专注")
+    press(**row("底部导航 专注"))
     locate(text="专注概览")
     press(text="复盘")
     locate(text="专注 × 用机")

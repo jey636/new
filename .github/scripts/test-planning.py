@@ -576,8 +576,9 @@ def plan():
     before = {t["id"]: t for t in records("tasks")}
     today = date.fromisoformat(ui.device("date", "+%Y-%m-%d"))
     ui.press(text="记计划")
-    assert ui.locate(**ui.row("计划快记内容")).get("text") == "ReadAgain"
-    ui.press(**ui.row("计划快记内容"))
+    restored = ui.locate(**ui.row("计划快记内容"))
+    assert restored.get("text") == "ReadAgain"
+    assert restored.get("focused") == "true", restored.attrib
     ui.device("input", "keyevent", "KEYCODE_ENTER")
     ui.locate(**ui.row("新建待办"))
     ui.press(text="记计划")

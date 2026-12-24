@@ -194,10 +194,16 @@ $probe = @'
    if (!$pnlToday.Visible) { throw 'Missing Today view' }
    if (!$clientVersion -or !$form.Text.Contains("v$clientVersion") -or !$brandSub.Text.Contains("v$clientVersion")) { throw 'Inconsistent desktop version' }
    if(!$launcherBtn.Visible -or $launcherBtn.Bottom -gt $quickLabel.Top -or $launcherBtn.Top -lt $navJournal.Bottom){throw 'Toolbox button obscured'}
+   if($quickHelp.Visible -or $preferencesMenu.Visible -or !$preferences.Visible){throw 'Idle sidebar is cluttered'}
+   $preferences.PerformClick()
+   [Windows.Forms.Application]::DoEvents()
+   if(!$preferencesMenu.Visible -or !$btnExportBk.Visible -or !$btnImportBk.Visible -or !$btnOpenDir.Visible -or @($thBtns | Where-Object {$_.Checked}).Count -ne 1){throw 'Settings menu has incomplete actions'}
+   $preferencesMenu.Close()
+   Write-Host 'SIDEBAR_PASS theme=ok backup=ok directory=ok'
    function CheckWorkspaceLayout {
     $above=$quickHelp
     if($quickDetails.Visible){$above=$quickDetails}
-    foreach($control in @($workspaceEdit)+$workspaceButtons+@($thLbl)){
+    foreach($control in @($workspaceEdit)+$workspaceButtons+@($navPool,$preferences)){
      if(!$control.Visible){continue}
      if($control.Top -lt $above.Bottom -or $control.Right -gt $side.ClientSize.Width){throw "Workspace overlap near $($control.Text)"}
      $above=$control
@@ -397,6 +403,8 @@ $probe = @'
    if($deckPanel.Visible -or !$doneBanner.Visible -or $doneRows.Count -ne 1 -or $doneRows[0].id -ne $firstId -or !$doneRows[0].completedAt){throw 'Wide check target should complete exactly the pressed task'}
    if(!$doneBannerNext.Visible -or $doneBannerNext.Tag -ne $script:shown[0].id -or $doneBannerNext.Right -gt $doneBannerWrite.Left){throw 'Next action missing or overlapping'}
    $afterCheck=[IO.File]::ReadAllText($db)
+   StopWorkspaceMotion
+   if($motionTimer.Enabled -or $script:motionProgress -ne 1.0){throw 'Completion animation did not settle'}
    $doneBannerNext.PerformClick()
    if(!$deckPanel.Visible -or $deckTitle.Text -ne '会议 & 复盘' -or $doneBanner.Visible -or $script:focusRunning){throw 'Next task preview changed the timer or opened the wrong task'}
    $deckToggle.PerformClick()

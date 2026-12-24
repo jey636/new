@@ -240,7 +240,7 @@ def review_plans():
     long_list = {str(i): dict(template, id=str(i), title="Line" + str(i), focused=False,
                               sortOrder=i, plannedDate="") for i in range(60)}
     install(long_list)
-    ui.press(**ui.row("切换到清单视图"))
+    ui.choose_view("重点", "清单")
     ui.locate(**ui.row("拖动排序 Line0"))
     for _ in range(3):
         ui.device("input", "swipe", 470, 1790, 470, 530, 780)
@@ -263,7 +263,7 @@ def review_plans():
     assert abs(int(re.findall(r"-?\d+", ui.locate(text=name).get("bounds"))[1]) - before_y) < 10
     tap([n for n in ui.screen().iter("node") if n.get("text") == "今日"][-1])
     ui.locate(**ui.row("当前清单视图"))
-    ui.press(**ui.row("切换到重点视图"))
+    ui.choose_view("清单", "重点")
     ui.locate(**ui.row("当前重点视图"))
     assert ui.prefs("settings").find("boolean[@name='taskListMode']").get("value") == "false"
     install(original)
@@ -278,15 +278,15 @@ def workspace():
     before = {item["id"]: item for item in records("tasks")}
     def top(node):
         return int(re.findall(r"-?\d+", node.get("bounds"))[1])
-    ui.press(**ui.row("自定义工作台"))
+    ui.choose_view("重点", "自定义工作台")
     ui.press(text="计划优先")
     ui.press(text="应用布局")
     assert top(ui.locate(text="每日计划  ›")) < top(ui.locate(text=task))
-    ui.press(**ui.row("自定义工作台"))
+    ui.choose_view("重点", "自定义工作台")
     ui.press(text="仅看任务")
     ui.press(text="取消")
     ui.locate(text="每日计划  ›")
-    ui.press(**ui.row("自定义工作台"))
+    ui.choose_view("重点", "自定义工作台")
     ui.press(text="默认布局")
     ui.press(**ui.row("上移今日进度"))
     ui.press(**ui.row("隐藏待领任务"))
@@ -297,7 +297,7 @@ def workspace():
     ui.device("am", "force-stop", ui.PACKAGE)
     start()
     assert top(ui.locate(text="统计  ›")) < top(ui.locate(text=task))
-    ui.press(**ui.row("自定义工作台"))
+    ui.choose_view("重点", "自定义工作台")
     ui.locate(**ui.row("显示待领任务"))
     assert ui.locate(**ui.row("上移今日进度")).get("enabled") == "false"
     ui.press(text="仅看任务")
@@ -336,7 +336,7 @@ def workspace():
     ui.locate(text="ChapterOneDone")
     ui.press(text="‹ 返回")
     ui.press(text="今日")
-    ui.press(**ui.row("自定义工作台"))
+    ui.choose_view("重点", "自定义工作台")
     ui.press(text="默认布局")
     ui.press(text="应用布局")
     assert top(ui.locate(text="每日计划  ›")) > top(ui.locate(text=task))
@@ -383,13 +383,13 @@ def deck():
     ui.locate(text="下一项  ·  " + second)
     assert ui.find(ui.screen(), **ui.row("标记完成 " + second)) is None
     ui.locate(**ui.row("开始专注 " + first))
-    ui.press(**ui.row("切换到清单视图"))
+    ui.choose_view("重点", "清单")
     ui.locate(**ui.row("标记完成 " + second))
-    ui.press(**ui.row("切换到重点视图"))
+    ui.choose_view("清单", "重点")
     ui.press(**ui.row("展开接下来的待办"))
     ui.locate(**ui.row("标记完成 " + second))
     assert snapshot() == before
-    ui.press(**ui.row("切换到清单视图"))
+    ui.choose_view("重点", "清单")
     def swipe_title(title, start, end, vertical=0):
         node = ui.locate(text=title)
         _, y, _, b = map(int, re.findall(r"-?\d+", node.get("bounds")))
@@ -425,7 +425,7 @@ def deck():
     ui.locate(**ui.row("当前清单视图"))
     ui.press(text=first)
     ui.press(text="‹ 返回清单")
-    ui.press(**ui.row("切换到单项视图"))
+    ui.choose_view("清单", "单项")
     ui.locate(text="下一项  ·  " + second)
     assert ui.locate(**ui.row("上一项")).get("enabled") == "false"
     node = ui.locate(text=first)
@@ -457,7 +457,7 @@ def deck():
     start()
     ui.locate(**ui.row("当前单项视图"))
     assert active in records("focus_sessions")
-    ui.press(**ui.row("切换到重点视图"))
+    ui.choose_view("单项", "重点")
     ui.locate(**ui.row("开始专注 " + first))
     swipe_title(first, 250, 870)
     ui.press(text="撤销")
@@ -518,7 +518,7 @@ def toolbox():
 
 
 def plan():
-    ui.press(**ui.row("自定义工作台"))
+    ui.choose_view("重点", "自定义工作台")
     ui.press(text="计划优先")
     ui.press(text="应用布局")
     ui.press(text="每日计划  ›")

@@ -38,7 +38,7 @@ else
   test "$(printf '%s\n' "${previous_tag#v}" "$name" | sort -Vu | tail -1)" = "$name"
   test "$previous_tag" != "v$name"
 fi
-notes="$name 重点与下一项分色显示，减少重复文字。切页、展开和完成待办时加入短动画。1.5.0 至 1.11.0 正式版可覆盖升级，请先备份。1.3 或预览版需导出完整 JSON 后从「对照/我的 → 我的 → 从旧版迁移」导入。"
+notes="$name 精简待办首页，点顶部视图名称切换重点、清单和单项。重点卡和完成提示新增动效。1.5.0 至 1.11.1 正式版可覆盖升级，请先备份。1.3 或预览版需导出完整 JSON 后从「对照/我的 → 我的 → 从旧版迁移」导入。"
 jq -n --arg name "$name" --argjson code "$code" --arg package "$stable" \
   --arg notes "$notes" --argjson size "$(stat -c %s "$current")" \
   --arg hash "$(sha256sum "$current" | cut -d' ' -f1)" --arg cert "$(cat "$tmp/new.sha")" \

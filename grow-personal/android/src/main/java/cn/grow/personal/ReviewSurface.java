@@ -44,7 +44,7 @@ final class ReviewSurface {
                 ScheduleConflict.Report report=ScheduleConflict.checkExistingTask(m,t);
                 if(report!=null&&report.hasConflicts())m.runOnUiThread(()->{
                     if(line.isAttachedToWindow()){
-                        line.setText("冲突 "+report.conflicts.size()+" 处 ›");line.setTextColor(m.AMBER_INK);
+                        line.setText("冲突 "+report.conflicts.size()+" 处 ›");line.setTextColor(0xffffdf98);line.setBackground(m.round(0x26000000,0,10));
                         line.setContentDescription("排期冲突 "+report.conflicts.size()+" 处，查看计划");
                         line.setOnClickListener(v->PlanCenter.open(m,0,Store.dateOf(report.startMs)));
                     }

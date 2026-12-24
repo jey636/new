@@ -47,6 +47,7 @@ public class Main extends Activity {
     int todoFilter = 0;
     String previewDay = "";
     String deckTaskId = "";
+    String shownLead = "";
     int deckIndex;
     int returnScroll = -1;
     boolean singleTaskMode() {
@@ -630,7 +631,7 @@ public class Main extends Activity {
     void homeInner() {
         if (tab != 4) stopSoundPreview();
         if (tab != 0 && tab != 2) returnScroll = -1;
-        if (tab != 0) justCompleted = null;
+        if (tab != 0) { justCompleted = null; shownLead = ""; }
         int prevTab = lastScrollTab;
         boolean tabChanged = (prevTab != tab);
         lastScrollTab = tab;
@@ -954,6 +955,7 @@ public class Main extends Activity {
                 }
                 deckTaskId = copy.optString("id");
                 justCompleted = null;
+                completion.setTag(null);
                 note("已恢复待办");
             }
             GrowWidget.refreshAll(this);

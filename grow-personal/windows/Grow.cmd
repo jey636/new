@@ -2045,7 +2045,7 @@ try{
  }
  # ---- Main Calm Desktop Shell (Fluent 2 Inspired Left Rail + Borderless Paper Canvas) ----
  $form=New-Object Windows.Forms.Form
- $clientVersion='1.11.1'
+ $clientVersion='1.11.2'
  $form.Text="向内生长 v$clientVersion · 专注、计划与日常工作台";$form.ClientSize=New-Object Drawing.Size(920,668);$form.StartPosition='CenterScreen'
  $form.FormBorderStyle='Sizable';$form.MaximizeBox=$true;$form.MinimumSize=$form.Size;$form.BackColor=$C_REC;$form.ForeColor=$C_INK;$form.KeyPreview=$true
  $form.Font=New-Object Drawing.Font('Microsoft YaHei UI',9.5)
@@ -2104,12 +2104,13 @@ try{
  $navWork=AddCtrl $side Button '工作对照' 16 142 78 36
  $navAssist=AddCtrl $side Button '主动助手' 99 142 77 36
  $navAssist.Add_Click({ShowAssist})
- $navPool=AddCtrl $side Button '待领池' 16 606 77 26
+ $navPool=AddCtrl $side Button '待领池' 16 565 160 36
  $navFocus.Add_Click({SwitchTab 'today';if(!$script:activeFocus){$focusToggle.PerformClick()};[void]$focusToggle.Focus()})
  $navUsage.Add_Click({ShowPhoneUsage $form (TodayKey)})
  $navWork.Add_Click({ShowWorkAuditDialog})
 
  $navRail.Visible=$false
+ $script:motionProgress=1.0
  $motionClock=New-Object Diagnostics.Stopwatch
  $motionTimer=New-Object Windows.Forms.Timer
  $motionTimer.Interval=16
@@ -2117,12 +2118,14 @@ try{
   $motionTimer.Stop()
   $motionClock.Reset()
   if($null -ne $script:railTarget){$navRail.Top=$script:railTarget}
-  $doneBanner.BackColor=$C_ACCENT_SOFT
+  $script:motionProgress=1.0
+  $doneBanner.Invalidate()
+  $tPie.Invalidate()
  }
  function StartWorkspaceMotion([bool]$completed){
   $script:railStart=$navRail.Top
   $script:animateDone=$completed
-  if(!$completed){$doneBanner.BackColor=$C_ACCENT_SOFT}
+  $script:motionProgress=if($completed){0.0}else{1.0}
   if(!$form.Visible -or [Windows.Forms.SystemInformation]::HighContrast -or ![Windows.Forms.SystemInformation]::IsMenuAnimationEnabled){
    StopWorkspaceMotion
    return
@@ -2131,11 +2134,16 @@ try{
   $motionTimer.Start()
  }
  $motionTimer.Add_Tick({
-  $p=[math]::Min(1.0,($motionClock.Elapsed.TotalMilliseconds/230.0))
+  $duration=if($script:animateDone){480.0}else{230.0}
+  $p=[math]::Min(1.0,($motionClock.Elapsed.TotalMilliseconds/$duration))
   if($p -ge 1){StopWorkspaceMotion;return}
   $ease=1.0-[math]::Pow(1.0-$p,3)
   $navRail.Top=[int]($script:railStart+($script:railTarget-$script:railStart)*$ease)
-  if($script:animateDone){$doneBanner.BackColor=BlendCol $C_CARD $C_ACCENT_SOFT $ease}
+  if($script:animateDone){
+   $script:motionProgress=$ease
+   $doneBanner.Invalidate()
+   $tPie.Invalidate()
+  }
  })
  $form.Add_FormClosed({$motionTimer.Stop();$motionTimer.Dispose()})
 
@@ -2156,18 +2164,17 @@ try{
  $quickTitle.Add_TextChanged({
   if(!$script:quickPlanning){
    $quickDetails.Visible=[bool]$quickTitle.Text.Trim()
-   $quickHelp.Visible=!$quickTitle.Text.Trim()
   }
  })
  $quickDetails.Add_Click({ShowTaskDialog $null -FromQuick})
- $quickHelp=AddCtrl $side Label "Enter 记到末尾`r`nCtrl+Enter 排到当前项后" 18 324 160 44
+ $quickHelp=AddCtrl $side Label '' 18 324 160 44
  $quickHelp.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
  function SyncQuickEntry{
   $planning=$script:quickPlanning
   $quickTitle.Visible=!$planning
   $quickPlanInput.Visible=$planning
   $quickDetails.Visible=!$planning -and [bool]$quickTitle.Text.Trim()
-  $quickHelp.Visible=$planning -or !$quickTitle.Text.Trim()
+  $quickHelp.Visible=$planning
   $tomorrow=$planning -and $script:previewDay -eq (NextPlanDay (TodayKey))
   if($tomorrow){
    StyleBtn $quickEnd $C_CARD $C_ACCENT $null;StyleBtn $quickNext $C_ACCENT $C_ON_ACCENT $null
@@ -2181,7 +2188,7 @@ try{
    StyleBtn $quickLabel $C_CANVAS $C_SUB $null
   }else{
    $quickEnd.Text='先记下';$quickNext.Text='接着做'
-   $quickHelp.Text="Enter 记到末尾`r`nCtrl+Enter 排到当前项后"
+   $quickHelp.Text=''
    StyleBtn $quickLabel $C_ACCENT_SOFT $C_ACCENT $null
    StyleBtn $quickPlan $C_CANVAS $C_SUB $null
   }
@@ -2208,19 +2215,23 @@ try{
   $button.Add_Click({param($sender,$ev)if($sender.Tag){& $sender.Tag.run}})
   $workspaceButtons+=$button
  }
- $thLbl=AddCtrl $side Label '纸本主题' 18 524 156 16;$thLbl.ForeColor=$C_MUTED;$thLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
- $thBtns=@();$thx=16
+ $preferences=AddCtrl $side Button '主题与备份  ⋯' 16 611 160 38
+ $preferencesMenu=New-Object Windows.Forms.ContextMenuStrip
+ $preferencesMenu.Font=$form.Font
+ $thBtns=@()
  foreach($pair in @(@('xuan','宣纸'),@('linen','亚麻'),@('night','炭松'))){
-  $tb=AddCtrl $side Button $pair[1] $thx 542 50 24;$tb.Font=New-Object Drawing.Font('Microsoft YaHei UI',8);$tb.Tag=$pair[0]
+  $tb=$preferencesMenu.Items.Add($pair[1])
+  $tb.Tag=$pair[0]
   $tb.Add_Click({param($s,$e)ApplyTheme ([string]$s.Tag)})
-  $thBtns+=$tb;$thx+=55
+  $thBtns+=$tb
  }
- $btnExportBk=AddCtrl $side Button '导出备份' 16 574 77 26;StyleBtn $btnExportBk $C_CARD $C_SUB $null;$btnExportBk.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
- $btnImportBk=AddCtrl $side Button '导入备份' 99 574 77 26;StyleBtn $btnImportBk $C_CARD $C_SUB $null;$btnImportBk.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
- $btnWorkAudit=$navWork
- $btnOpenDir=AddCtrl $side Button '数据目录' 99 606 77 26;StyleBtn $btnOpenDir $C_CARD $C_SUB $null;$btnOpenDir.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ [void]$preferencesMenu.Items.Add([Windows.Forms.ToolStripSeparator]::new())
+ $btnExportBk=$preferencesMenu.Items.Add('导出备份')
+ $btnImportBk=$preferencesMenu.Items.Add('导入备份')
+ $btnOpenDir=$preferencesMenu.Items.Add('数据目录')
  $btnOpenDir.Add_Click({Start-Process explorer.exe -ArgumentList "`"$dir`""})
- $sideStatus=AddCtrl $side Label '● 任务计划程序就绪' 18 638 158 18;$sideStatus.ForeColor=$C_MUTED;$sideStatus.Font=New-Object Drawing.Font('Microsoft YaHei UI',8)
+ $preferences.Add_Click({$preferencesMenu.Show($preferences,[Drawing.Point]::new(0,0),[Windows.Forms.ToolStripDropDownDirection]::AboveRight)})
+ $form.Add_FormClosed({$preferencesMenu.Dispose()})
 
  # Right Seamless Paper Canvas (192..920)
  $canvas=New-Object Windows.Forms.Panel;$canvas.SetBounds(192,0,728,668);$canvas.BackColor=$C_CANVAS
@@ -2246,7 +2257,8 @@ try{
   $g=$e.Graphics;$g.SmoothingMode='AntiAlias'
   $pRing=New-Object Drawing.Pen($C_ACCENT,1.5);$g.DrawEllipse($pRing,1,1,15,15);$pRing.Dispose()
   if($script:todayTotalCnt -gt 0 -and $script:todayDoneCnt -gt 0){
-   $sw=[float][Math]::Max(24,360.0*($script:todayDoneCnt/$script:todayTotalCnt))
+   $shownCount=$script:todayDoneCnt-1+$script:motionProgress
+   $sw=[float][Math]::Max(1.0,360.0*($shownCount/$script:todayTotalCnt))
    $brFill=New-Object Drawing.SolidBrush($C_ACCENT);$g.FillPie($brFill,3.5,3.5,10,10,-90,$sw);$brFill.Dispose()
   }
  })
@@ -2360,10 +2372,10 @@ try{
   if($width -lt 320 -or $height -lt 20 -or !$script:band){return}
   $night=$script:themeKey -eq 'night'
   $linen=$script:themeKey -eq 'linen'
-  $sun=if($night){Hex '#E8E3C6'}elseif($linen){Hex '#F4D8A6'}else{Hex '#EFE0B9'}
-  $glow=if($night){Hex '#4A6E82'}elseif($linen){Hex '#B57A52'}else{Hex '#4D8279'}
-  $ridge=if($night){Hex '#1F3A4D'}elseif($linen){Hex '#7A4936'}else{Hex '#1F5650'}
-  $fore=if($night){Hex '#102334'}elseif($linen){Hex '#583325'}else{Hex '#123A36'}
+  $sun=if($night){Hex '#FFE8BA'}else{Hex '#FFAB69'}
+  $glow=if($night){Hex '#665897'}elseif($linen){Hex '#E98A52'}else{Hex '#CA8193'}
+  $ridge=if($night){Hex '#453565'}elseif($linen){Hex '#89422F'}else{Hex '#385778'}
+  $fore=if($night){Hex '#191D38'}elseif($linen){Hex '#4C2535'}else{Hex '#162F4B'}
   $bitmap=[Drawing.Bitmap]::new($width,$height)
   $g=[Drawing.Graphics]::FromImage($bitmap)
   $brush=[Drawing.SolidBrush]::new($sun)
@@ -2578,7 +2590,7 @@ try{
  $deckTitle.Add_Click({$actEdit.PerformClick()})
  $deckMeta=AddCtrl $deckPanel Label '' 20 139 623 22
  $deckNote=AddCtrl $deckPanel Label '' 20 180 623 82
- $deckHint=AddCtrl $deckPanel Label 'Alt + ← / → 切换    ·    Esc 回清单    ·    点标题编辑    ·    排期不改截止与提醒' 20 278 623 23
+ $deckHint=AddCtrl $deckPanel Label 'Alt + ← / → 翻页    ·    Esc 回清单' 20 278 623 23
  foreach($label in @($deckTitle,$deckMeta,$deckNote,$deckHint)){
   $label.Anchor='Top,Left,Right';$label.UseMnemonic=$false;$label.AutoEllipsis=$true
  }
@@ -2719,7 +2731,11 @@ try{
 
  # Complete-to-Journal Gentle Banner (overlays action bar right after completing a task)
  $doneBanner=New-Object Windows.Forms.Panel;$doneBanner.SetBounds(32,566,664,52);$doneBanner.BackColor=$C_ACCENT_SOFT;$doneBanner.Visible=$false
- $doneBanner.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_ACCENT,1);$e.Graphics.DrawRectangle($p,0,0,$s.Width-1,$s.Height-1);$p.Dispose()})
+ $doneBanner.Add_Paint({
+  param($s,$e)
+  $brush=[Drawing.SolidBrush]::new($C_ACCENT)
+  try{$e.Graphics.FillRectangle($brush,0,0,[int]($s.Width*$script:motionProgress),4)}finally{$brush.Dispose()}
+ })
  $pnlToday.Controls.Add($doneBanner);$doneBanner.BringToFront()
  $doneBannerLbl=AddCtrl $doneBanner Label '' 14 6 290 40;$doneBannerLbl.ForeColor=$C_ACCENT;$doneBannerLbl.Font=New-Object Drawing.Font('Microsoft YaHei UI',9,[Drawing.FontStyle]::Bold)
  $doneBannerLbl.AutoEllipsis=$true;$doneBannerLbl.UseMnemonic=$false
@@ -2733,7 +2749,7 @@ try{
  # ======== VIEW 2: CLAIMING POOL ========
  $pnlPool=New-Object Windows.Forms.Panel;$pnlPool.SetBounds(0,0,728,632);$pnlPool.BackColor=$C_CANVAS;$pnlPool.Visible=$false;$canvas.Controls.Add($pnlPool)
  $pH1=AddCtrl $pnlPool Label '待领池' 32 20 140 32;$pH1.ForeColor=$C_INK;$pH1.Font=New-Object Drawing.Font('Microsoft YaHei UI',16,[Drawing.FontStyle]::Bold)
- $pSub=AddCtrl $pnlPool Label '单击查看时段冲突后再领取；也可记录一周耗神与替代环节并生成同事对照单。' 32 54 490 20;$pSub.ForeColor=$C_MUTED;$pSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
+ $pSub=AddCtrl $pnlPool Label '点任务查看可安排的时段' 32 54 490 20;$pSub.ForeColor=$C_MUTED;$pSub.Font=New-Object Drawing.Font('Microsoft YaHei UI',9)
  $pWorkAuditBtn=AddCtrl $pnlPool Button '⇄ 一周工作对照' 442 24 132 30;StyleBtn $pWorkAuditBtn $C_REC $C_INK $null;$pWorkAuditBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
  $pWorkAuditBtn.Add_Click({ShowWorkAuditDialog})
  $pAddTpl=AddCtrl $pnlPool Button '＋ 新增待领项' 582 24 114 30;StyleBtn $pAddTpl $C_ACCENT_SOFT $C_ACCENT $null;$pAddTpl.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold)
@@ -2773,7 +2789,7 @@ try{
  $jActBar=New-Object Windows.Forms.Panel;$jActBar.SetBounds(32,566,664,52);$jActBar.BackColor=$C_CANVAS
  $jActBar.Add_Paint({param($s,$e)$p=New-Object Drawing.Pen($C_LINE,1);$e.Graphics.DrawLine($p,0,0,$s.Width,0);$p.Dispose()})
  $pnlJournal.Controls.Add($jActBar)
- $jActHint=AddCtrl $jActBar Label '单击或按 Enter 阅读，Ctrl+K 搜索，Esc 返回' 14 16 360 20;$jActHint.ForeColor=$C_MUTED;$jActHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
+ $jActHint=AddCtrl $jActBar Label 'Enter 阅读    ·    Ctrl+K 搜索' 14 16 360 20;$jActHint.ForeColor=$C_MUTED;$jActHint.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5)
  $jDelBtn=AddCtrl $jActBar Button '删除手记' 382 11 82 30;StyleBtn $jDelBtn $C_CARD $C_URGENT $C_LINE;$jDelBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5);$jDelBtn.Visible=$false
  $jEditBtn=AddCtrl $jActBar Button '编辑手记' 470 11 82 30;StyleBtn $jEditBtn $C_ACCENT_SOFT $C_ACCENT $null;$jEditBtn.Font=New-Object Drawing.Font('Microsoft YaHei UI',8.5,[Drawing.FontStyle]::Bold);$jEditBtn.Visible=$false
 
@@ -3376,11 +3392,8 @@ try{
   $quickPlanInput.BackColor=$C_CARD;$quickPlanInput.ForeColor=$C_INK
   SyncQuickEntry
   $quickTitle.BackColor=$C_CARD;$quickTitle.ForeColor=$C_INK
-  StyleBtn $btnExportBk $C_CARD $C_SUB $null;StyleBtn $btnImportBk $C_CARD $C_SUB $null;StyleBtn $btnWorkAudit $C_CARD $C_ACCENT $null;StyleBtn $btnOpenDir $C_CARD $C_SUB $null;$sideStatus.ForeColor=$C_MUTED;$thLbl.ForeColor=$C_MUTED
-  foreach($tb in $thBtns){
-   if([string]$tb.Tag -eq $script:themeKey){StyleBtn $tb $C_ACCENT $C_ON_ACCENT $null}
-   else{StyleBtn $tb $C_CARD $C_SUB $null}
-  }
+  StyleBtn $preferences $C_CARD $C_INK $C_LINE
+  foreach($tb in $thBtns){$tb.Checked=[string]$tb.Tag -eq $script:themeKey}
   $canvas.BackColor=$C_CANVAS;$statusLine.ForeColor=$C_MUTED
   foreach($p in @($pnlToday,$pnlPool,$pnlJournal,$tFltPanel)){$p.BackColor=$C_CANVAS}
   foreach($sep in @($tSep,$pSep,$jSep,$capSep)){$sep.BackColor=$C_LINE}
@@ -3393,7 +3406,7 @@ try{
   $capInput.BackColor=$C_CARD;$capInput.ForeColor=$C_INK
   foreach($tb in $capTagBtns){StyleBtn $tb $C_ACCENT_SOFT $C_ACCENT $null}
   StyleBtn $capPhotoBtn $C_REC $C_SUB $null;$capPhotoInfo.ForeColor=$C_ACCENT;StyleBtn $capExpandBtn $C_ACCENT_SOFT $C_ACCENT $null;StyleBtn $capSave $C_ACCENT $C_ON_ACCENT $null
-  $script:band=if($k -eq 'night'){Hex '#152C42'}elseif($k -eq 'linen'){Hex '#663C2D'}else{Hex '#164641'}
+  $script:band=if($k -eq 'night'){Hex '#262A55'}elseif($k -eq 'linen'){Hex '#652F46'}else{Hex '#203E65'}
   $focusStrip.BackColor=$band;$focusRing.BackColor=$band
   SetFocusLandscape
   $focusNext.ForeColor=Hex '#CDEBFF';$focusNext.BackColor=[Drawing.Color]::Transparent
@@ -4204,6 +4217,7 @@ try{
 
  # ---- Wire Core Interactions ----
  $tips=New-Object Windows.Forms.ToolTip
+ $tips.SetToolTip($quickTitle,'Enter 记到末尾，Ctrl+Enter 排到当前项后')
  $tips.InitialDelay=400
  $tips.SetToolTip($approvalToggle,'查看改期前后  Ctrl+Shift+A  ·  Esc 收起')
  $tips.SetToolTip($quickLabel,'记待办  Ctrl+J')
@@ -5980,7 +5994,7 @@ try{
  })
 
  $side.Anchor='Top,Bottom,Left'
- foreach($ctrl in @($thLbl,$btnExportBk,$btnImportBk,$navPool,$btnOpenDir,$sideStatus)+$thBtns){$ctrl.Anchor='Bottom,Left'}
+ foreach($ctrl in @($navPool,$preferences)){$ctrl.Anchor='Bottom,Left'}
  $form.Add_ClientSizeChanged({ArrangeApprovals})
  foreach($ctrl in @($pnlToday,$pnlPool,$pnlJournal,$taskList,$deckPanel,$poolList,$expList)){
   $ctrl.Anchor='Top,Bottom,Left,Right'

@@ -81,6 +81,11 @@ def row(name):
     return {"content-desc": name}
 
 
+def choose_view(current, target):
+    press(**row("当前" + current + "视图"))
+    press(**row("切换到" + target + "视图" if target != "自定义工作台" else target))
+
+
 def dismiss_keyboard():
     if re.search(r"\bmInputShown=true\b", device("dumpsys", "input_method")):
         device("input", "keyevent", "KEYCODE_BACK")
@@ -139,6 +144,7 @@ def wait_for_music(expected):
 
 
 def test_music():
+    press(**row("底部导航 专注"))
     press(text="自由专注")
     press(**row("选择专注音乐"))
     locate(text="专注音乐")
@@ -195,6 +201,7 @@ def test_music():
     press(text="收起")
     press(text="结束")
     press(text="放弃当前计时")
+    press(**row("底部导航 今日"))
     locate(**row("新建待办"))
     wait_for_music(False)
     print("FOCUS_MUSIC recordings=8 pause_resume=ok stop=ok switch=ok exit=ok", flush=True)
@@ -335,7 +342,7 @@ def test_experience():
     device("input", "text", "Write")
     dismiss_keyboard()
     press(text="创建待办")
-    press(**row("切换到清单视图"))
+    choose_view("重点", "清单")
     press(**row("完成步骤 Outline"))
     locate(**row("完成步骤 Write"))
     press(**row("撤回步骤 Outline"))
@@ -345,7 +352,7 @@ def test_experience():
     locate(text="子步骤清单 · 1/2")
     press(text="收起")
     locate(**row("完成步骤 Outline"))
-    press(**row("切换到重点视图"))
+    choose_view("清单", "重点")
     press(**row("全部步骤 ExtraChapter"))
     locate(**row("第1步 Outline 未完成"))
     press(**row("第2步 Write 已完成"))
@@ -394,7 +401,7 @@ def test_experience():
     press(text="‹ 返回")
     print("UX_CHECK membership=ok create_in_set=ok complete_undo=ok review=ok", flush=True)
 
-    press(text="今日")
+    press(**row("底部导航 专注"))
     press(text="自由专注")
     press(text="结束")
     press(text="提前完成计时（记入本次专注）")
@@ -403,6 +410,7 @@ def test_experience():
               if json.loads(x.text).get("taskId") == "quick_focus"]
     assert 0 < saved["durationSec"] < 60, saved
     press(text="结束")
+    press(**row("底部导航 今日"))
     press(**row("底部导航 专注"))
     locate(text="专注概览")
     press(text="复盘")
@@ -471,12 +479,33 @@ def test_form(apk):
         device("am", "start", "-W", "-n", PACKAGE + "/cn.grow.personal.Main")
     first_task = "深度阅读与批注整理"
     second_task = "安静伸展与十分钟深呼吸"
-    press(**row("设为首项 " + second_task))
+    # The runner normally disables animation. Slow one real transition down
+    # for screenshots, then restore the device before the rest of the suite.
+    setting = ("global", "animator_duration_scale")
+    scale = device("settings", "get", *setting)
+    try:
+        device("settings", "put", *setting, "5")
+        time.sleep(0.5)
+        press(**row("设为首项 " + second_task))
+        sun = bytes.fromhex("ffbb78ff")
+        early = command("exec-out", "screencap").count(sun)
+        screenshot("sunrise-early.png")
+        time.sleep(3.4)
+        late = command("exec-out", "screencap").count(sun)
+        screenshot("sunrise-late.png")
+        print(f"SUNRISE_PROBE visible amber pixels {early} -> {late}", flush=True)
+    finally:
+        if scale == "null":
+            device("settings", "delete", *setting)
+        else:
+            device("settings", "put", *setting, scale)
     locate(**row("设为首项 " + first_task))
     press(**row("设为首项 " + first_task))
     locate(**row("任务操作 " + first_task))
     priority = screen()
-    assert find(priority, **row("查看今日用机")) is not None
+    assert find(priority, **row("当前重点视图")) is not None
+    assert find(priority, **row("切换到清单视图")) is None and find(priority, text="自由专注") is None
+    assert find(priority, **row("首页快记")) is not None and find(priority, **row("查看今日用机")) is not None
     assert not any(n.get("text") in ("有效 —", "刷屏 —") for n in priority.iter("node"))
     screenshot("todo-priority.png")
     def task_values():
@@ -519,7 +548,7 @@ def test_form(apk):
     assert task_values() == changed_with_date
     print("TWO_DAY_OK filter=ok restore=ok deadlines=unchanged", flush=True)
     press(**row("全部待办"))
-    press(**row("切换到清单视图"))
+    choose_view("重点", "清单")
     locate(**row("开始专注 " + second_task))
     def grip(title):
         node = locate(**row("拖动排序 " + title))
@@ -532,7 +561,7 @@ def test_form(apk):
         assert live[source]["sortOrder"] < live[target]["sortOrder"]
     assert task_values() == changed_with_date
     print("DRAG_OK order=roundtrip alarms=unchanged", flush=True)
-    press(**row("切换到重点视图"))
+    choose_view("清单", "重点")
     locate(**row("设为首项 " + second_task))
     assert task_values() == changed_with_date
     print("PLAN_CHECK cancel=clean date=local alarms=unchanged", flush=True)

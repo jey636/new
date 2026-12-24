@@ -50,6 +50,11 @@ jobs:
           } finally {
             if (!$p.HasExited) { $p.Kill() }
           }
+      - name: Read the public Tractatus PDF with the packaged MCP server
+        timeout-minutes: 2
+        run: |
+          $env:GROW_EXE = (Resolve-Path dist/GrowPDF/GrowPDF.exe).Path
+          python -X utf8 test_public_book.py
       - uses: actions/upload-artifact@v4
         with:
           name: GrowPDF-Windows-x64

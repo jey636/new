@@ -1,4 +1,4 @@
-"""Exercise the shipped legacy updater against the live public release on a disposable CI emulator."""
+"""Exercise the stable updater against the live public release on a disposable CI emulator."""
 import hashlib
 import json
 import re
@@ -14,19 +14,20 @@ meta = json.loads(Path("version.json").read_text())
 expected = Path("grow-android.apk").read_bytes()
 assert device("getprop", "ro.kernel.qemu") == "1" and device("getprop", "ro.build.version.sdk") == "34"
 assert not device("pm", "list", "packages", old)
-command("install", "-t", "legacy.apk")
-device("pm", "grant", old, "android.permission.POST_NOTIFICATIONS")
-device("cmd", "appops", "set", old, "REQUEST_INSTALL_PACKAGES", "allow")
+command("install", "-t", "previous.apk")
+device("pm", "grant", new, "android.permission.POST_NOTIFICATIONS")
+device("cmd", "appops", "set", new, "REQUEST_INSTALL_PACKAGES", "allow")
 device("wm", "size", "1080x2400")
 device("wm", "density", "340")
 device("input", "keyevent", "KEYCODE_WAKEUP")
 device("wm", "dismiss-keyguard")
-device("am", "start", "-W", "-n", old + "/.Main")
+device("am", "start", "-W", "-n", new + "/cn.grow.personal.Main")
+press(text="对照/我的")
 press(text="我的")
-for _ in range(8):
+for _ in range(15):
     tree = screen()
     floor = max(int(re.findall(r"\d+", n.get("bounds"))[1])
-                for n in tree.iter("node") if n.get("text") == "我的") - 120
+                for n in tree.iter("node") if n.get("text") == "对照/我的") - 120
     node = find(tree, text="检查更新")
     print("UPDATE_ROW", floor, node.get("bounds") if node is not None else "-", flush=True)
     if node is not None:
@@ -52,7 +53,7 @@ while time.monotonic() < deadline:
     tree = screen()
     labels = [n.get("text") for n in tree.iter("node") if n.get("text")]
     if any("packageinstaller" in n.get("package", "") for n in tree.iter("node")):
-        install = next((label for label in labels if label.lower() in ("install", "安装")), None)
+        install = next((label for label in labels if label.lower() in ("install", "安装", "update", "更新")), None)
         if install:
             break
     if any("下载失败" in label for label in labels):
@@ -60,18 +61,20 @@ while time.monotonic() < deadline:
     time.sleep(0.5)
 else:
     raise AssertionError(labels)
-actual = command("exec-out", "run-as", old, "cat", "cache/updates/grow-android.apk")
-assert actual == expected, (len(actual), len(expected))
-print("DOWNLOAD_VERIFIED", hashlib.sha256(actual).hexdigest(), flush=True)
 press(text=install)
-for _ in range(30):
-    if "package:" + new in device("pm", "list", "packages", old).splitlines():
+for _ in range(40):
+    if "versionCode=" + str(meta["versionCode"]) + " " in device("dumpsys", "package", new):
         break
     time.sleep(1)
-packages = device("pm", "list", "packages", old).splitlines()
-assert {"package:" + old, "package:" + new} <= set(packages), packages
-assert "versionCode=" + str(meta["versionCode"]) + " " in device("dumpsys", "package", new)
-print("UPDATE_INSTALLED side_by_side=ok previous=retained build=" + str(meta["versionCode"]))
+else:
+    raise AssertionError("Stable package was not upgraded")
+assert device("pm", "list", "packages", old).splitlines() == ["package:" + new]
+apk_path = device("pm", "path", new).splitlines()[0].split(":", 1)[1]
+assert re.fullmatch(r"/data/app/[\w./~=+-]+/base\.apk", apk_path)
+actual = command("exec-out", "cat", apk_path)
+assert actual == expected, (len(actual), len(expected))
+print("UPDATE_INSTALLED in_place=ok sha256=" + hashlib.sha256(actual).hexdigest(), flush=True)
+
 
 # Probe the installed release, including the system's reduced-motion path.
 # The previous focus can still be on screen for the first frame after a tap.

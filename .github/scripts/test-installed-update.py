@@ -9,12 +9,14 @@ from pathlib import Path
 ui = runpy.run_path("grow-personal/scripts/test-android-form.py")
 command, device, screen, press, locate, find = (ui[k] for k in ("command", "device", "screen", "press", "locate", "find"))
 old = "cn.grow.personal"
-new = "cn.grow.personal.focus"
+new = "cn.grow.personal.focus.stable"
 meta = json.loads(Path("version.json").read_text())
 expected = Path("grow-android.apk").read_bytes()
 assert device("getprop", "ro.kernel.qemu") == "1" and device("getprop", "ro.build.version.sdk") == "34"
 assert not device("pm", "list", "packages", old)
+assert meta["packageId"] == new
 command("install", "-t", "previous.apk")
+assert device("pm", "list", "packages", old) == "package:" + new
 device("pm", "grant", new, "android.permission.POST_NOTIFICATIONS")
 device("cmd", "appops", "set", new, "REQUEST_INSTALL_PACKAGES", "allow")
 device("wm", "size", "1080x2400")

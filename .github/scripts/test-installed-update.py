@@ -25,10 +25,10 @@ device("am", "start", "-W", "-n", old + "/.Main")
 press(text="我的")
 for _ in range(8):
     tree = screen()
-    dock = find(tree, text="我的")
-    assert dock is not None
-    floor = int(re.findall(r"\d+", dock.get("bounds"))[1]) - 150
+    floor = max(int(re.findall(r"\d+", n.get("bounds"))[1])
+                for n in tree.iter("node") if n.get("text") == "我的") - 120
     node = find(tree, text="检查更新")
+    print("UPDATE_ROW", floor, node.get("bounds") if node is not None else "-", flush=True)
     if node is not None:
         left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
         if 80 <= top and bottom < floor:
@@ -36,7 +36,7 @@ for _ in range(8):
             break
     device("input", "swipe", 600, floor - 100, 600, floor - 660, 500)
 else:
-    raise AssertionError("Update row not clear of the floating navigation bar")
+    raise AssertionError([n.get("text") for n in tree.iter("node") if n.get("text")])
 locate(text="应用内更新")
 title = "下载并安装 v" + meta["versionName"]
 for _ in range(20):

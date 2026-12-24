@@ -23,13 +23,20 @@ device("input", "keyevent", "KEYCODE_WAKEUP")
 device("wm", "dismiss-keyguard")
 device("am", "start", "-W", "-n", old + "/.Main")
 press(text="我的")
-for _ in range(6):
+for _ in range(8):
     tree = screen()
+    dock = find(tree, text="我的")
+    assert dock is not None
+    floor = int(re.findall(r"\d+", dock.get("bounds"))[1]) - 150
     node = find(tree, text="检查更新")
-    if node is not None and int(re.findall(r"\d+", node.get("bounds"))[1]) < 2020:
-        break
-    device("input", "swipe", 690, 1910, 690, 970, 400)
-press(text="检查更新")
+    if node is not None:
+        left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+        if 80 <= top and bottom < floor:
+            device("input", "tap", (left + right) // 2, (top + bottom) // 2)
+            break
+    device("input", "swipe", 600, floor - 100, 600, floor - 660, 500)
+else:
+    raise AssertionError("Update row not clear of the floating navigation bar")
 locate(text="应用内更新")
 title = "下载并安装 v" + meta["versionName"]
 for _ in range(20):

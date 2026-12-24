@@ -61,3 +61,13 @@ jobs:
           path: tools/grow-pdf/dist/GrowPDF/
           if-no-files-found: error
           retention-days: 30
+      - name: Assemble standalone repository without any books or local settings
+        run: |
+          python -X utf8 standalone.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GrowPDF-standalone-source
+          path: tools/grow-pdf/dist/source/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30

@@ -63,8 +63,10 @@ def check():
                         text = " ".join(result["text"].split())
                         pos = text.casefold().find(term.casefold())
                         print("BOOK_TEXT", n, text[max(0,pos-105):pos+152], flush=True)
+                    assert found == {"totality of facts": [27], "Gesamtheit der Tatsachen": [95],
+                                     "the sense of the world": [89], "The limits of my language": [76],
+                                     "problems of life": [91]}[term]
                     if term == "totality of facts":
-                        assert found
                         actual = send("tools/call", dict(name="pdf_image", arguments=dict(file=NAME, page=found[-1])))
                         assert actual["content"][1]["data"].startswith("iVBOR")
             finally:

@@ -16,7 +16,7 @@ def check():
     with urllib.request.urlopen(URL, timeout=35) as stream:
         data = stream.read(1315244)
     assert len(data) == 1315243 and data.startswith(b"%PDF")
-    assert hashlib.sha1(b"blob 1315243\0" + data).hexdigest() == "a6d3787d6762cb89a991226557305e9c4df1e3a9"
+    assert hashlib.sha256(data).hexdigest() == "dde024a6e3ae7a13e7ff785df4c59bdbe8fae5ecbdfe2350ab416b5be5eec328"
     print("BOOK_SHA256", hashlib.sha256(data).hexdigest(), flush=True)
     with tempfile.TemporaryDirectory() as temp:
         (Path(temp)/NAME).write_bytes(data)
@@ -44,7 +44,7 @@ def check():
             try:
                 send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                     "clientInfo": {"name": "book-test", "version": "1.0"}})
-                send("notifications/initialized", {})
+                send("notifications/initialized", {}, notification=True)
                 assert call("pdf_list")["files"] == [NAME]
                 first = call("pdf_read", file=NAME, page=1)
                 print("BOOK_PAGES", first["pages"], flush=True)
